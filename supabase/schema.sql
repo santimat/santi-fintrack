@@ -1,0 +1,225 @@
+-- FinTrack: Esquema de Base de Datos con Row Level Security (RLS)
+
+-- ============================================================
+-- 1. INGRESOS
+-- ============================================================
+create table if not exists public.incomes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  tag text not null check (char_length(trim(tag)) > 0),
+  amount numeric(14, 2) not null check (amount > 0),
+  income_date date not null default current_date,
+  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists incomes_user_date_idx
+  on public.incomes (user_id, income_date desc, created_at desc);
+
+alter table public.incomes enable row level security;
+
+drop policy if exists "Users can view their own incomes" on public.incomes;
+create policy "Users can view their own incomes"
+  on public.incomes for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert their own incomes" on public.incomes;
+create policy "Users can insert their own incomes"
+  on public.incomes for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update their own incomes" on public.incomes;
+create policy "Users can update their own incomes"
+  on public.incomes for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can delete their own incomes" on public.incomes;
+create policy "Users can delete their own incomes"
+  on public.incomes for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- ============================================================
+-- 2. BUDGETS (Reservas / Fondos en ARS y USD)
+-- ============================================================
+create table if not exists public.budgets (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null check (char_length(trim(name)) > 0),
+  color text not null default '#234E6B',
+  monthly_amount numeric(14, 2) check (monthly_amount is null or monthly_amount > 0),
+  monthly_currency text not null default 'ARS' check (monthly_currency in ('ARS', 'USD')),
+  goal_amount numeric(14, 2) check (goal_amount is null or goal_amount > 0),
+  goal_currency text not null default 'ARS' check (goal_currency in ('ARS', 'USD')),
+  spending_limit numeric(14, 2) check (spending_limit is null or spending_limit > 0),
+  spending_limit_period text not null default 'monthly' check (spending_limit_period in ('monthly', 'total')),
+  spending_limit_alert_pct smallint not null default 80 check (spending_limit_alert_pct >= 50 and spending_limit_alert_pct <= 99),
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists budgets_user_created_idx
+  on public.budgets (user_id, created_at desc);
+
+alter table public.budgets enable row level security;
+
+drop policy if exists "Users can view their own budgets" on public.budgets;
+create policy "Users can view their own budgets"
+  on public.budgets for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert their own budgets" on public.budgets;
+create policy "Users can insert their own budgets"
+  on public.budgets for insert
+  to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update their own budgets" on public.budgets;
+create policy "Users can update their own budgets"
+  on public.budgets for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can delete their own budgets" on public.budgets;
+create policy "Users can delete their own budgets"
+  on public.budgets for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+create table if not exists public.budget_movements (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  budget_id uuid not null references public.budgets(id) on delete cascade,
+  type text not null check (type in ('add_ars', 'withdraw_ars', 'buy_usd', 'withdraw_usd')),
+  amount_ars numeric(14, 2) not null default 0 check (amount_ars >= 0),
+  amount_usd numeric(14, 2) not null default 0 check (amount_usd >= 0),
+  usd_rate numeric(14, 2) check (usd_rate is null or usd_rate > 0),
+  movement_date date not null default current_date,
+  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists budget_movements_user_budget_date_idx
+  on public.budget_movements (user_id, budget_id, movement_date desc, created_at desc);
+
+create index if not exists budget_movements_budget_idx
+  on public.budget_movements (budget_id);
+
+alter table public.budget_movements enable row level security;
+
+drop policy if exists "Users can view their own budget movements" on public.budget_movements;
+create policy "Users can view their own budget movements"
+  on public.budget_movements for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert their own budget movements" on public.budget_movements;
+create policy "Users can insert their own budget movements"
+  on public.budget_movements for insert
+  to authenticated
+  with check (
+    (select auth.uid()) = user_id
+    and exists (
+      select 1 from public.budgets b
+      where b.id = budget_id and b.user_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "Users can update their own budget movements" on public.budget_movements;
+create policy "Users can update their own budget movements"
+  on public.budget_movements for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check (
+    (select auth.uid()) = user_id
+    and exists (
+      select 1 from public.budgets b
+      where b.id = budget_id and b.user_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "Users can delete their own budget movements" on public.budget_movements;
+create policy "Users can delete their own budget movements"
+  on public.budget_movements for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- ============================================================
+-- 3. GASTOS (vinculados opcionalmente a un Budget)
+-- ============================================================
+create table if not exists public.expenses (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  category text not null check (char_length(trim(category)) > 0),
+  amount numeric(14, 2) not null check (amount > 0),
+  expense_date date not null default current_date,
+  budget_id uuid references public.budgets(id) on delete set null,
+  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
+  installments_count smallint check (installments_count is null or installments_count >= 2),
+  installment_amount numeric(14, 2) check (installment_amount is null or installment_amount > 0),
+  note text,
+  created_at timestamptz not null default now(),
+  constraint expenses_installments_pair_check check (
+    (installments_count is null and installment_amount is null)
+    or (installments_count is not null and installment_amount is not null)
+  )
+);
+
+create index if not exists expenses_user_date_idx
+  on public.expenses (user_id, expense_date desc, created_at desc);
+
+create index if not exists expenses_budget_idx
+  on public.expenses (budget_id);
+
+alter table public.expenses enable row level security;
+
+drop policy if exists "Users can view their own expenses" on public.expenses;
+create policy "Users can view their own expenses"
+  on public.expenses for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert their own expenses" on public.expenses;
+create policy "Users can insert their own expenses"
+  on public.expenses for insert
+  to authenticated
+  with check (
+    (select auth.uid()) = user_id
+    and (
+      budget_id is null
+      or exists (
+        select 1 from public.budgets b
+        where b.id = budget_id and b.user_id = (select auth.uid())
+      )
+    )
+  );
+
+drop policy if exists "Users can update their own expenses" on public.expenses;
+create policy "Users can update their own expenses"
+  on public.expenses for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check (
+    (select auth.uid()) = user_id
+    and (
+      budget_id is null
+      or exists (
+        select 1 from public.budgets b
+        where b.id = budget_id and b.user_id = (select auth.uid())
+      )
+    )
+  );
+
+drop policy if exists "Users can delete their own expenses" on public.expenses;
+create policy "Users can delete their own expenses"
+  on public.expenses for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);

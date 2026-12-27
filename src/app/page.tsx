@@ -1,69 +1,174 @@
-import Image from "next/image";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { HomeMovementsView } from "@/components/movements/HomeMovementsView";
+import {
+  computeAllBudgetsBalances,
+  type Budget,
+  type BudgetCurrency,
+  type BudgetLimitPeriod,
+  type BudgetMovement,
+  type BudgetMovementType,
+} from "@/lib/budgets";
+import type { Expense } from "@/lib/expenses";
+import { getCurrentArgentinaMonthKey } from "@/lib/format";
+import type { Income } from "@/lib/incomes";
+import { isSupabaseConfigured } from "@/lib/supabase/config";
+import { createClient } from "@/lib/supabase/server";
 
-export default function Home() {
+function HomeSkeleton() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+    <div className="space-y-5">
+      <div className="h-40 rounded-2xl bg-surface border border-border animate-pulse" />
+      <div className="h-11 w-72 rounded-xl bg-pill animate-pulse" />
+      <div className="h-56 rounded-2xl bg-surface border border-border animate-pulse" />
     </div>
+  );
+}
+
+async function HomeLoader() {
+  await connection();
+  const currentMonthKey = getCurrentArgentinaMonthKey();
+
+  if (!isSupabaseConfigured()) {
+    return (
+      <HomeMovementsView
+        incomes={[]}
+        expenses={[]}
+        budgets={[]}
+        currentMonthKey={currentMonthKey}
+      />
+    );
+  }
+
+  const supabase = await createClient();
+
+  const [incomesRes, expensesRes, budgetsRes, movementsRes] = await Promise.all(
+    [
+      supabase
+        .from("incomes")
+        .select("id, tag, amount, income_date, payment_method, note, created_at")
+        .order("income_date", { ascending: false })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("expenses")
+        .select(
+          "id, category, amount, expense_date, budget_id, payment_method, installments_count, installment_amount, note, created_at"
+        )
+        .order("expense_date", { ascending: false })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("budgets")
+        .select(
+          "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, note, created_at"
+        )
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("budget_movements")
+        .select(
+          "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, note, created_at"
+        ),
+    ]
+  );
+
+  const incomes: Income[] = (incomesRes.data ?? []).map((row) => ({
+    id: row.id,
+    tag: row.tag,
+    amount: Number(row.amount),
+    income_date: row.income_date,
+    payment_method: row.payment_method ?? null,
+    note: row.note,
+    created_at: row.created_at,
+  }));
+
+  const expenses: Expense[] = (expensesRes.data ?? []).map((row) => ({
+    id: row.id,
+    category: row.category,
+    amount: Number(row.amount),
+    expense_date: row.expense_date,
+    budget_id: row.budget_id,
+    payment_method: row.payment_method ?? null,
+    installments_count:
+      row.installments_count !== null ? Number(row.installments_count) : null,
+    installment_amount:
+      row.installment_amount !== null ? Number(row.installment_amount) : null,
+    note: row.note,
+    created_at: row.created_at,
+  }));
+
+  const budgets: Budget[] = (budgetsRes.data ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    color: row.color,
+    monthly_amount:
+      row.monthly_amount !== null ? Number(row.monthly_amount) : null,
+    monthly_currency: (row.monthly_currency === "USD"
+      ? "USD"
+      : "ARS") as BudgetCurrency,
+    goal_amount: row.goal_amount !== null ? Number(row.goal_amount) : null,
+    goal_currency: (row.goal_currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
+    spending_limit:
+      row.spending_limit !== null ? Number(row.spending_limit) : null,
+    spending_limit_period: (row.spending_limit_period === "total"
+      ? "total"
+      : "monthly") as BudgetLimitPeriod,
+    spending_limit_alert_pct:
+      row.spending_limit_alert_pct !== null
+        ? Number(row.spending_limit_alert_pct)
+        : 80,
+    note: row.note,
+    created_at: row.created_at,
+  }));
+
+  const budgetMovements: BudgetMovement[] = (movementsRes.data ?? []).map(
+    (row) => ({
+      id: row.id,
+      budget_id: row.budget_id,
+      type: row.type as BudgetMovementType,
+      amount_ars: Number(row.amount_ars),
+      amount_usd: Number(row.amount_usd),
+      usd_rate: row.usd_rate !== null ? Number(row.usd_rate) : null,
+      movement_date: row.movement_date,
+      payment_method: row.payment_method ?? null,
+      note: row.note,
+      created_at: row.created_at,
+    })
+  );
+
+  const spentByBudgetId: Record<string, number> = {};
+  const spentThisMonthByBudgetId: Record<string, number> = {};
+  for (const exp of expenses) {
+    if (exp.budget_id) {
+      spentByBudgetId[exp.budget_id] =
+        (spentByBudgetId[exp.budget_id] ?? 0) + exp.amount;
+      if (currentMonthKey && exp.expense_date.startsWith(currentMonthKey)) {
+        spentThisMonthByBudgetId[exp.budget_id] =
+          (spentThisMonthByBudgetId[exp.budget_id] ?? 0) + exp.amount;
+      }
+    }
+  }
+
+  const { budgetsWithBalances } = computeAllBudgetsBalances(
+    budgets,
+    budgetMovements,
+    spentByBudgetId,
+    spentThisMonthByBudgetId,
+    currentMonthKey
+  );
+
+  return (
+    <HomeMovementsView
+      incomes={incomes}
+      expenses={expenses}
+      budgets={budgetsWithBalances}
+      currentMonthKey={currentMonthKey}
+    />
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense fallback={<HomeSkeleton />}>
+      <HomeLoader />
+    </Suspense>
   );
 }

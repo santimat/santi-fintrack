@@ -1,26 +1,200 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Marca */
+  --brand-red: #A82323;
+  --brand-red-hover: #8A1B1B;
+  --brand-red-soft: #F8E4E4;
+  --brand-black: #000000;
+  --brand-cream: #FFF4EA;
+
+  /* Neutros cálidos */
+  --background: #FFF4EA;
+  --foreground: #000000;
+  --surface: #FFFBF7;
+  --border: #E8D8C9;
+  --muted: #5C534E;
+  --ink-soft: #141211;
+  --pill: #F3E5D8;
+
+  /* Semánticos financieros */
+  --income: #1E6B45;
+  --income-soft: #E3F1EA;
+  --warning: #B86E14;
+  --warning-soft: #F9EFE0;
+
+  /* Etiquetas de budgets y gráficos */
+  --tag-blue: #234E6B;
+  --tag-plum: #6B2D5C;
+  --tag-charcoal: #2E2A28;
+}
+
+.dark {
+  --background: #000000;
+  --foreground: #FFF4EA;
+  --surface: #141211;
+  --border: #2B2623;
+  --muted: #B8ACA3;
+  --pill: #231F1D;
+
+  --brand-red-soft: rgba(168, 35, 35, 0.22);
+  --income-soft: rgba(30, 107, 69, 0.22);
+  --warning-soft: rgba(184, 110, 20, 0.22);
 }
 
 @theme inline {
+  --color-brand-red: var(--brand-red);
+  --color-brand-red-hover: var(--brand-red-hover);
+  --color-brand-red-soft: var(--brand-red-soft);
+  --color-brand-black: var(--brand-black);
+  --color-brand-cream: var(--brand-cream);
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-muted: var(--muted);
+  --color-ink-soft: var(--ink-soft);
+  --color-pill: var(--pill);
+
+  --color-income: var(--income);
+  --color-income-soft: var(--income-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+
+  --color-tag-blue: var(--tag-blue);
+  --color-tag-plum: var(--tag-plum);
+  --color-tag-charcoal: var(--tag-charcoal);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+@keyframes backdrop-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes backdrop-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheet-slide-down {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes modal-grow-up {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes modal-grow-down {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.92) translateY(10px);
+  }
+}
+
+.animate-backdrop-fade {
+  animation: backdrop-fade-in 200ms ease-out both;
+}
+
+.animate-backdrop-fade-out {
+  animation: backdrop-fade-out 200ms ease-in both;
+}
+
+.animate-slide-up {
+  animation: sheet-slide-up 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-slide-down {
+  animation: sheet-slide-down 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-grow-up {
+  animation: modal-grow-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-grow-down {
+  animation: modal-grow-down 190ms cubic-bezier(0.4, 0, 1, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-sheet-modal {
+  animation: sheet-slide-up 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-sheet-modal-out {
+  animation: sheet-slide-down 220ms cubic-bezier(0.4, 0, 1, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (min-width: 640px) {
+  .animate-sheet-modal {
+    animation: modal-grow-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-sheet-modal-out {
+    animation: modal-grow-down 190ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-backdrop-fade,
+  .animate-backdrop-fade-out,
+  .animate-slide-up,
+  .animate-slide-down,
+  .animate-grow-up,
+  .animate-grow-down,
+  .animate-sheet-modal,
+  .animate-sheet-modal-out {
+    animation: none;
+  }
 }
