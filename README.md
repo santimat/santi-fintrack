@@ -78,7 +78,7 @@ supabase/
 ### 1. Instalar dependencias
 
 ```bash
-npm install
+pnpm install
 ```
 
 ### 2. Configurar variables de entorno
@@ -106,7 +106,7 @@ En **Supabase Dashboard → Authentication → Providers**, habilitá **Google**
 ### 4. Levantar en desarrollo
 
 ```bash
-npm run dev
+pnpm dev
 ```
 
 Abrí [http://localhost:3000](http://localhost:3000) en tu navegador.
@@ -116,10 +116,10 @@ Abrí [http://localhost:3000](http://localhost:3000) en tu navegador.
 ## Scripts disponibles
 
 ```bash
-npm run dev    # Servidor de desarrollo
-npm run build  # Build de producción
-npm run start  # Ejecutar build de producción
-npm run lint   # Validación con ESLint
+pnpm dev      # Servidor de desarrollo
+pnpm build    # Build de producción
+pnpm start    # Ejecutar build de producción
+pnpm lint     # Validación con ESLint
 ```
 
 ---

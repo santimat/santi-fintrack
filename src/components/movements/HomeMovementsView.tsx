@@ -16,7 +16,6 @@ import {
   Plus,
   Tag,
   Trash2,
-  Upload,
   Wallet,
   X,
 } from "lucide-react";
@@ -614,9 +613,9 @@ export function HomeMovementsView({
         </section>
       ) : null}
 
-      {/* Sección 2: Filtro rápido (Todos / Gastos / Ingresos) + Importar CSV */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="grid grid-cols-3 gap-1 rounded-xl bg-pill p-1 flex-1 sm:flex-none sm:min-w-[290px]">
+      {/* Sección 2: Filtro rápido (Todos / Gastos / Ingresos) */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-pill p-1 w-full sm:w-auto sm:min-w-[290px]">
           {(
             [
               { id: "all", label: "Todos" },
@@ -646,19 +645,10 @@ export function HomeMovementsView({
           })}
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <span className="hidden sm:inline text-xs text-muted">
-            {filteredMovements.length}{" "}
-            {filteredMovements.length === 1 ? "registro" : "registros"}
-          </span>
-          <Link
-            href="/importar"
-            className="h-10 sm:h-9 px-3 rounded-xl bg-surface border border-border text-xs font-semibold text-foreground inline-flex items-center gap-1.5 hover:border-foreground/35 hover:bg-pill/40 transition-colors"
-          >
-            <Upload className="h-3.5 w-3.5 text-muted shrink-0" />
-            <span>Importar CSV</span>
-          </Link>
-        </div>
+        <span className="hidden sm:inline text-xs text-muted shrink-0">
+          {filteredMovements.length}{" "}
+          {filteredMovements.length === 1 ? "registro" : "registros"}
+        </span>
       </div>
 
       {/* Resumen y filtro por medio de pago / cuotas */}
