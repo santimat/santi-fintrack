@@ -14,6 +14,45 @@ export interface InitialBalance {
   updated_at: string;
 }
 
+function toArgentinaIsoDateFromTimestamp(timestamp: string): string | null {
+  const dt = new Date(timestamp);
+  if (Number.isNaN(dt.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(dt);
+  const year = parts.find((p) => p.type === "year")?.value;
+  const month = parts.find((p) => p.type === "month")?.value;
+  const day = parts.find((p) => p.type === "day")?.value;
+  return year && month && day ? `${year}-${month}-${day}` : null;
+}
+
+/**
+ * Un gasto solo descuenta del balance de un medio de pago si ese medio ya tiene
+ * un balance inicial y el gasto no fue registrado ni fechado antes de crearlo.
+ */
+export function shouldExpenseAffectBalance(
+  expense: Pick<Expense, "expense_date" | "created_at">,
+  initialBalance: Pick<InitialBalance, "created_at"> | null
+): boolean {
+  if (!initialBalance) return false;
+
+  const expCreatedMs = Date.parse(expense.created_at);
+  const ibCreatedMs = Date.parse(initialBalance.created_at);
+  if (Number.isFinite(expCreatedMs) && Number.isFinite(ibCreatedMs)) {
+    if (expCreatedMs < ibCreatedMs) return false;
+  }
+
+  const ibDate = toArgentinaIsoDateFromTimestamp(initialBalance.created_at);
+  if (ibDate && expense.expense_date && expense.expense_date < ibDate) {
+    return false;
+  }
+
+  return true;
+}
+
 export interface PaymentMethodBalance {
   key: string;
   label: string;
@@ -98,11 +137,14 @@ export function computePaymentMethodBalances(
   for (const exp of expenses) {
     const amount = Number(exp.amount) || 0;
     const entry = getOrCreate(exp.payment_method);
-    entry.expensesTotal += amount;
-    entry.expensesCount += 1;
-    entry.currentBalance -= amount;
     entry.movementsCount += 1;
-    totalExpenses += amount;
+
+    if (shouldExpenseAffectBalance(exp, entry.initialBalance)) {
+      entry.expensesTotal += amount;
+      entry.expensesCount += 1;
+      entry.currentBalance -= amount;
+      totalExpenses += amount;
+    }
   }
 
   const items = Array.from(map.values()).sort((a, b) => {

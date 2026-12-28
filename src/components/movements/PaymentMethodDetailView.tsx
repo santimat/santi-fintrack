@@ -37,7 +37,10 @@ import {
 } from "@/lib/expenses";
 import { formatCurrency, formatDate, getTodayIsoDate } from "@/lib/format";
 import type { Income } from "@/lib/incomes";
-import type { InitialBalance } from "@/lib/initial-balances";
+import {
+  shouldExpenseAffectBalance,
+  type InitialBalance,
+} from "@/lib/initial-balances";
 
 export type MethodDetailTab = "all" | "expense" | "income";
 
@@ -103,8 +106,19 @@ export function PaymentMethodDetailView({
     () => expenses.reduce((acc, item) => acc + Number(item.amount), 0),
     [expenses]
   );
+  const balanceExpensesTotal = useMemo(
+    () =>
+      expenses.reduce(
+        (acc, item) =>
+          shouldExpenseAffectBalance(item, initialBalance)
+            ? acc + Number(item.amount)
+            : acc,
+        0
+      ),
+    [expenses, initialBalance]
+  );
   const initialAmount = initialBalance ? Number(initialBalance.amount) : 0;
-  const currentBalance = initialAmount + incomesTotal - expensesTotal;
+  const currentBalance = initialAmount + incomesTotal - balanceExpensesTotal;
 
   const unified = useMemo(
     () => buildUnifiedMovements(incomes, expenses),
