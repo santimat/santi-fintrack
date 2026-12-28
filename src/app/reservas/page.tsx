@@ -20,6 +20,7 @@ import type {
   BudgetInstallment,
   BudgetInstallmentPayment,
 } from "@/lib/installments";
+import { collectUsedPaymentMethods } from "@/lib/payment-methods";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -58,6 +59,7 @@ async function BudgetsLoader() {
         spentByBudgetId={{}}
         spentThisMonthByBudgetId={{}}
         unallocatedExpensesArs={0}
+        existingPaymentMethods={[]}
         currentMonthKey={currentMonthKey}
         todayIso={todayIso}
         dolarBlue={null}
@@ -82,7 +84,7 @@ async function BudgetsLoader() {
     supabase
       .from("budgets")
       .select(
-        "id, name, color, kind, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, note, created_at"
+        "id, name, color, kind, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, payment_method, note, created_at"
       )
       .order("created_at", { ascending: false }),
     supabase
@@ -112,8 +114,8 @@ async function BudgetsLoader() {
         "id, installment_id, installment_number, paid_at, expense_id, created_at"
       )
       .order("installment_number", { ascending: true }),
-    supabase.from("initial_balances").select("amount"),
-    supabase.from("incomes").select("amount"),
+    supabase.from("initial_balances").select("amount, payment_method"),
+    supabase.from("incomes").select("amount, payment_method"),
     supabase.from("expenses").select("amount, budget_id, expense_date"),
     fetchBudgetDollarRates(),
   ]);
@@ -143,6 +145,7 @@ async function BudgetsLoader() {
       row.spending_limit_alert_pct !== null
         ? Number(row.spending_limit_alert_pct)
         : 80,
+    payment_method: row.payment_method ?? null,
     note: row.note,
     created_at: row.created_at,
   }));
@@ -244,6 +247,19 @@ async function BudgetsLoader() {
     }
   }
 
+  const existingPaymentMethods = collectUsedPaymentMethods(
+    (initialBalancesRes.data ?? []).map((r) => ({
+      payment_method: r.payment_method ?? null,
+    })),
+    (incomesRes.data ?? []).map((r) => ({
+      payment_method: r.payment_method ?? null,
+    })),
+    budgets,
+    movements,
+    subscriptions,
+    installments
+  );
+
   return (
     <BudgetsView
       budgets={budgets}
@@ -255,6 +271,7 @@ async function BudgetsLoader() {
       spentByBudgetId={spentByBudgetId}
       spentThisMonthByBudgetId={spentThisMonthByBudgetId}
       unallocatedExpensesArs={unallocatedExpensesArs}
+      existingPaymentMethods={existingPaymentMethods}
       currentMonthKey={currentMonthKey}
       todayIso={todayIso}
       dolarBlue={dolarBlue}

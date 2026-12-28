@@ -37,6 +37,7 @@ export interface Budget {
   spending_limit: number | null;
   spending_limit_period: BudgetLimitPeriod;
   spending_limit_alert_pct: number;
+  payment_method: string | null;
   note: string | null;
   created_at: string;
 }

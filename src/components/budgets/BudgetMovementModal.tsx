@@ -25,7 +25,7 @@ import {
 import { normalizeTagKey } from "@/lib/incomes";
 import {
   mergePaymentMethodSuggestions,
-  SUGGESTED_INCOME_PAYMENT_METHODS,
+  SUGGESTED_INITIAL_BALANCE_PAYMENT_METHODS,
 } from "@/lib/payment-methods";
 
 const INITIAL_STATE: BudgetActionState = {
@@ -54,6 +54,7 @@ interface BudgetMovementModalProps {
   currentBudgetUsd: number;
   monthlyAmount?: number | null;
   monthlyCurrency?: BudgetCurrency;
+  defaultPaymentMethod?: string;
   existingPaymentMethods?: string[];
   editingMovement?: BudgetMovement | null;
   onClose: () => void;
@@ -70,6 +71,7 @@ export function BudgetMovementModal({
   currentBudgetUsd,
   monthlyAmount = null,
   monthlyCurrency = "ARS",
+  defaultPaymentMethod = "",
   existingPaymentMethods = [],
   editingMovement = null,
   onClose,
@@ -106,18 +108,23 @@ export function BudgetMovementModal({
     editingMovement?.movement_date ?? defaultDate
   );
   const [paymentMethod, setPaymentMethod] = useState(
-    editingMovement?.payment_method ?? ""
+    editingMovement?.payment_method ?? defaultPaymentMethod ?? ""
   );
   const [note, setNote] = useState(editingMovement?.note ?? "");
 
-  const paymentSuggestions = useMemo(
-    () =>
-      mergePaymentMethodSuggestions(
-        SUGGESTED_INCOME_PAYMENT_METHODS,
-        existingPaymentMethods
-      ),
-    [existingPaymentMethods]
-  );
+  const paymentSuggestions = useMemo(() => {
+    const extras = [
+      ...existingPaymentMethods,
+      ...(editingMovement?.payment_method
+        ? [editingMovement.payment_method]
+        : []),
+      ...(defaultPaymentMethod ? [defaultPaymentMethod] : []),
+    ];
+    return mergePaymentMethodSuggestions(
+      SUGGESTED_INITIAL_BALANCE_PAYMENT_METHODS,
+      extras
+    );
+  }, [existingPaymentMethods, editingMovement, defaultPaymentMethod]);
   const normalizedPaymentMethod = normalizeTagKey(paymentMethod);
 
   const parsedUsd = Number(parseArsInput(amountUsd));
@@ -358,37 +365,19 @@ export function BudgetMovementModal({
           </div>
         ) : null}
 
-        {/* Medio / Cuenta */}
+        {/* Medio / Cuenta (selección cerrada para vincular con Balance) */}
         <div className="space-y-2">
-          <label
-            htmlFor="mov-payment-method"
-            className="block text-xs font-medium text-foreground"
-          >
+          <input type="hidden" name="payment_method" value={paymentMethod} />
+          <span className="block text-xs font-medium text-foreground">
             {type === "buy_usd"
               ? "¿Dónde guardás los USD / medio?"
               : type === "add_ars"
-                ? "¿Dónde están los pesos?"
+                ? "¿A qué medio se destina?"
                 : "Medio / Cuenta"}{" "}
             <span className="text-muted font-normal">(opcional)</span>
-          </label>
-          <div className="relative">
-            <PaymentMethodIcon
-              method={paymentMethod}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted"
-            />
-            <input
-              id="mov-payment-method"
-              name="payment_method"
-              type="text"
-              autoComplete="off"
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value)}
-              placeholder="Ej: Efectivo, Mercado Pago, Banco, Broker..."
-              className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
-            />
-          </div>
+          </span>
 
-          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-0.5">
+          <div className="grid grid-cols-2 gap-2">
             {paymentSuggestions.map((method) => {
               const selected =
                 normalizeTagKey(method) === normalizedPaymentMethod;
@@ -397,18 +386,33 @@ export function BudgetMovementModal({
                   key={method}
                   type="button"
                   onClick={() => setPaymentMethod(selected ? "" : method)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                  aria-pressed={selected}
+                  className={`inline-flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer text-left min-w-0 ${
                     selected
-                      ? "bg-foreground text-background"
-                      : "bg-pill text-foreground hover:bg-border"
+                      ? "bg-foreground text-background border-foreground shadow-xs"
+                      : "bg-background text-foreground border-border hover:bg-pill"
                   }`}
                 >
-                  <PaymentMethodIcon method={method} className="h-3 w-3 shrink-0" />
-                  <span>{method}</span>
+                  <PaymentMethodIcon
+                    method={method}
+                    className={`h-4 w-4 shrink-0 ${
+                      selected ? "text-background" : "text-muted"
+                    }`}
+                  />
+                  <span className="truncate">{method}</span>
                 </button>
               );
             })}
           </div>
+          {paymentMethod ? (
+            <p className="text-[11px] text-muted">
+              {type === "add_ars"
+                ? `Este monto también se sumará al balance de ${paymentMethod}.`
+                : type === "withdraw_ars"
+                  ? `Este monto se descontará del balance de ${paymentMethod}.`
+                  : `Vinculado a ${paymentMethod}.`}
+            </p>
+          ) : null}
         </div>
 
         {/* Fecha */}

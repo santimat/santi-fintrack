@@ -674,8 +674,21 @@ export function BudgetDetailView({
           </div>
         </div>
 
-        {budget.note ? (
-          <p className="mt-1 text-xs text-muted">{budget.note}</p>
+        {budget.payment_method || budget.note ? (
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            {budget.payment_method ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-pill px-2.5 py-0.5 text-xs font-medium text-foreground">
+                <PaymentMethodIcon
+                  method={budget.payment_method}
+                  className="h-3 w-3 text-muted shrink-0"
+                />
+                <span>{budget.payment_method}</span>
+              </span>
+            ) : null}
+            {budget.note ? (
+              <p className="text-xs text-muted">{budget.note}</p>
+            ) : null}
+          </div>
         ) : null}
       </div>
 
@@ -2145,6 +2158,7 @@ export function BudgetDetailView({
       <BudgetFormModal
         key={`edit-budget-${editKey}`}
         open={editOpen}
+        existingPaymentMethods={existingPaymentMethods}
         editingBudget={budget}
         onClose={() => setEditOpen(false)}
       />
@@ -2161,6 +2175,7 @@ export function BudgetDetailView({
         currentBudgetUsd={summary.savedUsd}
         monthlyAmount={summary.effectiveMonthlyAmount}
         monthlyCurrency={summary.effectiveMonthlyCurrency}
+        defaultPaymentMethod={budget.payment_method ?? ""}
         existingPaymentMethods={existingPaymentMethods}
         editingMovement={editingMovement}
         onClose={() => setMovementOpen(false)}

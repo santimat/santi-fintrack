@@ -82,6 +82,7 @@ export async function createBudget(
   const goalCurrency: BudgetCurrency = VALID_CURRENCIES.has(rawCurrency)
     ? rawCurrency
     : "ARS";
+  const paymentMethod = String(formData.get("payment_method") ?? "").trim();
   const note = String(formData.get("note") ?? "").trim();
 
   if (!name) {
@@ -195,6 +196,7 @@ export async function createBudget(
       spending_limit: spendingLimitParsed.value,
       spending_limit_period: spendingLimitPeriod,
       spending_limit_alert_pct: spendingLimitAlertPct,
+      payment_method: paymentMethod || null,
       note: note || null,
     })
     .select("id")
@@ -216,6 +218,7 @@ export async function createBudget(
     amount_usd: number;
     usd_rate: number | null;
     movement_date: string;
+    payment_method: string | null;
     note: string;
   }> = [];
 
@@ -228,6 +231,7 @@ export async function createBudget(
       amount_usd: 0,
       usd_rate: null,
       movement_date: today,
+      payment_method: paymentMethod || null,
       note: "Reserva inicial",
     });
   }
@@ -241,6 +245,7 @@ export async function createBudget(
       amount_usd: initialUsdParsed.value,
       usd_rate: initialUsdRateParsed.value,
       movement_date: today,
+      payment_method: paymentMethod || null,
       note: "Dólares iniciales",
     });
   }
@@ -251,6 +256,7 @@ export async function createBudget(
 
   revalidatePath("/reservas", "layout");
   revalidatePath("/");
+  revalidatePath("/medios", "layout");
   revalidatePath("/dolar");
 
   return {
@@ -282,6 +288,7 @@ export async function updateBudget(
   const goalCurrency: BudgetCurrency = VALID_CURRENCIES.has(rawCurrency)
     ? rawCurrency
     : "ARS";
+  const paymentMethod = String(formData.get("payment_method") ?? "").trim();
   const note = String(formData.get("note") ?? "").trim();
 
   if (!id || !name) {
@@ -364,6 +371,7 @@ export async function updateBudget(
       spending_limit: spendingLimitParsed.value,
       spending_limit_period: spendingLimitPeriod,
       spending_limit_alert_pct: spendingLimitAlertPct,
+      payment_method: paymentMethod || null,
       note: note || null,
     })
     .eq("id", id)
@@ -413,6 +421,7 @@ export async function deleteBudget(
 
   revalidatePath("/reservas", "layout");
   revalidatePath("/");
+  revalidatePath("/medios", "layout");
   revalidatePath("/dolar");
 
   return { error: null };
@@ -513,6 +522,7 @@ export async function addBudgetMovement(
 
   revalidatePath("/reservas", "layout");
   revalidatePath("/");
+  revalidatePath("/medios", "layout");
   revalidatePath("/dolar");
 
   return {
@@ -618,6 +628,7 @@ export async function updateBudgetMovement(
 
   revalidatePath("/reservas", "layout");
   revalidatePath("/");
+  revalidatePath("/medios", "layout");
   revalidatePath("/dolar");
 
   return {
@@ -654,6 +665,7 @@ export async function deleteBudgetMovement(
 
   revalidatePath("/reservas", "layout");
   revalidatePath("/");
+  revalidatePath("/medios", "layout");
   revalidatePath("/dolar");
 
   return { error: null };

@@ -3,7 +3,7 @@ import { normalizeTagKey, type Income } from "@/lib/incomes";
 
 export const SUGGESTED_INCOME_PAYMENT_METHODS = [
   "Mercado Pago",
-  "Mercado Pago Reservas",
+  "Reservas (MP)",
   "Efectivo",
   "Transferencia / Banco",
 ] as const;
@@ -18,7 +18,7 @@ export const SUGGESTED_INITIAL_BALANCE_PAYMENT_METHODS = [
 
 export const SUGGESTED_EXPENSE_PAYMENT_METHODS = [
   "Mercado Pago",
-  "Mercado Pago Reservas",
+  "Reservas (MP)",
   "Efectivo",
   "Transferencia / Banco",
   "Tarjeta de débito",
@@ -86,6 +86,7 @@ export function getPaymentMethodIconKind(
     normalized.includes("mercado pago") ||
     normalized.includes("mercadopago") ||
     normalized === "mp" ||
+    normalized.includes("(mp)") ||
     normalized.includes("ualá") ||
     normalized.includes("uala") ||
     normalized.includes("brubank") ||

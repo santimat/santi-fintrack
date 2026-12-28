@@ -190,16 +190,16 @@ export function computeNextDueDate(params: {
   isCompleted: boolean;
   todayIso: string;
   createdAtIso: string;
-  paidCount: number;
-  currentMonthPaymentsCount: number;
+  hasHistoricalPayments: boolean;
+  currentOrFuturePaymentsCount: number;
 }): string | null {
   const {
     dueDay,
     isCompleted,
     todayIso,
     createdAtIso,
-    paidCount,
-    currentMonthPaymentsCount,
+    hasHistoricalPayments,
+    currentOrFuturePaymentsCount,
   } = params;
   if (isCompleted || !dueDay || dueDay < 1 || dueDay > 31) {
     return null;
@@ -208,23 +208,25 @@ export function computeNextDueDate(params: {
   const today = parseIsoDateParts(todayIso);
   if (!today) return null;
 
-  if (currentMonthPaymentsCount > 0) {
-    return buildClampedIsoDate(
-      today.year,
-      today.month + currentMonthPaymentsCount,
-      dueDay
-    );
-  }
-
   const thisMonthDue = buildClampedIsoDate(today.year, today.month, dueDay);
   const createdDate = toArgentinaIsoDate(createdAtIso);
+  const currentMonthKey = `${today.year}-${String(today.month).padStart(2, "0")}`;
+  const createdInCurrentMonth = createdDate.startsWith(currentMonthKey);
 
-  // Compra nueva (sin pagos) con vencimiento anterior o igual al día de registro -> mes próximo
-  if (paidCount === 0 && todayIso >= thisMonthDue && createdDate >= thisMonthDue) {
-    return buildClampedIsoDate(today.year, today.month + 1, dueDay);
-  }
+  // Si la compra se creó este mes en/después del día de vencimiento (sin cuotas históricas
+  // cargadas previamente), su primera cuota corresponde al mes siguiente (ej: enero).
+  // Por eso cada pago adelantado en este mes avanza desde el mes siguiente (febrero, marzo...).
+  const startsNextMonth =
+    !hasHistoricalPayments &&
+    createdInCurrentMonth &&
+    createdDate >= thisMonthDue;
+  const baseMonthOffset = startsNextMonth ? 1 : 0;
 
-  return thisMonthDue;
+  return buildClampedIsoDate(
+    today.year,
+    today.month + baseMonthOffset + currentOrFuturePaymentsCount,
+    dueDay
+  );
 }
 
 export function computeInstallmentStatus(
@@ -267,27 +269,31 @@ export function computeInstallmentStatus(
   const progressPct = totalCount > 0 ? (paidCount / totalCount) * 100 : 0;
 
   const createdDateArg = toArgentinaIsoDate(plan.created_at);
-  const currentMonthPayments = currentMonthKey
-    ? planPayments.filter((p) => p.paid_at.startsWith(currentMonthKey))
+  const hasHistoricalPayments = planPayments.some(
+    (p) => p.paid_at < createdDateArg && !p.expense_id
+  );
+
+  const currentOrFuturePayments = currentMonthKey
+    ? planPayments.filter((p) => p.paid_at.slice(0, 7) >= currentMonthKey)
     : [];
 
-  const historicalInCurrentMonth = currentMonthPayments.filter(
+  const historicalInCurrentMonth = currentOrFuturePayments.filter(
     (p) => p.paid_at < createdDateArg && !p.expense_id
   ).length;
-  const regularInCurrentMonth =
-    currentMonthPayments.length - historicalInCurrentMonth;
-  const currentMonthPaymentsCount =
-    regularInCurrentMonth + (historicalInCurrentMonth > 0 ? 1 : 0);
+  const regularInCurrentOrFuture =
+    currentOrFuturePayments.length - historicalInCurrentMonth;
+  const currentOrFuturePaymentsCount =
+    regularInCurrentOrFuture + (historicalInCurrentMonth > 0 ? 1 : 0);
 
-  const paidThisMonth = currentMonthPayments.length > 0;
+  const paidThisMonth = currentOrFuturePayments.length > 0;
 
   const nextDueDate = computeNextDueDate({
     dueDay: plan.due_day,
     isCompleted,
     todayIso,
     createdAtIso: plan.created_at,
-    paidCount,
-    currentMonthPaymentsCount,
+    hasHistoricalPayments,
+    currentOrFuturePaymentsCount,
   });
 
   const daysUntilDue =

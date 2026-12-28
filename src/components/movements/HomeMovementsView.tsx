@@ -29,7 +29,7 @@ import {
   MovementFormModal,
   type MovementKind,
 } from "@/components/movements/MovementFormModal";
-import type { BudgetWithBalances } from "@/lib/budgets";
+import type { BudgetMovement, BudgetWithBalances } from "@/lib/budgets";
 import {
   buildUnifiedMovements,
   groupUnifiedMovementsByMonth,
@@ -64,6 +64,7 @@ interface HomeMovementsViewProps {
   incomes: Income[];
   expenses: Expense[];
   budgets: BudgetWithBalances[];
+  budgetMovements?: BudgetMovement[];
   currentMonthKey: string;
 }
 
@@ -72,6 +73,7 @@ export function HomeMovementsView({
   incomes,
   expenses,
   budgets,
+  budgetMovements = [],
   currentMonthKey,
 }: HomeMovementsViewProps) {
   const [filter, setFilter] = useState<FilterTab>("balance");
@@ -142,8 +144,14 @@ export function HomeMovementsView({
   );
 
   const paymentMethodBalances = useMemo(
-    () => computePaymentMethodBalances(initialBalances, incomes, expenses),
-    [initialBalances, incomes, expenses]
+    () =>
+      computePaymentMethodBalances(
+        initialBalances,
+        incomes,
+        expenses,
+        budgetMovements
+      ),
+    [initialBalances, incomes, expenses, budgetMovements]
   );
 
   const shownIncomeTotal =
@@ -165,8 +173,14 @@ export function HomeMovementsView({
     [expenseStats.categories]
   );
   const existingPaymentMethods = useMemo(
-    () => collectUsedPaymentMethods(initialBalances, incomes, expenses),
-    [initialBalances, incomes, expenses]
+    () =>
+      collectUsedPaymentMethods(
+        initialBalances,
+        incomes,
+        expenses,
+        budgetMovements
+      ),
+    [initialBalances, incomes, expenses, budgetMovements]
   );
 
   const scopedIncomes = useMemo(
@@ -654,6 +668,15 @@ export function HomeMovementsView({
                       −{formatCurrency(paymentMethodBalances.totalExpenses)}
                     </span>
                   ) : null}
+                  {paymentMethodBalances.totalReservesNet !== 0 ? (
+                    <span className="font-medium text-foreground">
+                      Reservas:{" "}
+                      {paymentMethodBalances.totalReservesNet > 0 ? "+" : "−"}
+                      {formatCurrency(
+                        Math.abs(paymentMethodBalances.totalReservesNet)
+                      )}
+                    </span>
+                  ) : null}
                 </div>
               </div>
 
@@ -775,8 +798,15 @@ export function HomeMovementsView({
                               −{formatCurrency(item.expensesTotal)}
                             </span>
                           ) : null}
+                          {item.reservesNetTotal !== 0 ? (
+                            <span className="font-medium text-foreground">
+                              Reservas: {item.reservesNetTotal > 0 ? "+" : "−"}
+                              {formatCurrency(Math.abs(item.reservesNetTotal))}
+                            </span>
+                          ) : null}
                           {item.incomesCount === 0 &&
                           item.expensesCount === 0 &&
+                          item.reservesCount === 0 &&
                           item.initialBalance ? (
                             <span>Solo balance inicial</span>
                           ) : null}

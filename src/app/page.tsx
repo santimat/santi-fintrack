@@ -40,6 +40,7 @@ async function HomeLoader() {
         incomes={[]}
         expenses={[]}
         budgets={[]}
+        budgetMovements={[]}
         currentMonthKey={currentMonthKey}
       />
     );
@@ -70,7 +71,7 @@ async function HomeLoader() {
       supabase
         .from("budgets")
         .select(
-          "id, name, color, kind, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, note, created_at"
+          "id, name, color, kind, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, payment_method, note, created_at"
         )
         .order("created_at", { ascending: false }),
       supabase
@@ -139,6 +140,7 @@ async function HomeLoader() {
       row.spending_limit_alert_pct !== null
         ? Number(row.spending_limit_alert_pct)
         : 80,
+    payment_method: row.payment_method ?? null,
     note: row.note,
     created_at: row.created_at,
   }));
@@ -185,6 +187,7 @@ async function HomeLoader() {
       incomes={incomes}
       expenses={expenses}
       budgets={budgetsWithBalances}
+      budgetMovements={budgetMovements}
       currentMonthKey={currentMonthKey}
     />
   );

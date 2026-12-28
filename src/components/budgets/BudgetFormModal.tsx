@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   CalendarClock,
@@ -18,6 +18,7 @@ import {
 } from "@/app/reservas/actions";
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
 import {
   BUDGET_ALERT_PCT_OPTIONS,
   type Budget,
@@ -27,6 +28,11 @@ import {
 } from "@/lib/budgets";
 import { BUDGET_TAG_COLORS } from "@/lib/constants";
 import { formatArsFromNumber, formatCurrency } from "@/lib/format";
+import { normalizeTagKey } from "@/lib/incomes";
+import {
+  mergePaymentMethodSuggestions,
+  SUGGESTED_INITIAL_BALANCE_PAYMENT_METHODS,
+} from "@/lib/payment-methods";
 
 const INITIAL_STATE: BudgetActionState = {
   status: "idle",
@@ -36,6 +42,7 @@ const INITIAL_STATE: BudgetActionState = {
 interface BudgetFormModalProps {
   open: boolean;
   availableArs?: number;
+  existingPaymentMethods?: string[];
   editingBudget?: Budget | null;
   onClose: () => void;
 }
@@ -43,6 +50,7 @@ interface BudgetFormModalProps {
 export function BudgetFormModal({
   open,
   availableArs,
+  existingPaymentMethods = [],
   editingBudget = null,
   onClose,
 }: BudgetFormModalProps) {
@@ -91,7 +99,22 @@ export function BudgetFormModal({
   const [spendingLimitAlertPct, setSpendingLimitAlertPct] = useState<number>(
     editingBudget?.spending_limit_alert_pct ?? 80
   );
+  const [paymentMethod, setPaymentMethod] = useState(
+    editingBudget?.payment_method ?? ""
+  );
   const [note, setNote] = useState(editingBudget?.note ?? "");
+
+  const paymentSuggestions = useMemo(() => {
+    const extras = [
+      ...existingPaymentMethods,
+      ...(editingBudget?.payment_method ? [editingBudget.payment_method] : []),
+    ];
+    return mergePaymentMethodSuggestions(
+      SUGGESTED_INITIAL_BALANCE_PAYMENT_METHODS,
+      extras
+    );
+  }, [existingPaymentMethods, editingBudget]);
+  const normalizedPaymentMethod = normalizeTagKey(paymentMethod);
 
   useEffect(() => {
     if (state.status === "success") {
@@ -129,6 +152,7 @@ export function BudgetFormModal({
           name="spending_limit_alert_pct"
           value={String(spendingLimitAlertPct)}
         />
+        <input type="hidden" name="payment_method" value={paymentMethod} />
 
         {state.status === "error" && state.message ? (
           <div
@@ -367,6 +391,45 @@ export function BudgetFormModal({
                 />
               </div>
             ) : null}
+          </div>
+        ) : null}
+
+        {/* Medio / Cuenta destino (opcional, solo en modo reserva) */}
+        {kind === "savings" ? (
+          <div className="space-y-2">
+            <span className="block text-xs font-medium text-foreground">
+              ¿A qué medio pertenece?{" "}
+              <span className="text-muted font-normal">(opcional)</span>
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {paymentSuggestions.map((method) => {
+                const selected =
+                  normalizeTagKey(method) === normalizedPaymentMethod;
+                return (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => setPaymentMethod(selected ? "" : method)}
+                    aria-pressed={selected}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                      selected
+                        ? "bg-foreground text-background"
+                        : "bg-pill text-foreground hover:bg-border"
+                    }`}
+                  >
+                    <PaymentMethodIcon
+                      method={method}
+                      className="h-3.5 w-3.5 shrink-0"
+                    />
+                    <span>{method}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-muted">
+              Ej: Reservas (MP), Dólares o Efectivo. Se preselecciona al
+              sumar plata a esta reserva.
+            </p>
           </div>
         ) : null}
 

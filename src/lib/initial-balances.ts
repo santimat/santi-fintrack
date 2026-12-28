@@ -1,3 +1,4 @@
+import type { BudgetMovement } from "@/lib/budgets";
 import type { Expense } from "@/lib/expenses";
 import { normalizeTagKey, type Income } from "@/lib/incomes";
 import {
@@ -63,6 +64,8 @@ export interface PaymentMethodBalance {
   incomesCount: number;
   expensesTotal: number;
   expensesCount: number;
+  reservesNetTotal: number;
+  reservesCount: number;
   currentBalance: number;
   movementsCount: number;
 }
@@ -73,13 +76,15 @@ export interface PaymentMethodBalancesOverview {
   totalInitialBalance: number;
   totalIncomes: number;
   totalExpenses: number;
+  totalReservesNet: number;
   totalPositiveBalance: number;
 }
 
 export function computePaymentMethodBalances(
   initialBalances: InitialBalance[],
   incomes: Income[],
-  expenses: Expense[]
+  expenses: Expense[],
+  budgetMovements: BudgetMovement[] = []
 ): PaymentMethodBalancesOverview {
   const map = new Map<string, PaymentMethodBalance>();
 
@@ -103,6 +108,8 @@ export function computePaymentMethodBalances(
         incomesCount: 0,
         expensesTotal: 0,
         expensesCount: 0,
+        reservesNetTotal: 0,
+        reservesCount: 0,
         currentBalance: 0,
         movementsCount: 0,
       };
@@ -147,6 +154,30 @@ export function computePaymentMethodBalances(
     }
   }
 
+  let totalReservesNet = 0;
+  for (const mov of budgetMovements) {
+    const cleanMethod = mov.payment_method?.trim();
+    if (!cleanMethod) continue;
+    const amountArs = Number(mov.amount_ars) || 0;
+    if (amountArs <= 0) continue;
+
+    let delta = 0;
+    if (mov.type === "add_ars") {
+      delta = amountArs;
+    } else if (mov.type === "withdraw_ars") {
+      delta = -amountArs;
+    } else {
+      continue;
+    }
+
+    const entry = getOrCreate(cleanMethod);
+    entry.reservesNetTotal += delta;
+    entry.reservesCount += 1;
+    entry.currentBalance += delta;
+    entry.movementsCount += 1;
+    totalReservesNet += delta;
+  }
+
   const items = Array.from(map.values()).sort((a, b) => {
     if (a.isUnspecified !== b.isUnspecified) {
       return a.isUnspecified ? 1 : -1;
@@ -160,7 +191,8 @@ export function computePaymentMethodBalances(
     return a.label.localeCompare(b.label, "es-AR");
   });
 
-  const totalCurrentBalance = totalInitialBalance + totalIncomes - totalExpenses;
+  const totalCurrentBalance =
+    totalInitialBalance + totalIncomes - totalExpenses + totalReservesNet;
   const totalPositiveBalance = items.reduce(
     (acc, item) => (item.currentBalance > 0 ? acc + item.currentBalance : acc),
     0
@@ -172,6 +204,7 @@ export function computePaymentMethodBalances(
     totalInitialBalance,
     totalIncomes,
     totalExpenses,
+    totalReservesNet,
     totalPositiveBalance,
   };
 }

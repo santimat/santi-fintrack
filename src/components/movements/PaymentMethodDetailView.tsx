@@ -28,7 +28,7 @@ import {
   MovementFormModal,
   type MovementKind,
 } from "@/components/movements/MovementFormModal";
-import type { BudgetWithBalances } from "@/lib/budgets";
+import type { BudgetMovement, BudgetWithBalances } from "@/lib/budgets";
 import {
   buildUnifiedMovements,
   groupUnifiedMovementsByMonth,
@@ -53,6 +53,7 @@ interface PaymentMethodDetailViewProps {
   incomes: Income[];
   expenses: Expense[];
   budgets: BudgetWithBalances[];
+  budgetMovements?: BudgetMovement[];
   existingIncomeTags: string[];
   existingExpenseCategories: string[];
   existingPaymentMethods: string[];
@@ -67,6 +68,7 @@ export function PaymentMethodDetailView({
   incomes,
   expenses,
   budgets,
+  budgetMovements = [],
   existingIncomeTags,
   existingExpenseCategories,
   existingPaymentMethods,
@@ -117,8 +119,19 @@ export function PaymentMethodDetailView({
       ),
     [expenses, initialBalance]
   );
+  const reservesNetTotal = useMemo(
+    () =>
+      budgetMovements.reduce((acc, mov) => {
+        const amt = Number(mov.amount_ars) || 0;
+        if (mov.type === "add_ars") return acc + amt;
+        if (mov.type === "withdraw_ars") return acc - amt;
+        return acc;
+      }, 0),
+    [budgetMovements]
+  );
   const initialAmount = initialBalance ? Number(initialBalance.amount) : 0;
-  const currentBalance = initialAmount + incomesTotal - balanceExpensesTotal;
+  const currentBalance =
+    initialAmount + incomesTotal - balanceExpensesTotal + reservesNetTotal;
 
   const unified = useMemo(
     () => buildUnifiedMovements(incomes, expenses),

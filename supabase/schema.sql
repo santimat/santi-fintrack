@@ -65,6 +65,7 @@ create table if not exists public.budgets (
   spending_limit numeric(14, 2) check (spending_limit is null or spending_limit > 0),
   spending_limit_period text not null default 'monthly' check (spending_limit_period in ('monthly', 'total')),
   spending_limit_alert_pct smallint not null default 80 check (spending_limit_alert_pct >= 50 and spending_limit_alert_pct <= 99),
+  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
   note text,
   created_at timestamptz not null default now()
 );
@@ -72,11 +73,18 @@ create table if not exists public.budgets (
 create index if not exists budgets_user_created_idx
   on public.budgets (user_id, created_at desc);
 
--- Migración idempotente del constraint de tipo para bases existentes
+-- Migración idempotente del constraint de tipo y medio de pago para bases existentes
 alter table public.budgets drop constraint if exists budgets_kind_check;
 alter table public.budgets
   add constraint budgets_kind_check
   check (kind in ('savings', 'subscriptions', 'installments'));
+
+alter table public.budgets
+  add column if not exists payment_method text;
+alter table public.budgets drop constraint if exists budgets_payment_method_check;
+alter table public.budgets
+  add constraint budgets_payment_method_check
+  check (payment_method is null or char_length(trim(payment_method)) > 0);
 
 alter table public.budgets enable row level security;
 

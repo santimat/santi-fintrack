@@ -15,6 +15,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useHeaderAction } from "@/components/HeaderActionContext";
+import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
 import { BudgetFormModal } from "@/components/budgets/BudgetFormModal";
 import {
   computeAllBudgetsBalances,
@@ -39,6 +40,7 @@ interface BudgetsViewProps {
   spentByBudgetId: Record<string, number>;
   spentThisMonthByBudgetId: Record<string, number>;
   unallocatedExpensesArs: number;
+  existingPaymentMethods?: string[];
   currentMonthKey: string;
   todayIso: string;
   dolarBlue: DolarBlueQuote | null;
@@ -55,6 +57,7 @@ export function BudgetsView({
   spentByBudgetId,
   spentThisMonthByBudgetId,
   unallocatedExpensesArs,
+  existingPaymentMethods = [],
   currentMonthKey,
   todayIso,
   dolarBlue,
@@ -557,6 +560,17 @@ export function BudgetsView({
                           {accumText}
                         </p>
                       )}
+                      {budget.payment_method ? (
+                        <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted max-w-full">
+                          <PaymentMethodIcon
+                            method={budget.payment_method}
+                            className="h-3 w-3 shrink-0"
+                          />
+                          <span className="truncate">
+                            {budget.payment_method}
+                          </span>
+                        </p>
+                      ) : null}
                     </div>
 
                     {/* Footer compacto */}
@@ -596,6 +610,7 @@ export function BudgetsView({
         key={modalKey}
         open={modalOpen}
         availableArs={availableArs}
+        existingPaymentMethods={existingPaymentMethods}
         onClose={() => setModalOpen(false)}
       />
     </div>

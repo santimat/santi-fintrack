@@ -104,6 +104,7 @@ async function MethodDetailContent({
         incomes={[]}
         expenses={[]}
         budgets={[]}
+        budgetMovements={[]}
         existingIncomeTags={[]}
         existingExpenseCategories={[]}
         existingPaymentMethods={[]}
@@ -136,7 +137,7 @@ async function MethodDetailContent({
       supabase
         .from("budgets")
         .select(
-          "id, name, color, kind, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, note, created_at"
+          "id, name, color, kind, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, payment_method, note, created_at"
         )
         .order("created_at", { ascending: false }),
       supabase
@@ -205,6 +206,7 @@ async function MethodDetailContent({
       row.spending_limit_alert_pct !== null
         ? Number(row.spending_limit_alert_pct)
         : 80,
+    payment_method: row.payment_method ?? null,
     note: row.note,
     created_at: row.created_at,
   }));
@@ -257,12 +259,20 @@ async function MethodDetailContent({
   const matchingExpenses = allExpenses.filter(
     (exp) => getPaymentMethodKey(exp.payment_method) === targetKey
   );
+  const matchingBudgetMovements = isUnspecified
+    ? []
+    : budgetMovements.filter(
+        (mov) =>
+          Boolean(mov.payment_method?.trim()) &&
+          getPaymentMethodKey(mov.payment_method) === targetKey
+      );
 
   const displayName = isUnspecified
     ? UNSPECIFIED_PAYMENT_METHOD_LABEL
     : matchingInitialBalance?.payment_method ??
       matchingIncomes[0]?.payment_method?.trim() ??
       matchingExpenses[0]?.payment_method?.trim() ??
+      matchingBudgetMovements[0]?.payment_method?.trim() ??
       decodedMethod;
 
   const existingIncomeTags = summarizeIncomesByTag(allIncomes).tags.map(
@@ -287,6 +297,7 @@ async function MethodDetailContent({
       incomes={matchingIncomes}
       expenses={matchingExpenses}
       budgets={budgetsWithBalances}
+      budgetMovements={matchingBudgetMovements}
       existingIncomeTags={existingIncomeTags}
       existingExpenseCategories={existingExpenseCategories}
       existingPaymentMethods={existingPaymentMethods}
