@@ -35,7 +35,7 @@ interface BudgetDetailPageProps {
 }
 
 export const metadata: Metadata = {
-  title: "Detalle de Budget",
+  title: "Detalle de Reserva",
 };
 
 function BudgetDetailSkeleton() {
@@ -69,6 +69,7 @@ async function BudgetDetailContent({ id }: { id: string }) {
     allSubscriptionsRes,
     allInstallmentsRes,
     allInstallmentPaymentsRes,
+    initialBalancesRes,
     incomesRes,
     expensesRes,
     dollarRates,
@@ -89,7 +90,7 @@ async function BudgetDetailContent({ id }: { id: string }) {
     supabase
       .from("budget_subscriptions")
       .select(
-        "id, budget_id, name, amount, currency, billing_day, payment_method, active, note, created_at"
+        "id, budget_id, name, amount, currency, billing_day, payment_method, active, is_trial, trial_started_at, trial_ends_at, trial_reminder_enabled, trial_reminder_days_before, note, created_at"
       )
       .order("billing_day", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false }),
@@ -106,6 +107,7 @@ async function BudgetDetailContent({ id }: { id: string }) {
         "id, installment_id, installment_number, paid_at, expense_id, created_at"
       )
       .order("installment_number", { ascending: true }),
+    supabase.from("initial_balances").select("amount, payment_method"),
     supabase.from("incomes").select("amount, payment_method"),
     supabase
       .from("expenses")
@@ -182,6 +184,15 @@ async function BudgetDetailContent({ id }: { id: string }) {
     billing_day: row.billing_day !== null ? Number(row.billing_day) : null,
     payment_method: row.payment_method ?? null,
     active: Boolean(row.active),
+    is_trial: Boolean(row.is_trial),
+    trial_started_at: row.trial_started_at ?? null,
+    trial_ends_at: row.trial_ends_at ?? null,
+    trial_reminder_enabled: Boolean(row.trial_reminder_enabled),
+    trial_reminder_days_before:
+      row.trial_reminder_days_before !== null &&
+      row.trial_reminder_days_before !== undefined
+        ? Number(row.trial_reminder_days_before)
+        : 3,
     note: row.note,
     created_at: row.created_at,
   }));
@@ -302,6 +313,9 @@ async function BudgetDetailContent({ id }: { id: string }) {
   ).categories.map((c) => c.category);
 
   const existingPaymentMethods = collectUsedPaymentMethods(
+    (initialBalancesRes.data ?? []).map((r) => ({
+      payment_method: r.payment_method ?? null,
+    })),
     (incomesRes.data ?? []).map((r) => ({
       payment_method: r.payment_method ?? null,
     })),
@@ -311,10 +325,17 @@ async function BudgetDetailContent({ id }: { id: string }) {
     allInstallments
   );
 
-  const totalIncomesArs = (incomesRes.data ?? []).reduce(
+  const totalInitialBalancesArs = (initialBalancesRes.data ?? []).reduce(
     (acc, row) => acc + (Number(row.amount) || 0),
     0
   );
+
+  const totalIncomesArs =
+    totalInitialBalancesArs +
+    (incomesRes.data ?? []).reduce(
+      (acc, row) => acc + (Number(row.amount) || 0),
+      0
+    );
 
   return (
     <BudgetDetailView

@@ -12,7 +12,7 @@ self.addEventListener("push", (event) => {
   let payload = {
     title: "FinTrack",
     body: "Tenés un vencimiento próximo en tus cuotas.",
-    url: "/budgets",
+    url: "/reservas",
     tag: "fintrack-reminder",
     icon: "/icons/icon-192.png",
   };
@@ -33,7 +33,7 @@ self.addEventListener("push", (event) => {
       tag: payload.tag || "fintrack-reminder",
       vibrate: [100, 50, 100],
       data: {
-        url: payload.url || "/budgets",
+        url: payload.url || "/reservas",
       },
     })
   );
@@ -42,7 +42,7 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const targetUrl =
-    (event.notification.data && event.notification.data.url) || "/budgets";
+    (event.notification.data && event.notification.data.url) || "/reservas";
 
   event.waitUntil(
     self.clients

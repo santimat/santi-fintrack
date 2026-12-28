@@ -6,7 +6,7 @@ import {
   addBudgetMovement,
   updateBudgetMovement,
   type BudgetActionState,
-} from "@/app/budgets/actions";
+} from "@/app/reservas/actions";
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatePicker } from "@/components/DatePicker";
@@ -224,7 +224,7 @@ export function BudgetMovementModal({
             <p className="text-[11px] text-muted">
               {type === "add_ars"
                 ? `Ingresos sin asignar: ${formatCurrency(availableArsFromIncomes)}`
-                : `Acumulado actual en este budget: ${formatCurrency(currentBudgetArs)}`}
+                : `Acumulado actual en esta reserva: ${formatCurrency(currentBudgetArs)}`}
             </p>
           </div>
         ) : null}
@@ -295,7 +295,7 @@ export function BudgetMovementModal({
                   className="mt-0.5 h-4 w-4 accent-brand-red rounded cursor-pointer"
                 />
                 <span className="text-xs text-foreground leading-snug">
-                  Descontar los pesos usados de este budget
+                  Descontar los pesos usados de esta reserva
                   <span className="block text-[11px] text-muted mt-0.5">
                     Reservados ahora: {formatCurrency(currentBudgetArs)}
                   </span>
@@ -353,7 +353,7 @@ export function BudgetMovementModal({
               onChange={setAmountUsd}
             />
             <p className="text-[11px] text-muted">
-              Dólares actuales en este budget: {formatUsd(currentBudgetUsd)}
+              Dólares actuales en esta reserva: {formatUsd(currentBudgetUsd)}
             </p>
           </div>
         ) : null}

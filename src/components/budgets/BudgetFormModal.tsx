@@ -5,7 +5,6 @@ import {
   AlertCircle,
   CalendarClock,
   Check,
-  Layers,
   Loader2,
   PiggyBank,
   Repeat,
@@ -16,7 +15,7 @@ import {
   createBudget,
   updateBudget,
   type BudgetActionState,
-} from "@/app/budgets/actions";
+} from "@/app/reservas/actions";
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import {
@@ -105,7 +104,7 @@ export function BudgetFormModal({
       open={open}
       onClose={onClose}
       disabled={isPending}
-      title={isEditing ? "Editar budget" : "Nuevo budget"}
+      title={isEditing ? "Editar reserva" : "Nueva reserva"}
       description={
         isEditing
           ? "Actualizá nombre, aporte mensual, color, meta o límite de gasto."
@@ -141,16 +140,16 @@ export function BudgetFormModal({
           </div>
         ) : null}
 
-        {/* Tipo de budget: Reserva / Suscripciones / Cuotas */}
+        {/* Tipo de budget: Reserva / Suscripciones */}
         <div className="space-y-1.5">
           <span className="block text-xs font-medium text-foreground">
-            Tipo de budget
+            Tipo de reserva
           </span>
-          <div className="grid grid-cols-3 gap-1 rounded-xl bg-pill p-1">
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-pill p-1">
             <button
               type="button"
               onClick={() => setKind("savings")}
-              className={`h-9 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer px-1 ${
+              className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer px-2 ${
                 kind === "savings"
                   ? "bg-foreground text-background shadow-xs"
                   : "text-muted hover:text-foreground"
@@ -163,14 +162,11 @@ export function BudgetFormModal({
               type="button"
               onClick={() => {
                 setKind("subscriptions");
-                if (
-                  !isEditing &&
-                  (!name.trim() || name.trim() === "Cuotas")
-                ) {
+                if (!isEditing && !name.trim()) {
                   setName("Suscripciones");
                 }
               }}
-              className={`h-9 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer px-1 ${
+              className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer px-2 ${
                 kind === "subscriptions"
                   ? "bg-foreground text-background shadow-xs"
                   : "text-muted hover:text-foreground"
@@ -178,26 +174,6 @@ export function BudgetFormModal({
             >
               <Repeat className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">Suscripciones</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setKind("installments");
-                if (
-                  !isEditing &&
-                  (!name.trim() || name.trim() === "Suscripciones")
-                ) {
-                  setName("Cuotas");
-                }
-              }}
-              className={`h-9 rounded-lg text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition-all cursor-pointer px-1 ${
-                kind === "installments"
-                  ? "bg-foreground text-background shadow-xs"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">Cuotas</span>
             </button>
           </div>
         </div>
@@ -258,33 +234,17 @@ export function BudgetFormModal({
           </div>
         </div>
 
-        {/* Aporte mensual (para Reserva) o cálculo automático (para Suscripciones / Cuotas) */}
+        {/* Aporte mensual (para Reserva) o cálculo automático (para Suscripciones) */}
         {kind === "subscriptions" ? (
           <div className="rounded-xl bg-background/70 border border-border px-3.5 py-3 flex items-start gap-2.5 text-xs text-muted">
             <Repeat className="h-4 w-4 text-foreground shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              El monto mensual de este budget se calcula{" "}
+              El monto mensual de esta reserva se calcula{" "}
               <span className="font-semibold text-foreground">
                 automáticamente
               </span>{" "}
               sumando cada servicio que cargues adentro (y convirtiendo a pesos
               los que estén en USD).
-            </p>
-          </div>
-        ) : kind === "installments" ? (
-          <div className="rounded-xl bg-background/70 border border-border px-3.5 py-3 flex items-start gap-2.5 text-xs text-muted">
-            <Layers className="h-4 w-4 text-foreground shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              Cargá adentro tus{" "}
-              <span className="font-semibold text-foreground">
-                compras en cuotas
-              </span>{" "}
-              (cantidad, monto por cuota, cuotas ya pagas y recordatorio). El
-              total de cada compra y cuánto pagás por mes se calculan{" "}
-              <span className="font-semibold text-foreground">
-                automáticamente
-              </span>
-              .
             </p>
           </div>
         ) : (
@@ -335,7 +295,7 @@ export function BudgetFormModal({
               }
             />
             <p className="text-[11px] text-muted">
-              Monto que planeás destinar mes a mes a este budget (se muestra como
+              Monto que planeás destinar mes a mes a esta reserva (se muestra como
               dato principal en la card).
             </p>
           </div>
@@ -578,7 +538,7 @@ export function BudgetFormModal({
                 <span>Guardando...</span>
               </>
             ) : (
-              <span>{isEditing ? "Guardar cambios" : "Crear budget"}</span>
+              <span>{isEditing ? "Guardar cambios" : "Crear reserva"}</span>
             )}
           </button>
         </div>

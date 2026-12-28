@@ -431,7 +431,7 @@ export function DolarView({
       {/* Sección 3: Tus dólares guardados en Budgets (si > 0) */}
       {savedUsdInBudgets > 0 && blueQuote ? (
         <Link
-          href="/budgets"
+          href="/reservas"
           className="group rounded-2xl bg-surface border border-border p-4 sm:p-5 flex items-center justify-between gap-3 hover:border-foreground/30 transition-all cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -440,7 +440,7 @@ export function DolarView({
             </span>
             <div className="min-w-0">
               <p className="text-xs font-medium text-muted">
-                Tus dólares en Budgets
+                Tus dólares en Reservas
               </p>
               <p className="text-base sm:text-lg font-bold tabular-nums text-foreground truncate">
                 {formatUsd(savedUsdInBudgets)}{" "}

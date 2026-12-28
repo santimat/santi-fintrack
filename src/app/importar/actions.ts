@@ -188,7 +188,7 @@ export async function importMovementsBatch(
 
   revalidatePath("/");
   revalidatePath("/ingresos", "layout");
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
 
   const total = incomesToInsert.length + expensesToInsert.length;
   return {

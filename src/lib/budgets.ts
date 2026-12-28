@@ -1,5 +1,6 @@
 import type { Expense } from "@/lib/expenses";
 import {
+  diffIsoDatesInDays,
   summarizeInstallments,
   type BudgetInstallment,
   type BudgetInstallmentPayment,
@@ -40,6 +41,20 @@ export interface Budget {
   created_at: string;
 }
 
+export const QUICK_TRIAL_DURATION_DAYS = [7, 14, 30, 60, 90] as const;
+
+export function addDaysToIsoDate(isoDate: string, days: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (!match) return isoDate;
+  const dt = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days)
+  );
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export interface BudgetSubscription {
   id: string;
   budget_id: string;
@@ -49,12 +64,65 @@ export interface BudgetSubscription {
   billing_day: number | null;
   payment_method: string | null;
   active: boolean;
+  is_trial: boolean;
+  trial_started_at: string | null;
+  trial_ends_at: string | null;
+  trial_reminder_enabled: boolean;
+  trial_reminder_days_before: number;
   note: string | null;
   created_at: string;
 }
 
+export type TrialUrgency = "expired" | "urgent" | "upcoming" | "normal";
+
+export interface SubscriptionTrialStatus {
+  isActiveTrial: boolean;
+  daysUntilEnd: number | null;
+  urgency: TrialUrgency | null;
+  isWithinAlertWindow: boolean;
+}
+
+export function computeSubscriptionTrialStatus(
+  sub: BudgetSubscription,
+  todayIso: string
+): SubscriptionTrialStatus {
+  if (!sub.active || !sub.is_trial || !sub.trial_ends_at) {
+    return {
+      isActiveTrial: false,
+      daysUntilEnd: null,
+      urgency: null,
+      isWithinAlertWindow: false,
+    };
+  }
+
+  const daysUntilEnd = diffIsoDatesInDays(todayIso, sub.trial_ends_at);
+  const alertWindowDays = sub.trial_reminder_enabled
+    ? Math.max(sub.trial_reminder_days_before, 0)
+    : 3;
+  const isWithinAlertWindow = daysUntilEnd <= alertWindowDays;
+
+  let urgency: TrialUrgency = "normal";
+  if (daysUntilEnd < 0) {
+    urgency = "expired";
+  } else if (daysUntilEnd <= 1) {
+    urgency = "urgent";
+  } else if (daysUntilEnd <= Math.max(alertWindowDays, 3)) {
+    urgency = "upcoming";
+  }
+
+  return {
+    isActiveTrial: true,
+    daysUntilEnd,
+    urgency,
+    isWithinAlertWindow,
+  };
+}
+
 export interface SubscriptionsSummary {
   activeCount: number;
+  trialCount: number;
+  upcomingTrialAlertsCount: number;
+  nextTrialEndsInDays: number | null;
   totalCount: number;
   arsSum: number;
   usdSum: number;
@@ -63,15 +131,37 @@ export interface SubscriptionsSummary {
 
 export function summarizeSubscriptions(
   subscriptions: BudgetSubscription[],
-  usdToArsRate: number | null
+  usdToArsRate: number | null,
+  todayIso = ""
 ): SubscriptionsSummary {
   let activeCount = 0;
+  let trialCount = 0;
+  let upcomingTrialAlertsCount = 0;
+  let nextTrialEndsInDays: number | null = null;
   let arsSum = 0;
   let usdSum = 0;
 
   for (const sub of subscriptions) {
     if (!sub.active) continue;
     activeCount += 1;
+
+    if (sub.is_trial) {
+      trialCount += 1;
+      if (todayIso && sub.trial_ends_at) {
+        const trial = computeSubscriptionTrialStatus(sub, todayIso);
+        if (trial.isWithinAlertWindow && trial.daysUntilEnd !== null) {
+          upcomingTrialAlertsCount += 1;
+          if (
+            nextTrialEndsInDays === null ||
+            trial.daysUntilEnd < nextTrialEndsInDays
+          ) {
+            nextTrialEndsInDays = trial.daysUntilEnd;
+          }
+        }
+      }
+      continue;
+    }
+
     const amt = Number(sub.amount) || 0;
     if (sub.currency === "USD") {
       usdSum += amt;
@@ -85,6 +175,9 @@ export function summarizeSubscriptions(
 
   return {
     activeCount,
+    trialCount,
+    upcomingTrialAlertsCount,
+    nextTrialEndsInDays,
     totalCount: subscriptions.length,
     arsSum: Math.round(arsSum * 100) / 100,
     usdSum: Math.round(usdSum * 100) / 100,
@@ -130,6 +223,12 @@ export interface BudgetWithBalances extends Budget {
   monthlyProgress: number | null;
   /** Cantidad de suscripciones activas (para budgets de tipo subscriptions) */
   subscriptionsCount: number;
+  /** Cantidad de suscripciones activas en período de prueba */
+  trialSubscriptionsCount: number;
+  /** Cantidad de suscripciones de prueba próximas a vencer o vencidas */
+  upcomingTrialAlertsCount: number;
+  /** Días hasta el vencimiento de prueba más cercano (puede ser negativo si ya venció) */
+  nextTrialEndsInDays: number | null;
   /** Suma mensual estimada en ARS de las suscripciones activas */
   subscriptionsTotalArs: number;
   /** Suma mensual en USD de las suscripciones activas */
@@ -270,7 +369,11 @@ export function computeSingleBudgetBalances(
   contributedThisMonthArs = Math.max(0, contributedThisMonthArs);
   contributedThisMonthUsd = Math.max(0, contributedThisMonthUsd);
 
-  const subSummary = summarizeSubscriptions(subscriptions, usdToArsRate);
+  const subSummary = summarizeSubscriptions(
+    subscriptions,
+    usdToArsRate,
+    todayIso
+  );
   const { summary: instSummary } = summarizeInstallments(
     installments,
     installmentPayments,
@@ -350,6 +453,9 @@ export function computeSingleBudgetBalances(
     contributedThisMonthUsd,
     monthlyProgress,
     subscriptionsCount: subSummary.activeCount,
+    trialSubscriptionsCount: subSummary.trialCount,
+    upcomingTrialAlertsCount: subSummary.upcomingTrialAlertsCount,
+    nextTrialEndsInDays: subSummary.nextTrialEndsInDays,
     subscriptionsTotalArs: subSummary.totalEstimatedArs,
     subscriptionsUsdSum: subSummary.usdSum,
     installmentsActivePlansCount: instSummary.activePlansCount,
@@ -411,6 +517,7 @@ export function computeAllBudgetsBalances(
 
   const instsByBudget = new Map<string, BudgetInstallment[]>();
   for (const inst of installments) {
+    if (!inst.budget_id) continue;
     const list = instsByBudget.get(inst.budget_id);
     if (list) {
       list.push(inst);

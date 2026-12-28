@@ -1,22 +1,45 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Calendar, Loader2, Repeat } from "lucide-react";
+import {
+  AlertCircle,
+  Bell,
+  BellRing,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Loader2,
+  Repeat,
+} from "lucide-react";
 import {
   createBudgetSubscription,
   updateBudgetSubscription,
   type BudgetActionState,
-} from "@/app/budgets/actions";
+} from "@/app/reservas/actions";
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
+import { DatePicker } from "@/components/DatePicker";
 import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
-import type { BudgetCurrency, BudgetSubscription } from "@/lib/budgets";
+import { usePushNotifications } from "@/components/PushNotificationsManager";
+import {
+  addDaysToIsoDate,
+  QUICK_TRIAL_DURATION_DAYS,
+  type BudgetCurrency,
+  type BudgetSubscription,
+} from "@/lib/budgets";
 import {
   formatArsFromNumber,
   formatCurrency,
+  formatDate,
+  getTodayIsoDate,
   parseArsInput,
 } from "@/lib/format";
 import { normalizeTagKey } from "@/lib/incomes";
+import {
+  diffIsoDatesInDays,
+  formatReminderDaysLabel,
+  QUICK_REMINDER_DAYS_OPTIONS,
+} from "@/lib/installments";
 import {
   mergePaymentMethodSuggestions,
   SUGGESTED_EXPENSE_PAYMENT_METHODS,
@@ -42,6 +65,7 @@ interface BudgetSubscriptionModalProps {
   open: boolean;
   budgetId: string;
   budgetName: string;
+  todayIso?: string;
   existingPaymentMethods?: string[];
   subscriptionUsdRate: number | null;
   subscriptionUsdRateLabel: string | null;
@@ -53,6 +77,7 @@ export function BudgetSubscriptionModal({
   open,
   budgetId,
   budgetName,
+  todayIso,
   existingPaymentMethods = [],
   subscriptionUsdRate,
   subscriptionUsdRateLabel,
@@ -60,6 +85,7 @@ export function BudgetSubscriptionModal({
   onClose,
 }: BudgetSubscriptionModalProps) {
   const isEditing = Boolean(editingSubscription);
+  const effectiveToday = todayIso || getTodayIsoDate();
   const actionFn = isEditing
     ? updateBudgetSubscription
     : createBudgetSubscription;
@@ -68,6 +94,7 @@ export function BudgetSubscriptionModal({
     actionFn,
     INITIAL_STATE
   );
+  const push = usePushNotifications();
 
   const [name, setName] = useState(editingSubscription?.name ?? "");
   const [currency, setCurrency] = useState<BudgetCurrency>(
@@ -87,6 +114,27 @@ export function BudgetSubscriptionModal({
     editingSubscription?.payment_method ?? ""
   );
   const [active, setActive] = useState(editingSubscription?.active ?? true);
+  const [isTrial, setIsTrial] = useState(
+    editingSubscription?.is_trial ?? false
+  );
+  const [trialStartedAt, setTrialStartedAt] = useState(
+    editingSubscription?.trial_started_at ?? effectiveToday
+  );
+  const [trialEndsAt, setTrialEndsAt] = useState(
+    editingSubscription?.trial_ends_at ??
+      addDaysToIsoDate(
+        editingSubscription?.trial_started_at ?? effectiveToday,
+        30
+      )
+  );
+  const [trialReminderEnabled, setTrialReminderEnabled] = useState(
+    editingSubscription?.trial_reminder_enabled ?? true
+  );
+  const [trialReminderDaysBefore, setTrialReminderDaysBefore] = useState(
+    editingSubscription?.trial_reminder_days_before !== undefined
+      ? String(editingSubscription.trial_reminder_days_before)
+      : "3"
+  );
   const [note, setNote] = useState(editingSubscription?.note ?? "");
 
   useEffect(() => {
@@ -132,6 +180,12 @@ export function BudgetSubscriptionModal({
         <input type="hidden" name="budget_id" value={budgetId} />
         <input type="hidden" name="currency" value={currency} />
         <input type="hidden" name="active" value={active ? "true" : "false"} />
+        <input type="hidden" name="is_trial" value={isTrial ? "true" : "false"} />
+        <input
+          type="hidden"
+          name="trial_reminder_enabled"
+          value={isTrial && trialReminderEnabled ? "true" : "false"}
+        />
 
         {state.status === "error" && state.message ? (
           <div
@@ -326,6 +380,227 @@ export function BudgetSubscriptionModal({
           </div>
         </div>
 
+        {/* Período de prueba gratis + aviso para desactivar */}
+        <div className="rounded-xl bg-background/70 border border-border p-3.5 space-y-3">
+          <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
+            <span className="flex items-center gap-2 min-w-0">
+              <Clock className="h-4 w-4 text-warning shrink-0" />
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-foreground">
+                  Suscripción de prueba gratis
+                </span>
+                <span className="block text-[11px] text-muted">
+                  Activá un aviso para desactivarla antes de que te cobren
+                </span>
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={isTrial}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setIsTrial(checked);
+                if (checked) {
+                  const baseStart = trialStartedAt || effectiveToday;
+                  if (!trialStartedAt) setTrialStartedAt(baseStart);
+                  if (!trialEndsAt) {
+                    setTrialEndsAt(addDaysToIsoDate(baseStart, 30));
+                  }
+                }
+              }}
+              className="h-4 w-4 accent-brand-red rounded cursor-pointer shrink-0"
+            />
+          </label>
+
+          {isTrial ? (
+            <div className="space-y-3 pt-2.5 border-t border-border/70">
+              {/* Fecha de inicio de la prueba */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="sub-trial-started-at"
+                  className="block text-xs font-medium text-foreground"
+                >
+                  Fecha de inicio de la prueba
+                </label>
+                <DatePicker
+                  id="sub-trial-started-at"
+                  name="trial_started_at"
+                  required={isTrial}
+                  value={trialStartedAt}
+                  onChange={(nextStart) => {
+                    const prevDuration =
+                      trialStartedAt && trialEndsAt
+                        ? diffIsoDatesInDays(trialStartedAt, trialEndsAt)
+                        : null;
+                    setTrialStartedAt(nextStart);
+                    if (
+                      nextStart &&
+                      prevDuration !== null &&
+                      prevDuration >= 0
+                    ) {
+                      setTrialEndsAt(addDaysToIsoDate(nextStart, prevDuration));
+                    }
+                  }}
+                />
+              </div>
+
+              {/* Duración rápida desde el inicio */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium text-foreground">
+                  Duración de la prueba (desde el inicio)
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_TRIAL_DURATION_DAYS.map((days) => {
+                    const baseStart = trialStartedAt || effectiveToday;
+                    const targetDate = addDaysToIsoDate(baseStart, days);
+                    const selected = trialEndsAt === targetDate;
+                    return (
+                      <button
+                        key={days}
+                        type="button"
+                        onClick={() => setTrialEndsAt(targetDate)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                          selected
+                            ? "bg-foreground text-background"
+                            : "bg-pill text-foreground hover:bg-border"
+                        }`}
+                      >
+                        {days} días
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Fecha de fin de prueba */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="sub-trial-ends-at"
+                  className="block text-xs font-medium text-foreground"
+                >
+                  Fecha de fin de prueba / primer cobro
+                </label>
+                <DatePicker
+                  id="sub-trial-ends-at"
+                  name="trial_ends_at"
+                  required={isTrial}
+                  value={trialEndsAt}
+                  onChange={setTrialEndsAt}
+                />
+                {trialEndsAt ? (
+                  <p className="text-[11px] text-muted">
+                    Te recordaremos desactivar{" "}
+                    <span className="font-semibold text-foreground">
+                      {name.trim() || "este servicio"}
+                    </span>{" "}
+                    antes del{" "}
+                    <span className="font-semibold text-foreground">
+                      {formatDate(trialEndsAt)}
+                    </span>
+                    .
+                  </p>
+                ) : null}
+              </div>
+
+              {/* Aviso push en el celu */}
+              <div className="space-y-2.5 pt-2 border-t border-border/70">
+                <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Bell className="h-3.5 w-3.5 text-warning shrink-0" />
+                    <span className="text-xs font-medium text-foreground">
+                      Notificación push antes de que venza
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={trialReminderEnabled}
+                    onChange={(e) => setTrialReminderEnabled(e.target.checked)}
+                    className="h-4 w-4 accent-brand-red rounded cursor-pointer shrink-0"
+                  />
+                </label>
+
+                {trialReminderEnabled ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_REMINDER_DAYS_OPTIONS.map((days) => {
+                        const selected = Number(trialReminderDaysBefore) === days;
+                        return (
+                          <button
+                            key={days}
+                            type="button"
+                            onClick={() =>
+                              setTrialReminderDaysBefore(String(days))
+                            }
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                              selected
+                                ? "bg-warning text-white"
+                                : "bg-pill text-foreground hover:bg-border"
+                            }`}
+                          >
+                            {formatReminderDaysLabel(days)}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="sub-trial-reminder-days"
+                        name="trial_reminder_days_before"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={30}
+                        step={1}
+                        value={trialReminderDaysBefore}
+                        onChange={(e) =>
+                          setTrialReminderDaysBefore(e.target.value)
+                        }
+                        className="w-20 h-9 px-3 rounded-lg bg-surface border border-border text-xs font-semibold tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-brand-red/40"
+                      />
+                      <span className="text-xs text-muted">
+                        días antes del fin de prueba (0 = mismo día)
+                      </span>
+                    </div>
+
+                    {push.support === "ready" && !push.isSubscribed ? (
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-surface border border-border px-3 py-2">
+                        <span className="text-[11px] text-muted">
+                          Activá las notificaciones en este dispositivo:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void push.subscribe()}
+                          disabled={push.busy}
+                          className="h-7 px-2.5 rounded-lg bg-foreground text-background text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          {push.busy ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <BellRing className="h-3 w-3 text-brand-red" />
+                          )}
+                          <span>Activar</span>
+                        </button>
+                      </div>
+                    ) : push.isSubscribed ? (
+                      <p className="text-[11px] text-income font-medium inline-flex items-center gap-1">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>
+                          Notificaciones push activas en este dispositivo.
+                        </span>
+                      </p>
+                    ) : null}
+
+                    {push.error ? (
+                      <p className="text-[11px] text-brand-red">{push.error}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </div>
+
         {/* Estado activa/pausada (solo al editar) */}
         {isEditing ? (
           <label className="flex items-center gap-2.5 rounded-xl bg-background border border-border px-3.5 py-2.5 cursor-pointer select-none">
@@ -336,7 +611,7 @@ export function BudgetSubscriptionModal({
               className="h-4 w-4 accent-brand-red rounded cursor-pointer"
             />
             <span className="text-xs text-foreground">
-              Suscripción activa (se suma al total mensual del budget)
+              Suscripción activa (se suma al total mensual de la reserva)
             </span>
           </label>
         ) : null}

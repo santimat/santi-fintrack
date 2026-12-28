@@ -3,12 +3,13 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Plus } from "lucide-react";
+import { ArrowLeft, Plus } from "lucide-react";
 import type { AuthUserProfile } from "@/app/auth/me/route";
 import { AppLogo } from "@/components/AppLogo";
 import {
   HeaderActionProvider,
   useCurrentHeaderAction,
+  useCurrentHeaderBack,
 } from "@/components/HeaderActionContext";
 import { UserMenu } from "@/components/UserMenu";
 import { NAV_ITEMS, type NavItem } from "@/lib/navigation";
@@ -32,6 +33,7 @@ const STANDALONE_PATHS = ["/acceso"];
 function AppShellInner({ children }: AppShellProps) {
   const pathname = usePathname();
   const headerAction = useCurrentHeaderAction();
+  const headerBack = useCurrentHeaderBack();
   const [user, setUser] = useState<AuthUserProfile | null>(null);
 
   const isStandalone = STANDALONE_PATHS.some(
@@ -170,14 +172,24 @@ function AppShellInner({ children }: AppShellProps) {
 
       {/* Mobile Top Header (fixed, 100% opaque to avoid iOS 26 Liquid Glass blur overlay) */}
       <header className="md:hidden fixed inset-x-0 top-0 z-30 pt-[var(--pwa-top-inset)] bg-surface border-b border-border">
-        <div className="flex items-center justify-between px-4 h-14">
-          <Link
-            href="/"
-            className="inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red rounded-md"
-          >
-            <AppLogo size="sm" />
-          </Link>
-          <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-between gap-2 px-4 h-14">
+          {headerBack ? (
+            <Link
+              href={headerBack.href}
+              className="inline-flex items-center gap-1.5 -ml-2 px-2 py-1.5 rounded-xl text-sm font-semibold text-foreground hover:bg-pill/80 active:scale-95 transition-all min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={2.25} />
+              <span className="truncate">{headerBack.label}</span>
+            </Link>
+          ) : (
+            <Link
+              href="/"
+              className="inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red rounded-md"
+            >
+              <AppLogo size="sm" />
+            </Link>
+          )}
+          <div className="flex items-center gap-2.5 shrink-0">
             {headerAction ? (
               <button
                 type="button"
@@ -200,18 +212,31 @@ function AppShellInner({ children }: AppShellProps) {
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Desktop Sticky Action Header (visible when current page has a primary + action) */}
-        {headerAction ? (
-          <header className="hidden md:flex sticky top-0 z-30 h-14 items-center justify-end px-8 bg-background/85 backdrop-blur-md border-b border-border/60">
-            <button
-              type="button"
-              onClick={headerAction.onClick}
-              aria-label={headerAction.label}
-              title={headerAction.label}
-              className="h-9 w-9 rounded-full bg-foreground text-background inline-flex items-center justify-center hover:bg-ink-soft active:scale-95 transition-all cursor-pointer shadow-xs"
-            >
-              <Plus className="h-5 w-5" strokeWidth={2.25} />
-            </button>
+        {/* Desktop Sticky Header (visible when current page has a back link or primary + action) */}
+        {headerBack || headerAction ? (
+          <header className="hidden md:flex sticky top-0 z-30 h-14 items-center justify-between gap-4 px-8 bg-background/85 backdrop-blur-md border-b border-border/60">
+            <div className="min-w-0">
+              {headerBack ? (
+                <Link
+                  href={headerBack.href}
+                  className="inline-flex items-center gap-1.5 -ml-2 px-2.5 py-1.5 rounded-xl text-sm font-medium text-muted hover:text-foreground hover:bg-pill/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+                >
+                  <ArrowLeft className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{headerBack.label}</span>
+                </Link>
+              ) : null}
+            </div>
+            {headerAction ? (
+              <button
+                type="button"
+                onClick={headerAction.onClick}
+                aria-label={headerAction.label}
+                title={headerAction.label}
+                className="h-9 w-9 rounded-full bg-foreground text-background inline-flex items-center justify-center hover:bg-ink-soft active:scale-95 transition-all cursor-pointer shadow-xs shrink-0"
+              >
+                <Plus className="h-5 w-5" strokeWidth={2.25} />
+              </button>
+            ) : null}
           </header>
         ) : null}
 
@@ -226,9 +251,9 @@ function AppShellInner({ children }: AppShellProps) {
       <div className="md:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none flex justify-center px-4 pb-[var(--pwa-nav-bottom-offset)]">
         <nav
           aria-label="Navegación inferior"
-          className="pointer-events-auto w-full max-w-xs rounded-full bg-surface/85 backdrop-blur-xl border border-border/90 shadow-[0_10px_32px_rgba(0,0,0,0.12)] ring-1 ring-black/5 p-1.5"
+          className="pointer-events-auto w-full max-w-sm rounded-full bg-surface/85 backdrop-blur-xl border border-border/90 shadow-[0_10px_32px_rgba(0,0,0,0.12)] ring-1 ring-black/5 p-1.5"
         >
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-4 gap-1">
             {NAV_ITEMS.map((item) => {
               const active = isRouteActive(pathname, item);
               const Icon = item.icon;

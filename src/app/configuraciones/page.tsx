@@ -19,7 +19,7 @@ export default function ConfiguracionesPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <Link
-          href="/budgets"
+          href="/reservas"
           className="group rounded-2xl bg-surface border border-border p-6 hover:border-foreground/30 transition-all"
         >
           <div className="flex items-start justify-between gap-3">
@@ -29,14 +29,14 @@ export default function ConfiguracionesPage() {
               </span>
               <div>
                 <h2 className="text-base font-semibold text-foreground">
-                  Límites de gasto por budget
+                  Límites de gasto por reserva
                 </h2>
                 <p className="mt-1 text-sm text-muted">
                   Configurá el límite mensual o total y el porcentaje de alerta
-                  (70%, 80% o 90%) directamente al crear o editar cada budget.
+                  (70%, 80% o 90%) directamente al crear o editar cada reserva.
                 </p>
                 <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-foreground">
-                  <span>Ir a Budgets</span>
+                  <span>Ir a Reservas</span>
                   <ChevronRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                 </span>
               </div>

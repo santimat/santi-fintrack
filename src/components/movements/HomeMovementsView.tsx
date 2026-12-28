@@ -6,9 +6,7 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
-  BarChart3,
   Calendar,
-  ChevronDown,
   ChevronRight,
   FileText,
   Layers,
@@ -19,11 +17,14 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { deleteInitialBalance } from "@/app/balance-inicial/actions";
 import { deleteExpense } from "@/app/gastos/actions";
 import { deleteIncome } from "@/app/ingresos/actions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useHeaderAction } from "@/components/HeaderActionContext";
+import { HorizontalCardCarousel } from "@/components/HorizontalCardCarousel";
 import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
+import { InitialBalanceModal } from "@/components/movements/InitialBalanceModal";
 import {
   MovementFormModal,
   type MovementKind,
@@ -46,15 +47,20 @@ import {
   type Income,
 } from "@/lib/incomes";
 import {
+  computePaymentMethodBalances,
+  type InitialBalance,
+} from "@/lib/initial-balances";
+import {
   collectUsedPaymentMethods,
-  getPaymentMethodKey,
   summarizeByPaymentMethod,
+  UNSPECIFIED_PAYMENT_METHOD_KEY,
 } from "@/lib/payment-methods";
 
-type FilterTab = "all" | "expense" | "income";
+type FilterTab = "balance" | "expense" | "income";
 type PeriodScope = "month" | "all";
 
 interface HomeMovementsViewProps {
+  initialBalances: InitialBalance[];
   incomes: Income[];
   expenses: Expense[];
   budgets: BudgetWithBalances[];
@@ -62,18 +68,15 @@ interface HomeMovementsViewProps {
 }
 
 export function HomeMovementsView({
+  initialBalances,
   incomes,
   expenses,
   budgets,
   currentMonthKey,
 }: HomeMovementsViewProps) {
-  const [filter, setFilter] = useState<FilterTab>("all");
+  const [filter, setFilter] = useState<FilterTab>("balance");
   const [period, setPeriod] = useState<PeriodScope>("month");
-  const [statsOpen, setStatsOpen] = useState(false);
   const [selectedExpenseCatKey, setSelectedExpenseCatKey] = useState<
-    string | null
-  >(null);
-  const [selectedPaymentMethodKey, setSelectedPaymentMethodKey] = useState<
     string | null
   >(null);
   const [onlyInstallments, setOnlyInstallments] = useState(false);
@@ -90,6 +93,16 @@ export function HomeMovementsView({
   const [itemToDelete, setItemToDelete] = useState<UnifiedMovement | null>(
     null
   );
+
+  const [initialBalanceModalOpen, setInitialBalanceModalOpen] = useState(false);
+  const [initialBalanceModalKey, setInitialBalanceModalKey] = useState(0);
+  const [editingInitialBalance, setEditingInitialBalance] =
+    useState<InitialBalance | null>(null);
+  const [defaultInitialBalanceMethod, setDefaultInitialBalanceMethod] =
+    useState("");
+  const [initialBalanceToDelete, setInitialBalanceToDelete] =
+    useState<InitialBalance | null>(null);
+
   const [isPending, startTransition] = useTransition();
 
   const budgetsById = useMemo(() => {
@@ -128,11 +141,16 @@ export function HomeMovementsView({
     [currentMonthKey]
   );
 
+  const paymentMethodBalances = useMemo(
+    () => computePaymentMethodBalances(initialBalances, incomes, expenses),
+    [initialBalances, incomes, expenses]
+  );
+
   const shownIncomeTotal =
     period === "month" ? monthIncome.total : incomeStats.totalAmount;
   const shownExpenseTotal =
     period === "month" ? monthExpense.total : expenseStats.totalAmount;
-  const shownBalance = shownIncomeTotal - shownExpenseTotal;
+  const shownBalance = paymentMethodBalances.totalCurrentBalance;
   const shownIncomeCount =
     period === "month" ? monthIncome.count : incomes.length;
   const shownExpenseCount =
@@ -147,8 +165,8 @@ export function HomeMovementsView({
     [expenseStats.categories]
   );
   const existingPaymentMethods = useMemo(
-    () => collectUsedPaymentMethods(incomes, expenses),
-    [incomes, expenses]
+    () => collectUsedPaymentMethods(initialBalances, incomes, expenses),
+    [initialBalances, incomes, expenses]
   );
 
   const scopedIncomes = useMemo(
@@ -226,13 +244,6 @@ export function HomeMovementsView({
         }
       }
 
-      if (
-        selectedPaymentMethodKey &&
-        getPaymentMethodKey(m.payment_method) !== selectedPaymentMethodKey
-      ) {
-        return false;
-      }
-
       if (onlyInstallments) {
         if (
           m.kind !== "expense" ||
@@ -245,13 +256,7 @@ export function HomeMovementsView({
 
       return true;
     });
-  }, [
-    unified,
-    filter,
-    selectedExpenseCatKey,
-    selectedPaymentMethodKey,
-    onlyInstallments,
-  ]);
+  }, [unified, filter, selectedExpenseCatKey, onlyInstallments]);
 
   const monthGroups = useMemo(
     () => groupUnifiedMovementsByMonth(filteredMovements),
@@ -265,20 +270,12 @@ export function HomeMovementsView({
     [expenseStats.categories, selectedExpenseCatKey]
   );
 
-  const activePaymentMethod = useMemo(
-    () =>
-      paymentMethodSummaries.find((p) => p.key === selectedPaymentMethodKey) ??
-      null,
-    [paymentMethodSummaries, selectedPaymentMethodKey]
-  );
-
   const hasActiveSubFilters = Boolean(
-    selectedExpenseCatKey || selectedPaymentMethodKey || onlyInstallments
+    selectedExpenseCatKey || onlyInstallments
   );
 
   function clearSubFilters() {
     setSelectedExpenseCatKey(null);
-    setSelectedPaymentMethodKey(null);
     setOnlyInstallments(false);
   }
 
@@ -310,9 +307,49 @@ export function HomeMovementsView({
   }
 
   useHeaderAction({
-    label: "Registrar movimiento",
-    onClick: () => openNewModal(),
+    label:
+      filter === "expense"
+        ? "Cargar gasto"
+        : filter === "income"
+          ? "Cargar ingreso"
+          : "Registrar movimiento",
+    onClick: () =>
+      openNewModal(
+        filter === "expense"
+          ? "expense"
+          : filter === "income"
+            ? "income"
+            : undefined
+      ),
   });
+
+  function openNewInitialBalance(paymentMethod = "") {
+    setEditingInitialBalance(null);
+    setDefaultInitialBalanceMethod(paymentMethod);
+    setInitialBalanceModalKey((k) => k + 1);
+    setInitialBalanceModalOpen(true);
+  }
+
+  function openEditInitialBalance(balance: InitialBalance) {
+    setEditingInitialBalance(balance);
+    setDefaultInitialBalanceMethod(balance.payment_method);
+    setInitialBalanceModalKey((k) => k + 1);
+    setInitialBalanceModalOpen(true);
+  }
+
+  function requestDeleteInitialBalance(balance: InitialBalance) {
+    setInitialBalanceModalOpen(false);
+    setInitialBalanceToDelete(balance);
+  }
+
+  function confirmDeleteInitialBalance() {
+    if (!initialBalanceToDelete) return;
+    const target = initialBalanceToDelete;
+    startTransition(async () => {
+      await deleteInitialBalance(target.id);
+      setInitialBalanceToDelete(null);
+    });
+  }
 
   function requestDelete(item: UnifiedMovement) {
     setItemToDelete(item);
@@ -339,10 +376,11 @@ export function HomeMovementsView({
         aria-label="Resumen financiero"
         className="rounded-2xl bg-surface border border-border overflow-hidden"
       >
-        {/* Switch período */}
+        {/* Switch período (aplica a ingresos y gastos) */}
         <div className="px-4 sm:px-5 py-2.5 border-b border-border/80 flex items-center justify-between gap-2 bg-background/40">
           <span className="text-xs font-medium text-muted truncate">
-            {period === "month" ? currentMonthLabel : "Acumulado histórico"}
+            Ingresos y gastos ·{" "}
+            {period === "month" ? currentMonthLabel : "Histórico"}
           </span>
           <div className="inline-flex rounded-lg bg-pill p-0.5 text-[11px] font-semibold shrink-0">
             <button
@@ -390,10 +428,7 @@ export function HomeMovementsView({
               {formatCurrency(shownBalance)}
             </p>
             <p className="mt-1 sm:mt-1.5 text-[10px] sm:text-xs text-muted truncate">
-              {shownIncomeCount + shownExpenseCount}{" "}
-              {shownIncomeCount + shownExpenseCount === 1
-                ? "movimiento"
-                : "movimientos"}
+              Saldo actual
             </p>
           </div>
 
@@ -435,145 +470,6 @@ export function HomeMovementsView({
             </p>
           </div>
         </div>
-
-        {/* Dropdown colapsable de estadísticas rápidas (cerrado por defecto) */}
-        <div className="border-t border-border/80">
-          <button
-            type="button"
-            onClick={() => setStatsOpen((prev) => !prev)}
-            aria-expanded={statsOpen}
-            className="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-2 text-left hover:bg-pill/40 transition-colors cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-foreground">
-              <BarChart3 className="h-4 w-4 text-muted shrink-0" />
-              <span>Estadísticas rápidas (Top 3)</span>
-            </span>
-            <ChevronDown
-              className={`h-4 w-4 text-muted shrink-0 transition-transform duration-200 ${
-                statsOpen ? "rotate-180" : ""
-              }`}
-            />
-          </button>
-
-          <div
-            className={`grid transition-[grid-template-rows] duration-200 ease-out ${
-              statsOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-            }`}
-          >
-            <div className="overflow-hidden">
-              <div className="px-4 sm:px-5 pb-5 pt-1 grid grid-cols-1 md:grid-cols-2 gap-5">
-                {/* Top 3 gastos */}
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-                    Top 3 gastos ·{" "}
-                    {period === "month" ? "Este mes" : "Histórico"}
-                  </p>
-                  {scopedExpenseStats.topThree.length === 0 ? (
-                    <p className="text-xs text-muted">
-                      {period === "month"
-                        ? "Sin gastos registrados este mes."
-                        : "Todavía no registraste gastos."}
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {scopedExpenseStats.topThree.map((item, index) => (
-                        <button
-                          key={item.key}
-                          type="button"
-                          onClick={() => {
-                            setFilter("expense");
-                            setSelectedExpenseCatKey(item.key);
-                          }}
-                          className="w-full text-left group -mx-1.5 px-1.5 py-1 rounded-xl block space-y-1 transition-colors hover:bg-pill/60 cursor-pointer"
-                        >
-                          <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                            <span className="flex items-center gap-2 min-w-0">
-                              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-pill text-[11px] font-bold text-foreground shrink-0">
-                                {index + 1}
-                              </span>
-                              <span className="font-medium text-foreground group-hover:text-brand-red transition-colors truncate">
-                                {item.category}
-                              </span>
-                            </span>
-                            <span className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                              <span className="font-semibold text-brand-red">
-                                {formatCurrency(item.total)}
-                              </span>
-                              <span className="text-xs text-muted w-8 text-right">
-                                {Math.round(item.percentage)}%
-                              </span>
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full rounded-full bg-pill overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-brand-red transition-all duration-300"
-                              style={{
-                                width: `${Math.max(item.percentage, 3)}%`,
-                              }}
-                            />
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Top 3 ingresos */}
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">
-                    Top 3 ingresos ·{" "}
-                    {period === "month" ? "Este mes" : "Histórico"}
-                  </p>
-                  {scopedIncomeStats.topThree.length === 0 ? (
-                    <p className="text-xs text-muted">
-                      {period === "month"
-                        ? "Sin ingresos registrados este mes."
-                        : "Todavía no registraste ingresos."}
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {scopedIncomeStats.topThree.map((item, index) => (
-                        <Link
-                          key={item.key}
-                          href={`/ingresos/${encodeURIComponent(item.tag)}`}
-                          className="group -mx-1.5 px-1.5 py-1 rounded-xl block space-y-1 transition-colors hover:bg-pill/60 cursor-pointer"
-                        >
-                          <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                            <span className="flex items-center gap-2 min-w-0">
-                              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-pill text-[11px] font-bold text-foreground shrink-0">
-                                {index + 1}
-                              </span>
-                              <span className="font-medium text-foreground group-hover:text-income transition-colors truncate">
-                                {item.tag}
-                              </span>
-                            </span>
-                            <span className="flex items-center gap-1 shrink-0 tabular-nums">
-                              <span className="font-semibold text-income">
-                                {formatCurrency(item.total)}
-                              </span>
-                              <span className="text-xs text-muted w-8 text-right">
-                                {Math.round(item.percentage)}%
-                              </span>
-                              <ChevronRight className="h-3.5 w-3.5 text-muted/70 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground shrink-0" />
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full rounded-full bg-pill overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-income transition-all duration-300"
-                              style={{
-                                width: `${Math.max(item.percentage, 3)}%`,
-                              }}
-                            />
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
 
       {/* Alertas de límites de gasto por budget */}
@@ -590,7 +486,7 @@ export function HomeMovementsView({
             return (
               <Link
                 key={`home-alert-${b.id}`}
-                href={`/budgets/${b.id}`}
+                href={`/reservas/${b.id}`}
                 className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm transition-opacity hover:opacity-90 ${
                   isExceeded
                     ? "bg-brand-red-soft border-brand-red/25 text-brand-red"
@@ -613,12 +509,12 @@ export function HomeMovementsView({
         </section>
       ) : null}
 
-      {/* Sección 2: Filtro rápido (Todos / Gastos / Ingresos) */}
+      {/* Sección 2: Filtro rápido (Balance / Gastos / Ingresos) */}
       <div className="flex items-center justify-between gap-3">
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-pill p-1 w-full sm:w-auto sm:min-w-[290px]">
           {(
             [
-              { id: "all", label: "Todos" },
+              { id: "balance", label: "Balance" },
               { id: "expense", label: "Gastos" },
               { id: "income", label: "Ingresos" },
             ] as const
@@ -631,7 +527,7 @@ export function HomeMovementsView({
                 onClick={() => {
                   setFilter(tab.id);
                   if (tab.id !== "expense") setSelectedExpenseCatKey(null);
-                  if (tab.id === "income") setOnlyInstallments(false);
+                  if (tab.id !== "expense") setOnlyInstallments(false);
                 }}
                 className={`h-9 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   active
@@ -646,14 +542,265 @@ export function HomeMovementsView({
         </div>
 
         <span className="hidden sm:inline text-xs text-muted shrink-0">
-          {filteredMovements.length}{" "}
-          {filteredMovements.length === 1 ? "registro" : "registros"}
+          {filter === "balance"
+            ? `${paymentMethodBalances.items.length} ${
+                paymentMethodBalances.items.length === 1 ? "medio" : "medios"
+              }`
+            : `${filteredMovements.length} ${
+                filteredMovements.length === 1 ? "registro" : "registros"
+              }`}
         </span>
       </div>
 
-      {/* Resumen y filtro por medio de pago / cuotas */}
-      {paymentMethodSummaries.length > 0 ||
-      (filter !== "income" && allInstallmentsCount > 0) ? (
+      {/* Vista Balance: plata disponible por medio + carga de balance inicial */}
+      {filter === "balance" ? (
+        <section
+          aria-label="Balance por medio de pago"
+          className="space-y-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-foreground">
+                Plata disponible por medio
+              </h2>
+              <p className="text-xs text-muted">
+                Balance inicial + ingresos − gastos de cada medio
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openNewInitialBalance()}
+              className="h-9 px-3.5 rounded-xl bg-foreground text-background text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-ink-soft transition-colors cursor-pointer shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+              <span>Balance inicial</span>
+            </button>
+          </div>
+
+          {paymentMethodBalances.items.length === 0 ? (
+            <div className="rounded-2xl bg-surface border border-border p-8 text-center">
+              <div className="mx-auto mb-3 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-pill text-foreground">
+                <Wallet className="h-5 w-5" />
+              </div>
+              <h3 className="text-base font-semibold text-foreground">
+                Todavía no tenés saldos registrados
+              </h3>
+              <p className="mt-1 mx-auto max-w-sm text-sm text-muted">
+                Cargá tu balance inicial por medio (Efectivo, Mercado Pago,
+                Banco, etc.) para empezar con la plata que ya tenés sin
+                registrarla como ingreso.
+              </p>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openNewInitialBalance()}
+                  className="h-10 px-4 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center gap-1.5 hover:bg-ink-soft transition-colors cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2.5} />
+                  <span>Cargar balance inicial</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openNewModal("expense")}
+                  className="h-10 px-4 rounded-xl bg-pill text-foreground text-sm font-medium inline-flex items-center gap-1.5 hover:bg-border transition-colors cursor-pointer"
+                >
+                  <Plus className="h-4 w-4 text-brand-red" strokeWidth={2.5} />
+                  <span>Nuevo gasto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openNewModal("income")}
+                  className="h-10 px-4 rounded-xl bg-income-soft text-income text-sm font-medium inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2.5} />
+                  <span>Nuevo ingreso</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Total acumulado real entre todos los medios */}
+              <div className="rounded-2xl bg-surface border border-border px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
+                    Total disponible acumulado
+                  </p>
+                  <p
+                    className={`mt-0.5 text-xl sm:text-2xl font-bold tracking-tight tabular-nums ${
+                      paymentMethodBalances.totalCurrentBalance < 0
+                        ? "text-brand-red"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {formatCurrency(paymentMethodBalances.totalCurrentBalance)}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted">
+                  <span>
+                    Inicial:{" "}
+                    <strong className="font-semibold text-foreground">
+                      {formatCurrency(paymentMethodBalances.totalInitialBalance)}
+                    </strong>
+                  </span>
+                  {paymentMethodBalances.totalIncomes > 0 ? (
+                    <span className="text-income font-medium">
+                      +{formatCurrency(paymentMethodBalances.totalIncomes)}
+                    </span>
+                  ) : null}
+                  {paymentMethodBalances.totalExpenses > 0 ? (
+                    <span className="text-brand-red font-medium">
+                      −{formatCurrency(paymentMethodBalances.totalExpenses)}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Cards por medio */}
+              <HorizontalCardCarousel
+                variant="wide"
+                ariaLabel="Balance por medio de pago"
+              >
+                {paymentMethodBalances.items.map((item) => {
+                  const sharePct =
+                    item.currentBalance > 0 &&
+                    paymentMethodBalances.totalPositiveBalance > 0
+                      ? (item.currentBalance /
+                          paymentMethodBalances.totalPositiveBalance) *
+                        100
+                      : 0;
+
+                  return (
+                    <div
+                      key={item.key}
+                      className="rounded-2xl bg-surface border border-border p-4 flex flex-col justify-between gap-3"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <Link
+                            href={`/medios/${encodeURIComponent(
+                              item.isUnspecified
+                                ? UNSPECIFIED_PAYMENT_METHOD_KEY
+                                : item.label
+                            )}`}
+                            className="group flex items-center gap-2 min-w-0 hover:opacity-80 transition-opacity"
+                          >
+                            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-pill text-foreground">
+                              <PaymentMethodIcon
+                                method={item.isUnspecified ? null : item.label}
+                                className="h-4 w-4"
+                              />
+                            </span>
+                            <span className="text-sm font-semibold text-foreground truncate">
+                              {item.label}
+                            </span>
+                            <ChevronRight className="h-3.5 w-3.5 text-muted/70 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                          </Link>
+
+                          {!item.isUnspecified ? (
+                            item.initialBalance ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openEditInitialBalance(item.initialBalance!)
+                                }
+                                aria-label={`Editar balance inicial de ${item.label}`}
+                                title="Editar balance inicial"
+                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openNewInitialBalance(item.label)
+                                }
+                                className="inline-flex items-center gap-1 rounded-full bg-pill px-2.5 py-1 text-[11px] font-medium text-muted hover:text-foreground hover:bg-border transition-colors cursor-pointer shrink-0"
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>Inicial</span>
+                              </button>
+                            )
+                          ) : (
+                            <span className="rounded-full bg-pill px-2 py-0.5 text-[10px] font-medium text-muted shrink-0">
+                              Sin medio
+                            </span>
+                          )}
+                        </div>
+
+                        <p
+                          className={`mt-3 text-xl sm:text-2xl font-bold tracking-tight tabular-nums truncate ${
+                            item.currentBalance < 0
+                              ? "text-brand-red"
+                              : "text-foreground"
+                          }`}
+                        >
+                          {formatCurrency(item.currentBalance)}
+                        </p>
+
+                        {sharePct > 0 ? (
+                          <div className="mt-2 space-y-1">
+                            <div className="h-1.5 w-full rounded-full bg-pill overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-foreground/80 transition-all duration-300"
+                                style={{ width: `${Math.max(sharePct, 3)}%` }}
+                              />
+                            </div>
+                            <p className="text-[11px] text-muted tabular-nums">
+                              {Math.round(sharePct)}% del saldo positivo
+                            </p>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div className="pt-2.5 border-t border-border/70 space-y-1">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums text-muted">
+                          {item.initialBalance ? (
+                            <span>
+                              Inicial:{" "}
+                              <span className="font-medium text-foreground">
+                                {formatCurrency(item.initialAmount)}
+                              </span>
+                            </span>
+                          ) : null}
+                          {item.incomesTotal > 0 ? (
+                            <span className="text-income font-medium">
+                              +{formatCurrency(item.incomesTotal)}
+                            </span>
+                          ) : null}
+                          {item.expensesTotal > 0 ? (
+                            <span className="text-brand-red font-medium">
+                              −{formatCurrency(item.expensesTotal)}
+                            </span>
+                          ) : null}
+                          {item.incomesCount === 0 &&
+                          item.expensesCount === 0 &&
+                          item.initialBalance ? (
+                            <span>Solo balance inicial</span>
+                          ) : null}
+                        </div>
+
+                        {item.initialBalance?.note ? (
+                          <p className="text-[11px] text-muted/90 truncate">
+                            {item.initialBalance.note}
+                          </p>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </HorizontalCardCarousel>
+            </>
+          )}
+        </section>
+      ) : null}
+
+      {/* Resumen y filtro por medio de pago / cuotas (solo en Gastos e Ingresos) */}
+      {filter !== "balance" &&
+      (paymentMethodSummaries.length > 0 ||
+        (filter === "expense" && allInstallmentsCount > 0)) ? (
         <section aria-label="Resumen por medio de pago" className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -686,81 +833,52 @@ export function HomeMovementsView({
                   </span>
                   {onlyInstallments ? <X className="h-3 w-3" /> : null}
                 </button>
-              ) : null}
-
-              {activePaymentMethod ? (
-                <button
-                  type="button"
-                  onClick={() => setSelectedPaymentMethodKey(null)}
-                  className="inline-flex items-center gap-1 rounded-full bg-pill px-2.5 py-1 text-xs font-medium text-foreground hover:bg-border transition-colors cursor-pointer"
-                >
-                  <span>{activePaymentMethod.label}</span>
-                  <X className="h-3 w-3" />
-                </button>
-              ) : null}
+              ) : (
+                <span className="text-xs text-muted">
+                  Tocá un medio para ver su detalle
+                </span>
+              )}
             </div>
           </div>
 
           {paymentMethodSummaries.length > 0 ? (
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
+            <HorizontalCardCarousel
+              variant="compact"
+              ariaLabel="Medios de pago"
+            >
               {paymentMethodSummaries.map((item) => {
-                const selected = selectedPaymentMethodKey === item.key;
                 const countForTab =
                   filter === "income"
                     ? item.incomesCount
-                    : filter === "expense"
-                      ? item.expensesCount
-                      : item.totalCount;
+                    : item.expensesCount;
 
                 const mainAmount =
                   filter === "income"
                     ? item.incomesTotal
-                    : filter === "expense"
-                      ? item.expensesTotal
-                      : item.netTotal;
+                    : item.expensesTotal;
 
-                const mainAmountClass = selected
-                  ? "text-background"
-                  : filter === "income"
-                    ? "text-income"
-                    : filter === "expense"
-                      ? "text-brand-red"
-                      : mainAmount > 0
-                        ? "text-income"
-                        : mainAmount < 0
-                          ? "text-brand-red"
-                          : "text-foreground";
+                const mainAmountClass =
+                  filter === "income" ? "text-income" : "text-brand-red";
+
+                const methodSlug = item.isUnspecified
+                  ? UNSPECIFIED_PAYMENT_METHOD_KEY
+                  : item.label;
 
                 return (
-                  <button
+                  <Link
                     key={item.key}
-                    type="button"
-                    onClick={() =>
-                      setSelectedPaymentMethodKey(selected ? null : item.key)
-                    }
-                    className={`text-left rounded-2xl p-3.5 sm:p-4 border transition-all cursor-pointer ${
-                      selected
-                        ? "bg-foreground text-background border-foreground shadow-xs"
-                        : "bg-surface text-foreground border-border hover:border-foreground/30"
-                    }`}
+                    href={`/medios/${encodeURIComponent(methodSlug)}?tab=${filter}`}
+                    className="group text-left rounded-2xl p-3.5 sm:p-4 bg-surface text-foreground border border-border hover:border-foreground/30 transition-all cursor-pointer block"
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold truncate">
                         <PaymentMethodIcon
                           method={item.isUnspecified ? null : item.label}
-                          className={`h-3.5 w-3.5 shrink-0 ${
-                            selected ? "text-background/80" : "text-muted"
-                          }`}
+                          className="h-3.5 w-3.5 shrink-0 text-muted"
                         />
                         <span className="truncate">{item.label}</span>
                       </span>
-                      <span
-                        className={`text-[10px] sm:text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 ${
-                          selected
-                            ? "bg-white/15 text-background"
-                            : "bg-pill text-muted"
-                        }`}
-                      >
+                      <span className="text-[10px] sm:text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0 bg-pill text-muted">
                         {countForTab}
                       </span>
                     </div>
@@ -768,34 +886,12 @@ export function HomeMovementsView({
                     <p
                       className={`mt-2 text-base sm:text-lg font-bold tracking-tight tabular-nums truncate ${mainAmountClass}`}
                     >
-                      {filter === "all" && mainAmount > 0 ? "+" : ""}
                       {formatCurrency(mainAmount)}
                     </p>
 
-                    <div
-                      className={`mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums ${
-                        selected ? "text-background/75" : "text-muted"
-                      }`}
-                    >
-                      {filter === "all" ? (
-                        <>
-                          {item.incomesTotal > 0 ? (
-                            <span
-                              className={selected ? "" : "text-income"}
-                            >
-                              +{formatCurrency(item.incomesTotal)}
-                            </span>
-                          ) : null}
-                          {item.expensesTotal > 0 ? (
-                            <span
-                              className={selected ? "" : "text-brand-red"}
-                            >
-                              −{formatCurrency(item.expensesTotal)}
-                            </span>
-                          ) : null}
-                        </>
-                      ) : filter === "expense" ? (
-                        <span>
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[11px] tabular-nums text-muted">
+                      {filter === "expense" ? (
+                        <span className="truncate">
                           {item.installmentsCount > 0
                             ? `${item.installmentsCount} en cuotas`
                             : `${item.expensesCount} ${
@@ -803,16 +899,17 @@ export function HomeMovementsView({
                               }`}
                         </span>
                       ) : (
-                        <span>
+                        <span className="truncate">
                           {item.incomesCount}{" "}
                           {item.incomesCount === 1 ? "ingreso" : "ingresos"}
                         </span>
                       )}
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
                     </div>
-                  </button>
+                  </Link>
                 );
               })}
-            </div>
+            </HorizontalCardCarousel>
           ) : null}
         </section>
       ) : null}
@@ -834,7 +931,10 @@ export function HomeMovementsView({
             </span>
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+          <HorizontalCardCarousel
+            variant="compact"
+            ariaLabel="Etiquetas de ingresos"
+          >
             {scopedIncomeStats.tags.map((item) => (
               <Link
                 key={item.key}
@@ -863,7 +963,7 @@ export function HomeMovementsView({
                 </div>
               </Link>
             ))}
-          </div>
+          </HorizontalCardCarousel>
         </section>
       ) : null}
 
@@ -895,7 +995,10 @@ export function HomeMovementsView({
             )}
           </div>
 
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+          <HorizontalCardCarousel
+            variant="compact"
+            ariaLabel="Categorías de gastos"
+          >
             {scopedExpenseStats.categories.map((item) => {
               const selected = selectedExpenseCatKey === item.key;
               return (
@@ -949,12 +1052,13 @@ export function HomeMovementsView({
                 </button>
               );
             })}
-          </div>
+          </HorizontalCardCarousel>
         </section>
       ) : null}
 
-      {/* Sección 3: Historial unificado agrupado por mes y año */}
-      <section aria-label="Historial de movimientos" className="space-y-3">
+      {/* Sección 3: Historial agrupado por mes y año (solo en Gastos e Ingresos) */}
+      {filter !== "balance" ? (
+        <section aria-label="Historial de movimientos" className="space-y-3">
         {filteredMovements.length === 0 ? (
           <div className="rounded-2xl bg-surface border border-border p-8 text-center">
             {hasActiveSubFilters ? (
@@ -982,31 +1086,36 @@ export function HomeMovementsView({
                 <h3 className="text-base font-semibold text-foreground">
                   {filter === "expense"
                     ? "Todavía no registraste gastos"
-                    : filter === "income"
-                      ? "Todavía no registraste ingresos"
-                      : "Todavía no tenés movimientos"}
+                    : "Todavía no registraste ingresos"}
                 </h3>
                 <p className="mt-1 mx-auto max-w-sm text-sm text-muted">
-                  Registrá un gasto o un ingreso desde el botón + para empezar a
-                  ver tu balance y tu historial mensual.
+                  {filter === "expense"
+                    ? "Registrá un gasto para empezar a ver tu balance y tu historial mensual."
+                    : "Registrá un ingreso para empezar a ver tu balance y tu historial mensual."}
                 </p>
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openNewModal("expense")}
-                    className="h-10 px-4 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center gap-1.5 hover:bg-ink-soft transition-colors cursor-pointer"
-                  >
-                    <Plus className="h-4 w-4 text-brand-red" strokeWidth={2.5} />
-                    <span>Nuevo gasto</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openNewModal("income")}
-                    className="h-10 px-4 rounded-xl bg-income-soft text-income text-sm font-medium inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
-                  >
-                    <Plus className="h-4 w-4" strokeWidth={2.5} />
-                    <span>Nuevo ingreso</span>
-                  </button>
+                  {filter === "expense" ? (
+                    <button
+                      type="button"
+                      onClick={() => openNewModal("expense")}
+                      className="h-10 px-4 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center gap-1.5 hover:bg-ink-soft transition-colors cursor-pointer"
+                    >
+                      <Plus
+                        className="h-4 w-4 text-brand-red"
+                        strokeWidth={2.5}
+                      />
+                      <span>Cargar gasto</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openNewModal("income")}
+                      className="h-10 px-4 rounded-xl bg-income-soft text-income text-sm font-medium inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" strokeWidth={2.5} />
+                      <span>Cargar ingreso</span>
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -1133,7 +1242,7 @@ export function HomeMovementsView({
 
                             {linkedBudget ? (
                               <Link
-                                href={`/budgets/${linkedBudget.id}`}
+                                href={`/reservas/${linkedBudget.id}`}
                                 className="inline-flex items-center gap-1.5 rounded-full bg-pill px-2.5 py-0.5 text-[11px] font-medium text-foreground hover:bg-border transition-colors"
                               >
                                 <span
@@ -1200,11 +1309,13 @@ export function HomeMovementsView({
           </div>
         )}
       </section>
+      ) : null}
 
       <MovementFormModal
         key={modalKey}
         open={modalOpen}
         initialKind={modalInitialKind}
+        hideKindSwitch={filter === "expense" || filter === "income"}
         defaultDate={defaultDate}
         existingIncomeTags={existingIncomeTags}
         existingExpenseCategories={existingExpenseCategories}
@@ -1213,6 +1324,17 @@ export function HomeMovementsView({
         editingIncome={editingIncome}
         editingExpense={editingExpense}
         onClose={() => setModalOpen(false)}
+      />
+
+      <InitialBalanceModal
+        key={initialBalanceModalKey}
+        open={initialBalanceModalOpen}
+        existingPaymentMethods={existingPaymentMethods}
+        existingInitialBalances={initialBalances}
+        defaultPaymentMethod={defaultInitialBalanceMethod}
+        editingBalance={editingInitialBalance}
+        onRequestDelete={requestDeleteInitialBalance}
+        onClose={() => setInitialBalanceModalOpen(false)}
       />
 
       <ConfirmDialog
@@ -1237,6 +1359,20 @@ export function HomeMovementsView({
         loading={isPending}
         onConfirm={confirmDelete}
         onCancel={() => setConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(initialBalanceToDelete)}
+        title="Eliminar balance inicial"
+        description={
+          initialBalanceToDelete
+            ? `¿Seguro que querés eliminar el balance inicial de "${initialBalanceToDelete.payment_method}" por ${formatCurrency(initialBalanceToDelete.amount)}?`
+            : "¿Seguro que querés eliminar este balance inicial?"
+        }
+        confirmLabel="Eliminar"
+        loading={isPending}
+        onConfirm={confirmDeleteInitialBalance}
+        onCancel={() => setInitialBalanceToDelete(null)}
       />
     </div>
   );

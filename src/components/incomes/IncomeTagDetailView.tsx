@@ -1,11 +1,9 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDownLeft,
-  ArrowLeft,
   Calendar,
   FileText,
   Pencil,
@@ -15,7 +13,10 @@ import {
 } from "lucide-react";
 import { deleteIncome } from "@/app/ingresos/actions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { useHeaderAction } from "@/components/HeaderActionContext";
+import {
+  useHeaderAction,
+  useHeaderBack,
+} from "@/components/HeaderActionContext";
 import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
 import { IncomeFormModal } from "@/components/incomes/IncomeFormModal";
 import { RenameTagModal } from "@/components/incomes/RenameTagModal";
@@ -88,6 +89,11 @@ export function IncomeTagDetailView({
     setRenameOpen(true);
   }
 
+  useHeaderBack({
+    href: "/",
+    label: "Volver a Inicio",
+  });
+
   useHeaderAction({
     label: `Registrar ingreso en ${tagName}`,
     onClick: openNewModal,
@@ -117,15 +123,7 @@ export function IncomeTagDetailView({
   return (
     <div className="space-y-6">
       <div className="min-w-0">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Volver a Inicio</span>
-        </Link>
-
-        <div className="mt-1.5 flex items-center gap-2">
+        <div className="flex items-center gap-2">
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
             {tagName}
           </h1>

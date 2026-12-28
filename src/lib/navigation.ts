@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   DollarSign,
+  Layers,
   PieChart,
   type LucideIcon,
 } from "lucide-react";
@@ -21,12 +22,19 @@ export const NAV_ITEMS: NavItem[] = [
     shortLabel: "Inicio",
     description: "Ingresos, gastos y balance general",
     icon: ArrowLeftRight,
-    extraPrefixes: ["/ingresos", "/gastos", "/importar"],
+    extraPrefixes: ["/ingresos", "/gastos", "/importar", "/medios"],
   },
   {
-    href: "/budgets",
-    label: "Budgets",
-    shortLabel: "Budgets",
+    href: "/cuotas",
+    label: "Cuotas",
+    shortLabel: "Cuotas",
+    description: "Compras en cuotas, progreso y recordatorios",
+    icon: Layers,
+  },
+  {
+    href: "/reservas",
+    label: "Reservas",
+    shortLabel: "Reservas",
     description: "Reservas en pesos y dólares comprados",
     icon: PieChart,
   },

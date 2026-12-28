@@ -85,7 +85,7 @@ export async function createBudget(
   const note = String(formData.get("note") ?? "").trim();
 
   if (!name) {
-    return { status: "error", message: "Escribí un nombre para el budget." };
+    return { status: "error", message: "Escribí un nombre para la reserva." };
   }
 
   const rawMonthlyCurrency = String(
@@ -203,7 +203,7 @@ export async function createBudget(
   if (error || !created) {
     return {
       status: "error",
-      message: "No se pudo crear el budget. Intentá de nuevo.",
+      message: "No se pudo crear la reserva. Intentá de nuevo.",
     };
   }
 
@@ -249,13 +249,13 @@ export async function createBudget(
     await supabase.from("budget_movements").insert(initialMovements);
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
   revalidatePath("/dolar");
 
   return {
     status: "success",
-    message: "Budget creado correctamente.",
+    message: "Reserva creada correctamente.",
   };
 }
 
@@ -285,7 +285,7 @@ export async function updateBudget(
   const note = String(formData.get("note") ?? "").trim();
 
   if (!id || !name) {
-    return { status: "error", message: "Escribí un nombre para el budget." };
+    return { status: "error", message: "Escribí un nombre para la reserva." };
   }
 
   const rawMonthlyCurrency = String(
@@ -372,16 +372,16 @@ export async function updateBudget(
   if (error) {
     return {
       status: "error",
-      message: "No se pudo actualizar el budget.",
+      message: "No se pudo actualizar la reserva.",
     };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return {
     status: "success",
-    message: "Budget actualizado.",
+    message: "Reserva actualizada.",
   };
 }
 
@@ -408,10 +408,10 @@ export async function deleteBudget(
     .eq("user_id", user.id);
 
   if (error) {
-    return { error: "No se pudo eliminar el budget." };
+    return { error: "No se pudo eliminar la reserva." };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
   revalidatePath("/dolar");
 
@@ -511,7 +511,7 @@ export async function addBudgetMovement(
     };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
   revalidatePath("/dolar");
 
@@ -616,7 +616,7 @@ export async function updateBudgetMovement(
     };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
   revalidatePath("/dolar");
 
@@ -652,7 +652,7 @@ export async function deleteBudgetMovement(
     return { error: "No se pudo eliminar el movimiento." };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
   revalidatePath("/dolar");
 
@@ -717,6 +717,50 @@ export async function createBudgetSubscription(
     };
   }
 
+  const isTrial = String(formData.get("is_trial") ?? "false") === "true";
+  const rawTrialStartedAt = String(
+    formData.get("trial_started_at") ?? ""
+  ).trim();
+  const trialStartedAt = isTrial ? rawTrialStartedAt : null;
+  const rawTrialEndsAt = String(formData.get("trial_ends_at") ?? "").trim();
+  const trialEndsAt = isTrial ? rawTrialEndsAt : null;
+  const trialReminderEnabled =
+    isTrial &&
+    String(formData.get("trial_reminder_enabled") ?? "false") === "true";
+  const rawTrialReminderDays = String(
+    formData.get("trial_reminder_days_before") ?? "3"
+  ).trim();
+  const parsedTrialDays = Number(rawTrialReminderDays);
+  const trialReminderDaysBefore =
+    Number.isFinite(parsedTrialDays) &&
+    Number.isInteger(parsedTrialDays) &&
+    parsedTrialDays >= 0 &&
+    parsedTrialDays <= 30
+      ? parsedTrialDays
+      : 3;
+
+  if (isTrial) {
+    if (!trialStartedAt || !/^\d{4}-\d{2}-\d{2}$/.test(trialStartedAt)) {
+      return {
+        status: "error",
+        message: "Elegí la fecha en que comenzó la prueba gratis.",
+      };
+    }
+    if (!trialEndsAt || !/^\d{4}-\d{2}-\d{2}$/.test(trialEndsAt)) {
+      return {
+        status: "error",
+        message: "Elegí la fecha en que termina la prueba gratis.",
+      };
+    }
+    if (trialEndsAt < trialStartedAt) {
+      return {
+        status: "error",
+        message:
+          "La fecha de fin de prueba no puede ser anterior a la fecha de inicio.",
+      };
+    }
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -738,6 +782,11 @@ export async function createBudgetSubscription(
     billing_day: billingDayParsed.value,
     payment_method: paymentMethod || null,
     active: true,
+    is_trial: isTrial,
+    trial_started_at: trialStartedAt,
+    trial_ends_at: trialEndsAt,
+    trial_reminder_enabled: trialReminderEnabled,
+    trial_reminder_days_before: trialReminderDaysBefore,
     note: note || null,
   });
 
@@ -748,7 +797,7 @@ export async function createBudgetSubscription(
     };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return {
@@ -803,6 +852,50 @@ export async function updateBudgetSubscription(
     };
   }
 
+  const isTrial = String(formData.get("is_trial") ?? "false") === "true";
+  const rawTrialStartedAt = String(
+    formData.get("trial_started_at") ?? ""
+  ).trim();
+  const trialStartedAt = isTrial ? rawTrialStartedAt : null;
+  const rawTrialEndsAt = String(formData.get("trial_ends_at") ?? "").trim();
+  const trialEndsAt = isTrial ? rawTrialEndsAt : null;
+  const trialReminderEnabled =
+    isTrial &&
+    String(formData.get("trial_reminder_enabled") ?? "false") === "true";
+  const rawTrialReminderDays = String(
+    formData.get("trial_reminder_days_before") ?? "3"
+  ).trim();
+  const parsedTrialDays = Number(rawTrialReminderDays);
+  const trialReminderDaysBefore =
+    Number.isFinite(parsedTrialDays) &&
+    Number.isInteger(parsedTrialDays) &&
+    parsedTrialDays >= 0 &&
+    parsedTrialDays <= 30
+      ? parsedTrialDays
+      : 3;
+
+  if (isTrial) {
+    if (!trialStartedAt || !/^\d{4}-\d{2}-\d{2}$/.test(trialStartedAt)) {
+      return {
+        status: "error",
+        message: "Elegí la fecha en que comenzó la prueba gratis.",
+      };
+    }
+    if (!trialEndsAt || !/^\d{4}-\d{2}-\d{2}$/.test(trialEndsAt)) {
+      return {
+        status: "error",
+        message: "Elegí la fecha en que termina la prueba gratis.",
+      };
+    }
+    if (trialEndsAt < trialStartedAt) {
+      return {
+        status: "error",
+        message:
+          "La fecha de fin de prueba no puede ser anterior a la fecha de inicio.",
+      };
+    }
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -824,6 +917,11 @@ export async function updateBudgetSubscription(
       billing_day: billingDayParsed.value,
       payment_method: paymentMethod || null,
       active,
+      is_trial: isTrial,
+      trial_started_at: trialStartedAt,
+      trial_ends_at: trialEndsAt,
+      trial_reminder_enabled: trialReminderEnabled,
+      trial_reminder_days_before: trialReminderDaysBefore,
       note: note || null,
     })
     .eq("id", id)
@@ -836,7 +934,7 @@ export async function updateBudgetSubscription(
     };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return {
@@ -872,7 +970,7 @@ export async function toggleBudgetSubscriptionActive(
     return { error: "No se pudo actualizar el estado de la suscripción." };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return { error: null };
@@ -904,7 +1002,7 @@ export async function deleteBudgetSubscription(
     return { error: "No se pudo eliminar la suscripción." };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return { error: null };
@@ -956,7 +1054,7 @@ export async function payBudgetSubscription(input: {
     return { error: "No se pudo registrar el pago de la suscripción." };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return { error: null };
@@ -1120,7 +1218,7 @@ export async function createBudgetInstallment(
     await supabase.from("budget_installment_payments").insert(initialRows);
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return {
@@ -1247,7 +1345,7 @@ export async function updateBudgetInstallment(
     .eq("user_id", user.id)
     .gt("installment_number", count);
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return {
@@ -1282,7 +1380,7 @@ export async function deleteBudgetInstallment(
     return { error: "No se pudo eliminar la compra en cuotas." };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return { error: null };
@@ -1342,7 +1440,7 @@ export async function toggleInstallmentPayment(input: {
     }
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return { error: null };
@@ -1432,7 +1530,7 @@ export async function payInstallmentWithExpense(input: {
     return { error: "No se pudo marcar la cuota como paga." };
   }
 
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return { error: null };

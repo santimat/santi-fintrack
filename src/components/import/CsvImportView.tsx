@@ -6,7 +6,6 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowDownLeft,
-  ArrowLeft,
   ArrowUpRight,
   Calendar,
   Check,
@@ -25,6 +24,7 @@ import {
   importMovementsBatch,
   type ImportBatchResult,
 } from "@/app/importar/actions";
+import { useHeaderBack } from "@/components/HeaderActionContext";
 import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
 import type { BudgetWithBalances } from "@/lib/budgets";
 import {
@@ -305,19 +305,16 @@ export function CsvImportView({
     });
   }
 
+  useHeaderBack({
+    href: "/",
+    label: "Volver a Inicio",
+  });
+
   return (
     <div className="space-y-5">
       {/* Encabezado */}
       <div className="min-w-0">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Volver a Inicio</span>
-        </Link>
-
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
               Importar transferencias (CSV)
@@ -1059,10 +1056,10 @@ export function CsvImportView({
                                         budgetId: e.target.value,
                                       })
                                     }
-                                    aria-label="Budget del gasto"
+                                    aria-label="Reserva del gasto"
                                     className="w-full h-9 px-2.5 rounded-xl bg-background border border-border text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-brand-red/35"
                                   >
-                                    <option value="">Sin budget</option>
+                                    <option value="">Sin reserva</option>
                                     {budgets.map((b) => (
                                       <option key={b.id} value={b.id}>
                                         {b.name}

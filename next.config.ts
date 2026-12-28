@@ -20,6 +20,20 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    return [
+      {
+        source: "/budgets",
+        destination: "/reservas",
+        permanent: true,
+      },
+      {
+        source: "/budgets/:id",
+        destination: "/reservas/:id",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {

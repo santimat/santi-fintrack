@@ -42,7 +42,7 @@ export default function AccesoPage() {
           </h1>
           <p className="mt-1.5 text-sm text-muted">
             Ingresá con tu cuenta de Google para gestionar tus ingresos,
-            budgets y gastos.
+            reservas y gastos.
           </p>
         </div>
 

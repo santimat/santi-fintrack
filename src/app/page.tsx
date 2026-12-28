@@ -13,6 +13,7 @@ import {
 import type { Expense } from "@/lib/expenses";
 import { getCurrentArgentinaMonthKey } from "@/lib/format";
 import type { Income } from "@/lib/incomes";
+import type { InitialBalance } from "@/lib/initial-balances";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -35,6 +36,7 @@ async function HomeLoader() {
   if (!isSupabaseConfigured()) {
     return (
       <HomeMovementsView
+        initialBalances={[]}
         incomes={[]}
         expenses={[]}
         budgets={[]}
@@ -45,8 +47,12 @@ async function HomeLoader() {
 
   const supabase = await createClient();
 
-  const [incomesRes, expensesRes, budgetsRes, movementsRes] = await Promise.all(
-    [
+  const [initialBalancesRes, incomesRes, expensesRes, budgetsRes, movementsRes] =
+    await Promise.all([
+      supabase
+        .from("initial_balances")
+        .select("id, payment_method, amount, note, created_at, updated_at")
+        .order("created_at", { ascending: false }),
       supabase
         .from("incomes")
         .select(
@@ -72,8 +78,18 @@ async function HomeLoader() {
         .select(
           "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, note, created_at"
         ),
-    ]
-  );
+    ]);
+
+  const initialBalances: InitialBalance[] = (
+    initialBalancesRes.data ?? []
+  ).map((row) => ({
+    id: row.id,
+    payment_method: row.payment_method,
+    amount: Number(row.amount),
+    note: row.note ?? null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  }));
 
   const incomes: Income[] = (incomesRes.data ?? []).map((row) => ({
     id: row.id,
@@ -165,6 +181,7 @@ async function HomeLoader() {
 
   return (
     <HomeMovementsView
+      initialBalances={initialBalances}
       incomes={incomes}
       expenses={expenses}
       budgets={budgetsWithBalances}

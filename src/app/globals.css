@@ -94,6 +94,15 @@ body {
     display: none;
   }
 
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
   @media (display-mode: standalone) {
     .pwa-app-shell {
       /* Evita el "chin gap" inferior en PWA standalone de iOS con 100%/100dvh */

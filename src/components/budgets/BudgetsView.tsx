@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
-  Bell,
   CalendarClock,
   CheckCircle2,
   ChevronRight,
@@ -25,12 +24,9 @@ import {
 } from "@/lib/budgets";
 import type { DolarBlueQuote } from "@/lib/dolar";
 import { formatCurrency, formatUsd } from "@/lib/format";
-import {
-  computeInstallmentStatus,
-  formatDueStatusLabel,
-  type BudgetInstallment,
-  type BudgetInstallmentPayment,
-  type UpcomingInstallmentReminder,
+import type {
+  BudgetInstallment,
+  BudgetInstallmentPayment,
 } from "@/lib/installments";
 
 interface BudgetsViewProps {
@@ -102,53 +98,21 @@ export function BudgetsView({
     ]
   );
 
-  const upcomingReminders = useMemo<UpcomingInstallmentReminder[]>(() => {
-    const budgetById = new Map(budgets.map((b) => [b.id, b]));
-    const paymentsByPlan = new Map<string, BudgetInstallmentPayment[]>();
-    for (const pay of installmentPayments) {
-      const list = paymentsByPlan.get(pay.installment_id);
-      if (list) list.push(pay);
-      else paymentsByPlan.set(pay.installment_id, [pay]);
-    }
-
-    const items: UpcomingInstallmentReminder[] = [];
-    for (const plan of installments) {
-      const budget = budgetById.get(plan.budget_id);
-      if (!budget || budget.kind !== "installments") continue;
-      const status = computeInstallmentStatus(
-        plan,
-        paymentsByPlan.get(plan.id) ?? [],
-        todayIso,
-        currentMonthKey
-      );
-      if (
-        !status.isCompleted &&
-        status.isDueSoon &&
-        status.nextDueDate &&
-        status.daysUntilDue !== null &&
-        status.nextInstallmentNumber !== null
-      ) {
-        items.push({
-          budgetId: budget.id,
-          budgetName: budget.name,
-          budgetColor: budget.color,
-          plan,
-          nextInstallmentNumber: status.nextInstallmentNumber,
-          nextDueDate: status.nextDueDate,
-          daysUntilDue: status.daysUntilDue,
-          isOverdue: status.isOverdue,
-        });
-      }
-    }
-
-    items.sort((a, b) => a.daysUntilDue - b.daysUntilDue);
-    return items;
-  }, [budgets, installments, installmentPayments, todayIso, currentMonthKey]);
-
   const alertedBudgets = useMemo(
     () =>
       budgetsWithBalances.filter(
         (b) => b.limitStatus === "exceeded" || b.limitStatus === "warning"
+      ),
+    [budgetsWithBalances]
+  );
+
+  const trialAlertedBudgets = useMemo(
+    () =>
+      budgetsWithBalances.filter(
+        (b) =>
+          b.kind === "subscriptions" &&
+          b.upcomingTrialAlertsCount > 0 &&
+          b.nextTrialEndsInDays !== null
       ),
     [budgetsWithBalances]
   );
@@ -171,7 +135,7 @@ export function BudgetsView({
   }
 
   useHeaderAction({
-    label: "Nuevo budget",
+    label: "Nueva reserva",
     onClick: openNewBudget,
   });
 
@@ -179,7 +143,7 @@ export function BudgetsView({
     <div className="space-y-6">
       {/* Card resumen superior */}
       <section
-        aria-label="Resumen de budgets"
+        aria-label="Resumen de reservas"
         className="rounded-2xl bg-surface border border-border overflow-hidden"
       >
         <div className="grid grid-cols-1 min-[360px]:grid-cols-3 divide-y min-[360px]:divide-y-0 min-[360px]:divide-x divide-border/80">
@@ -204,7 +168,7 @@ export function BudgetsView({
             <p className="mt-1 sm:mt-1.5 text-[10px] sm:text-xs text-muted truncate">
               {totalMonthlyArs > 0 && totalMonthlyUsd > 0
                 ? `+ ${formatUsd(totalMonthlyUsd)} / mes`
-                : `${budgets.length} ${budgets.length === 1 ? "budget" : "budgets"} · mes a mes`}
+                : `${budgets.length} ${budgets.length === 1 ? "reserva" : "reservas"} · mes a mes`}
             </p>
           </div>
 
@@ -285,43 +249,6 @@ export function BudgetsView({
         ) : null}
       </section>
 
-      {/* Alertas de cuotas próximas a vencer */}
-      {upcomingReminders.length > 0 ? (
-        <section
-          aria-label="Próximos vencimientos de cuotas"
-          className="space-y-2"
-        >
-          {upcomingReminders.map((rem) => {
-            const amountLabel =
-              rem.plan.currency === "USD"
-                ? formatUsd(rem.plan.installment_amount)
-                : formatCurrency(rem.plan.installment_amount);
-            return (
-              <Link
-                key={`rem-${rem.plan.id}`}
-                href={`/budgets/${rem.budgetId}`}
-                className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm transition-opacity hover:opacity-90 ${
-                  rem.isOverdue || rem.daysUntilDue === 0
-                    ? "bg-brand-red-soft border-brand-red/25 text-brand-red"
-                    : "bg-warning-soft border-warning/25 text-warning"
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Bell className="h-4 w-4 shrink-0" />
-                  <span className="truncate">
-                    <span className="font-semibold">{rem.plan.name}</span>{" "}
-                    (Cuota {rem.nextInstallmentNumber}/
-                    {rem.plan.installments_count} · {amountLabel}):{" "}
-                    {formatDueStatusLabel(rem.daysUntilDue)}
-                  </span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0" />
-              </Link>
-            );
-          })}
-        </section>
-      ) : null}
-
       {/* Alertas de límites de gasto */}
       {alertedBudgets.length > 0 ? (
         <section
@@ -336,7 +263,7 @@ export function BudgetsView({
             return (
               <Link
                 key={`alert-${b.id}`}
-                href={`/budgets/${b.id}`}
+                href={`/reservas/${b.id}`}
                 className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm transition-opacity hover:opacity-90 ${
                   isExceeded
                     ? "bg-brand-red-soft border-brand-red/25 text-brand-red"
@@ -359,15 +286,56 @@ export function BudgetsView({
         </section>
       ) : null}
 
+      {/* Alertas de pruebas gratis por vencer */}
+      {trialAlertedBudgets.length > 0 ? (
+        <section
+          aria-label="Alertas de suscripciones de prueba"
+          className="space-y-2"
+        >
+          {trialAlertedBudgets.map((b) => {
+            const days = b.nextTrialEndsInDays ?? 0;
+            const isUrgent = days <= 1;
+            const whenText =
+              days < 0
+                ? "prueba vencida"
+                : days === 0
+                  ? "una prueba termina hoy"
+                  : days === 1
+                    ? "una prueba termina mañana"
+                    : `una prueba termina en ${days} días`;
+            return (
+              <Link
+                key={`trial-alert-${b.id}`}
+                href={`/reservas/${b.id}`}
+                className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm transition-opacity hover:opacity-90 ${
+                  isUrgent
+                    ? "bg-brand-red-soft border-brand-red/25 text-brand-red"
+                    : "bg-warning-soft border-warning/25 text-warning"
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    <span className="font-semibold">{b.name}</span>:{" "}
+                    {whenText} — recordá desactivarla antes del cobro
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0" />
+              </Link>
+            );
+          })}
+        </section>
+      ) : null}
+
       {/* Lista / Grilla de Budgets */}
-      <section aria-label="Tus budgets" className="space-y-3">
+      <section aria-label="Tus reservas" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-foreground">
             Tus reservas
           </h2>
           {budgetsWithBalances.length > 0 ? (
             <span className="text-xs text-muted">
-              Tocá un budget para cargar pesos o USD
+              Tocá una reserva para cargar pesos o USD
             </span>
           ) : null}
         </div>
@@ -378,7 +346,7 @@ export function BudgetsView({
               <PieChart className="h-6 w-6" />
             </div>
             <h3 className="mt-4 text-base font-semibold text-foreground">
-              Todavía no tenés budgets creados
+              Todavía no tenés reservas creadas
             </h3>
             <p className="mt-1 mx-auto max-w-sm text-sm text-muted">
               Armá tu primera reserva (por ejemplo &ldquo;Macbook&rdquo; o
@@ -391,7 +359,7 @@ export function BudgetsView({
               className="mt-5 h-10 px-4 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center gap-2 hover:bg-ink-soft transition-colors cursor-pointer"
             >
               <Plus className="h-4 w-4 text-brand-red" strokeWidth={2.5} />
-              <span>Crear primer budget</span>
+              <span>Crear primera reserva</span>
             </button>
           </div>
         ) : (
@@ -451,31 +419,46 @@ export function BudgetsView({
                   ? "var(--income)"
                   : budget.color;
 
+              const hasUpcomingTrial =
+                isSubs &&
+                budget.upcomingTrialAlertsCount > 0 &&
+                budget.nextTrialEndsInDays !== null;
+
               const badgeText = hasLimitAlert
                 ? `Límite ${Math.round(budget.limitProgress ?? 0)}%`
-                : hasUpcomingDue && budget.nextUpcomingDueDays !== null
-                  ? budget.nextUpcomingDueDays < 0
-                    ? "Vencida"
-                    : budget.nextUpcomingDueDays === 0
-                      ? "Hoy"
-                      : `En ${budget.nextUpcomingDueDays}d`
-                  : isInst && budget.installmentsTotalCount > 0
-                    ? `${budget.installmentsPaidCount}/${budget.installmentsTotalCount}`
-                    : budget.goal_amount && budget.goalProgress !== null
-                      ? `Meta ${Math.round(budget.goalProgress)}%`
-                      : null;
+                : hasUpcomingTrial && budget.nextTrialEndsInDays !== null
+                  ? budget.nextTrialEndsInDays < 0
+                    ? "Prueba vencida"
+                    : budget.nextTrialEndsInDays === 0
+                      ? "Prueba hoy"
+                      : `Prueba ${budget.nextTrialEndsInDays}d`
+                  : hasUpcomingDue && budget.nextUpcomingDueDays !== null
+                    ? budget.nextUpcomingDueDays < 0
+                      ? "Vencida"
+                      : budget.nextUpcomingDueDays === 0
+                        ? "Hoy"
+                        : `En ${budget.nextUpcomingDueDays}d`
+                    : isInst && budget.installmentsTotalCount > 0
+                      ? `${budget.installmentsPaidCount}/${budget.installmentsTotalCount}`
+                      : budget.goal_amount && budget.goalProgress !== null
+                        ? `Meta ${Math.round(budget.goalProgress)}%`
+                        : null;
 
               const badgeClass = hasLimitAlert
                 ? budget.limitStatus === "exceeded"
                   ? "text-brand-red"
                   : "text-warning"
-                : hasUpcomingDue && budget.nextUpcomingDueDays !== null
-                  ? budget.nextUpcomingDueDays <= 0
+                : hasUpcomingTrial && budget.nextTrialEndsInDays !== null
+                  ? budget.nextTrialEndsInDays <= 1
                     ? "text-brand-red"
                     : "text-warning"
-                  : instAllDone
-                    ? "text-income"
-                    : "text-muted";
+                  : hasUpcomingDue && budget.nextUpcomingDueDays !== null
+                    ? budget.nextUpcomingDueDays <= 0
+                      ? "text-brand-red"
+                      : "text-warning"
+                    : instAllDone
+                      ? "text-income"
+                      : "text-muted";
 
               const footerLeftText = isSubs
                 ? budget.subscriptionsCount > 0
@@ -500,7 +483,7 @@ export function BudgetsView({
               return (
                 <Link
                   key={budget.id}
-                  href={`/budgets/${budget.id}`}
+                  href={`/reservas/${budget.id}`}
                   prefetch={true}
                   className="group rounded-2xl bg-surface border border-border overflow-hidden hover:border-foreground/30 transition-all cursor-pointer flex flex-col"
                 >

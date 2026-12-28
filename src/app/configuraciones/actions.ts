@@ -49,7 +49,8 @@ export async function savePushSubscription(input: {
   }
 
   revalidatePath("/configuraciones");
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/cuotas");
+  revalidatePath("/reservas", "layout");
   return { error: null };
 }
 
@@ -85,7 +86,8 @@ export async function removePushSubscription(
   }
 
   revalidatePath("/configuraciones");
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/cuotas");
+  revalidatePath("/reservas", "layout");
   return { error: null };
 }
 
@@ -127,7 +129,7 @@ export async function sendTestPushNotification(): Promise<{
   const result = await sendWebPushToSubscriptions(subs, {
     title: "FinTrack · Notificaciones activas",
     body: "¡Todo listo! Te avisaremos en tu celu antes de cada vencimiento de cuotas.",
-    url: "/budgets",
+    url: "/cuotas",
     tag: "fintrack-test",
   });
 

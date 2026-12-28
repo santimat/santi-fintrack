@@ -2,9 +2,14 @@ import type { BudgetCurrency } from "@/lib/budgets";
 
 export const QUICK_REMINDER_DAYS_OPTIONS = [0, 1, 2, 3, 5, 7] as const;
 
+export interface InstallmentSettings {
+  monthly_limit: number | null;
+  alert_pct: number;
+}
+
 export interface BudgetInstallment {
   id: string;
-  budget_id: string;
+  budget_id: string | null;
   name: string;
   installments_count: number;
   installment_amount: number;
@@ -120,51 +125,102 @@ export function diffIsoDatesInDays(fromIso: string, toIso: string): number {
   return Math.round((utcB - utcA) / 86_400_000);
 }
 
-/**
- * Calcula la fecha inicial de `paid_at` para cuotas cargadas como "ya pagas"
- * al momento de crear la compra, evitando ocultar el vencimiento de este mes
- * si todavía no pasó.
- */
-export function getInitialPaidDate(
-  todayIso: string,
-  dueDay: number | null
-): string {
-  const today = parseIsoDateParts(todayIso);
-  if (!today || !dueDay) return todayIso;
-
-  const thisMonthDue = buildClampedIsoDate(today.year, today.month, dueDay);
-  if (todayIso <= thisMonthDue) {
-    return buildClampedIsoDate(today.year, today.month - 1, dueDay);
+function toArgentinaIsoDate(isoOrTimestamp: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoOrTimestamp)) {
+    return isoOrTimestamp;
   }
-  return thisMonthDue;
+  const date = new Date(isoOrTimestamp);
+  if (Number.isNaN(date.getTime())) {
+    return isoOrTimestamp.slice(0, 10);
+  }
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+
+  const year = parts.find((p) => p.type === "year")?.value ?? "";
+  const month = parts.find((p) => p.type === "month")?.value ?? "";
+  const day = parts.find((p) => p.type === "day")?.value ?? "";
+  return year && month && day
+    ? `${year}-${month}-${day}`
+    : isoOrTimestamp.slice(0, 10);
 }
 
 /**
- * Determina el próximo vencimiento (YYYY-MM-DD) de una compra en cuotas.
+ * Calcula la fecha inicial de `paid_at` para cuotas cargadas como "ya pagas"
+ * al momento de crear la compra. `monthsBack` permite escalonar cada cuota
+ * hacia atrás mes a mes (0 = última cuota ya paga).
+ */
+export function getInitialPaidDate(
+  todayIso: string,
+  dueDay: number | null,
+  monthsBack = 0
+): string {
+  const today = parseIsoDateParts(todayIso);
+  if (!today) return todayIso;
+
+  const back = Math.max(0, Math.floor(monthsBack));
+
+  if (!dueDay) {
+    return buildClampedIsoDate(today.year, today.month - 1 - back, today.day);
+  }
+
+  const thisMonthDue = buildClampedIsoDate(today.year, today.month, dueDay);
+  if (todayIso <= thisMonthDue) {
+    return buildClampedIsoDate(today.year, today.month - 1 - back, dueDay);
+  }
+  return buildClampedIsoDate(today.year, today.month - back, dueDay);
+}
+
+/**
+ * Determina el próximo vencimiento (YYYY-MM-DD) de una compra en cuotas:
+ * - Si hay cuotas pagas este mes: cada pago cubre 1 mes empezando desde el mes actual
+ *   (1 pago en diciembre -> próximo vencimiento enero; 2 pagos en diciembre -> febrero).
+ *   Si hubo varias cuotas históricas cargadas con la misma fecha previa a la creación,
+ *   cuentan como 1 mes cubierto.
+ * - Si no hay pagos este mes:
+ *   - Si la compra es nueva (sin pagos) y el vencimiento es anterior o igual al día de
+ *     registro, la primera cuota entra para el mes siguiente.
+ *   - En otro caso, corresponde al vencimiento de este mes.
  */
 export function computeNextDueDate(params: {
   dueDay: number | null;
   isCompleted: boolean;
-  paidThisMonth: boolean;
   todayIso: string;
   createdAtIso: string;
+  paidCount: number;
+  currentMonthPaymentsCount: number;
 }): string | null {
-  const { dueDay, isCompleted, paidThisMonth, todayIso, createdAtIso } = params;
-  if (isCompleted || !dueDay || dueDay < 1 || dueDay > 31) return null;
+  const {
+    dueDay,
+    isCompleted,
+    todayIso,
+    createdAtIso,
+    paidCount,
+    currentMonthPaymentsCount,
+  } = params;
+  if (isCompleted || !dueDay || dueDay < 1 || dueDay > 31) {
+    return null;
+  }
 
   const today = parseIsoDateParts(todayIso);
   if (!today) return null;
 
-  if (paidThisMonth) {
-    return buildClampedIsoDate(today.year, today.month + 1, dueDay);
+  if (currentMonthPaymentsCount > 0) {
+    return buildClampedIsoDate(
+      today.year,
+      today.month + currentMonthPaymentsCount,
+      dueDay
+    );
   }
 
   const thisMonthDue = buildClampedIsoDate(today.year, today.month, dueDay);
-  const createdDateOnly = createdAtIso.slice(0, 10);
+  const createdDate = toArgentinaIsoDate(createdAtIso);
 
-  // Si la compra se cargó después del día de vencimiento de este mes,
-  // el primer vencimiento corresponde al mes siguiente.
-  if (todayIso > thisMonthDue && createdDateOnly > thisMonthDue) {
+  // Compra nueva (sin pagos) con vencimiento anterior o igual al día de registro -> mes próximo
+  if (paidCount === 0 && todayIso >= thisMonthDue && createdDate >= thisMonthDue) {
     return buildClampedIsoDate(today.year, today.month + 1, dueDay);
   }
 
@@ -210,17 +266,28 @@ export function computeInstallmentStatus(
   const remainingAmount = round2(remainingCount * perInstallment);
   const progressPct = totalCount > 0 ? (paidCount / totalCount) * 100 : 0;
 
-  const paidThisMonth = Boolean(
-    currentMonthKey &&
-      planPayments.some((p) => p.paid_at.startsWith(currentMonthKey))
-  );
+  const createdDateArg = toArgentinaIsoDate(plan.created_at);
+  const currentMonthPayments = currentMonthKey
+    ? planPayments.filter((p) => p.paid_at.startsWith(currentMonthKey))
+    : [];
+
+  const historicalInCurrentMonth = currentMonthPayments.filter(
+    (p) => p.paid_at < createdDateArg && !p.expense_id
+  ).length;
+  const regularInCurrentMonth =
+    currentMonthPayments.length - historicalInCurrentMonth;
+  const currentMonthPaymentsCount =
+    regularInCurrentMonth + (historicalInCurrentMonth > 0 ? 1 : 0);
+
+  const paidThisMonth = currentMonthPayments.length > 0;
 
   const nextDueDate = computeNextDueDate({
     dueDay: plan.due_day,
     isCompleted,
-    paidThisMonth,
     todayIso,
     createdAtIso: plan.created_at,
+    paidCount,
+    currentMonthPaymentsCount,
   });
 
   const daysUntilDue =

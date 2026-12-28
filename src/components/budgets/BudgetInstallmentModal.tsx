@@ -16,7 +16,7 @@ import {
   createBudgetInstallment,
   updateBudgetInstallment,
   type BudgetActionState,
-} from "@/app/budgets/actions";
+} from "@/app/reservas/actions";
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";

@@ -98,7 +98,8 @@ export async function createIncome(
   }
 
   revalidatePath("/ingresos", "layout");
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/medios", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return {
@@ -154,7 +155,8 @@ export async function updateIncome(
   }
 
   revalidatePath("/ingresos", "layout");
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/medios", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return {
@@ -248,7 +250,8 @@ export async function renameIncomeTag(
   }
 
   revalidatePath("/ingresos", "layout");
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/medios", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return {
@@ -285,7 +288,8 @@ export async function deleteIncome(
   }
 
   revalidatePath("/ingresos", "layout");
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/medios", "layout");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/");
 
   return { error: null };

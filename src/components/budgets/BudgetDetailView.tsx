@@ -1,12 +1,10 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowDownLeft,
-  ArrowLeft,
   ArrowUpRight,
   Bell,
   Calendar,
@@ -40,10 +38,13 @@ import {
   payInstallmentWithExpense,
   toggleBudgetSubscriptionActive,
   toggleInstallmentPayment,
-} from "@/app/budgets/actions";
+} from "@/app/reservas/actions";
 import { deleteExpense } from "@/app/gastos/actions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
-import { useHeaderAction } from "@/components/HeaderActionContext";
+import {
+  useHeaderAction,
+  useHeaderBack,
+} from "@/components/HeaderActionContext";
 import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
 import { PushReminderBanner } from "@/components/PushNotificationsManager";
 import { BudgetFormModal } from "@/components/budgets/BudgetFormModal";
@@ -54,6 +55,7 @@ import { UsdRateChart } from "@/components/budgets/UsdRateChart";
 import { MovementFormModal } from "@/components/movements/MovementFormModal";
 import {
   computeSingleBudgetBalances,
+  computeSubscriptionTrialStatus,
   computeUsdRateStats,
   groupBudgetHistoryByMonth,
   summarizeSubscriptions,
@@ -227,8 +229,39 @@ export function BudgetDetailView({
   );
 
   const subsSummary = useMemo(
-    () => summarizeSubscriptions(subscriptions, subscriptionUsdRate),
-    [subscriptions, subscriptionUsdRate]
+    () => summarizeSubscriptions(subscriptions, subscriptionUsdRate, todayIso),
+    [subscriptions, subscriptionUsdRate, todayIso]
+  );
+
+  const trialAlertItems = useMemo(
+    () =>
+      subscriptions
+        .map((sub) => ({
+          sub,
+          trial: computeSubscriptionTrialStatus(sub, todayIso),
+        }))
+        .filter(
+          (item) =>
+            item.trial.isActiveTrial &&
+            item.trial.isWithinAlertWindow &&
+            item.trial.daysUntilEnd !== null
+        )
+        .sort(
+          (a, b) => (a.trial.daysUntilEnd ?? 0) - (b.trial.daysUntilEnd ?? 0)
+        ),
+    [subscriptions, todayIso]
+  );
+
+  const hasActiveTrialReminders = useMemo(
+    () =>
+      subscriptions.some(
+        (sub) =>
+          sub.active &&
+          sub.is_trial &&
+          sub.trial_reminder_enabled &&
+          Boolean(sub.trial_ends_at)
+      ),
+    [subscriptions]
   );
 
   const { computedPlans: computedInstallments, summary: instSummary } = useMemo(
@@ -271,10 +304,15 @@ export function BudgetDetailView({
     return set;
   }, [expenses, currentMonthKey]);
 
+  const billableActiveSubsCount = useMemo(
+    () => subscriptions.filter((s) => s.active && !s.is_trial).length,
+    [subscriptions]
+  );
+
   const paidActiveSubsCount = useMemo(
     () =>
       subscriptions.filter(
-        (s) => s.active && paidSubIdsThisMonth.has(s.id)
+        (s) => s.active && !s.is_trial && paidSubIdsThisMonth.has(s.id)
       ).length,
     [subscriptions, paidSubIdsThisMonth]
   );
@@ -526,6 +564,11 @@ export function BudgetDetailView({
     });
   }
 
+  useHeaderBack({
+    href: "/reservas",
+    label: "Volver a Reservas",
+  });
+
   useHeaderAction({
     label: isSubsBudget
       ? `Agregar servicio a ${budget.name}`
@@ -545,7 +588,7 @@ export function BudgetDetailView({
       const res = await deleteBudget(budget.id);
       if (!res.error) {
         setDeleteBudgetOpen(false);
-        router.replace("/budgets");
+        router.replace("/reservas");
       }
     });
   }
@@ -581,17 +624,9 @@ export function BudgetDetailView({
 
   return (
     <div className="space-y-6">
-      {/* Navegación superior + acciones del budget */}
+      {/* Acciones del budget */}
       <div className="min-w-0">
-        <Link
-          href="/budgets"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Volver a Budgets</span>
-        </Link>
-
-        <div className="mt-1.5 flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             {isSubsBudget ? (
               <Repeat
@@ -621,8 +656,8 @@ export function BudgetDetailView({
             <button
               type="button"
               onClick={openEditModal}
-              aria-label="Editar budget"
-              title="Editar budget"
+              aria-label="Editar reserva"
+              title="Editar reserva"
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer"
             >
               <Pencil className="h-3.5 w-3.5" />
@@ -630,8 +665,8 @@ export function BudgetDetailView({
             <button
               type="button"
               onClick={() => setDeleteBudgetOpen(true)}
-              aria-label="Eliminar budget"
-              title="Eliminar budget"
+              aria-label="Eliminar reserva"
+              title="Eliminar reserva"
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-brand-red-soft hover:text-brand-red transition-colors cursor-pointer"
             >
               <Trash2 className="h-4 w-4" />
@@ -673,18 +708,18 @@ export function BudgetDetailView({
                 </p>
               </div>
 
-              {subsSummary.activeCount > 0 ? (
-                paidActiveSubsCount >= subsSummary.activeCount ? (
+              {billableActiveSubsCount > 0 ? (
+                paidActiveSubsCount >= billableActiveSubsCount ? (
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-income-soft text-income px-3 py-1 text-xs font-semibold">
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>
-                      {paidActiveSubsCount}/{subsSummary.activeCount} pagadas en{" "}
+                      {paidActiveSubsCount}/{billableActiveSubsCount} pagadas en{" "}
                       {currentMonthLabel}
                     </span>
                   </span>
                 ) : (
                   <span className="inline-flex items-center rounded-full bg-pill text-foreground px-3 py-1 text-xs font-semibold tabular-nums">
-                    {paidActiveSubsCount}/{subsSummary.activeCount} pagadas en{" "}
+                    {paidActiveSubsCount}/{billableActiveSubsCount} pagadas en{" "}
                     {currentMonthLabel}
                   </span>
                 )
@@ -698,6 +733,12 @@ export function BudgetDetailView({
                   ? "servicio activo"
                   : "servicios activos"}
               </span>
+              {subsSummary.trialCount > 0 ? (
+                <span className="text-warning font-medium">
+                  · {subsSummary.trialCount}{" "}
+                  {subsSummary.trialCount === 1 ? "en prueba" : "en prueba"}
+                </span>
+              ) : null}
               {subsSummary.arsSum > 0 && subsSummary.usdSum > 0 ? (
                 <span>
                   · {formatCurrency(subsSummary.arsSum)} +{" "}
@@ -1556,6 +1597,66 @@ export function BudgetDetailView({
             </button>
           </div>
 
+          {hasActiveTrialReminders ? (
+            <PushReminderBanner hasActiveReminders={hasActiveTrialReminders} />
+          ) : null}
+
+          {trialAlertItems.length > 0 ? (
+            <div className="space-y-2">
+              {trialAlertItems.map(({ sub, trial }) => {
+                const days = trial.daysUntilEnd ?? 0;
+                const isUrgentOrExpired =
+                  trial.urgency === "expired" || trial.urgency === "urgent";
+                const formattedPrice =
+                  sub.currency === "USD"
+                    ? formatUsd(sub.amount)
+                    : formatCurrency(sub.amount);
+                const whenText =
+                  days < 0
+                    ? `venció hace ${Math.abs(days)} ${Math.abs(days) === 1 ? "día" : "días"}`
+                    : days === 0
+                      ? "termina hoy"
+                      : days === 1
+                        ? "termina mañana"
+                        : `termina en ${days} días`;
+
+                return (
+                  <div
+                    key={`trial-alert-${sub.id}`}
+                    className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs ${
+                      isUrgentOrExpired
+                        ? "bg-brand-red-soft border-brand-red/25 text-brand-red"
+                        : "bg-warning-soft border-warning/25 text-warning"
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <p className="font-semibold">
+                          Prueba por desactivar · {sub.name} ({whenText})
+                        </p>
+                        <p className="opacity-90 mt-0.5">
+                          Recordá cancelarla antes del{" "}
+                          {sub.trial_ends_at ? formatDate(sub.trial_ends_at) : ""} para
+                          evitar el cobro de {formattedPrice}.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSubActive(sub)}
+                      disabled={isPending}
+                      className="h-8 px-3 rounded-lg bg-foreground text-background text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 hover:bg-ink-soft transition-colors disabled:opacity-50 cursor-pointer self-start sm:self-center"
+                    >
+                      <Pause className="h-3 w-3" />
+                      <span>Ya la desactivé</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
           {subActionError ? (
             <div
               role="alert"
@@ -1593,12 +1694,32 @@ export function BudgetDetailView({
               {subscriptions.map((sub) => {
                 const isPaid = paidSubIdsThisMonth.has(sub.id);
                 const isPaying = payingSubId === sub.id && isPending;
+                const trialStatus = computeSubscriptionTrialStatus(sub, todayIso);
                 const estArs =
                   sub.currency === "USD" &&
                   subscriptionUsdRate &&
                   subscriptionUsdRate > 0
                     ? Math.round(sub.amount * subscriptionUsdRate * 100) / 100
                     : null;
+
+                const trialBadgeText =
+                  trialStatus.isActiveTrial && trialStatus.daysUntilEnd !== null
+                    ? trialStatus.daysUntilEnd < 0
+                      ? `Prueba vencida (${sub.trial_ends_at ? formatDate(sub.trial_ends_at) : ""})`
+                      : trialStatus.daysUntilEnd === 0
+                        ? "Prueba · termina hoy"
+                        : trialStatus.daysUntilEnd === 1
+                          ? "Prueba · termina mañana"
+                          : `Prueba · ${trialStatus.daysUntilEnd}d (${sub.trial_ends_at ? formatDate(sub.trial_ends_at) : ""})`
+                    : null;
+
+                const trialBadgeClass =
+                  trialStatus.urgency === "expired" ||
+                  trialStatus.urgency === "urgent"
+                    ? "bg-brand-red-soft text-brand-red"
+                    : trialStatus.urgency === "upcoming"
+                      ? "bg-warning-soft text-warning"
+                      : "bg-pill text-foreground";
 
                 return (
                   <div
@@ -1619,10 +1740,30 @@ export function BudgetDetailView({
                           <span className="inline-flex items-center rounded-full bg-pill px-2 py-0.5 text-[11px] font-medium text-muted">
                             Pausada
                           </span>
+                        ) : trialBadgeText ? (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${trialBadgeClass}`}
+                          >
+                            <CalendarClock className="h-3 w-3 shrink-0" />
+                            <span>{trialBadgeText}</span>
+                          </span>
                         ) : isPaid ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-income-soft text-income px-2 py-0.5 text-[11px] font-semibold">
                             <Check className="h-3 w-3" strokeWidth={2.5} />
                             <span>Pagado</span>
+                          </span>
+                        ) : null}
+
+                        {sub.active &&
+                        sub.is_trial &&
+                        sub.trial_reminder_enabled ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft text-warning px-2 py-0.5 text-[11px] font-medium tabular-nums">
+                            <Bell className="h-3 w-3 shrink-0" />
+                            <span>
+                              {sub.trial_reminder_days_before === 0
+                                ? "Aviso el mismo día"
+                                : `Aviso ${sub.trial_reminder_days_before}d antes`}
+                            </span>
                           </span>
                         ) : null}
 
@@ -1659,12 +1800,15 @@ export function BudgetDetailView({
                         {estArs !== null ? (
                           <p className="text-[11px] text-muted">
                             ≈ {formatCurrency(estArs)}
+                            {sub.is_trial ? " al vencer" : ""}
                           </p>
+                        ) : sub.is_trial ? (
+                          <p className="text-[11px] text-muted">al vencer</p>
                         ) : null}
                       </div>
 
                       <div className="flex items-center gap-1">
-                        {sub.active && !isPaid ? (
+                        {sub.active && !sub.is_trial && !isPaid ? (
                           <button
                             type="button"
                             onClick={() => handlePaySubscription(sub)}
@@ -1731,7 +1875,7 @@ export function BudgetDetailView({
       ) : null}
 
       {/* Historial unificado (movimientos del budget + gastos vinculados) */}
-      <section aria-label="Historial del budget" className="space-y-3">
+      <section aria-label="Historial de la reserva" className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-foreground">
             Historial de movimientos
@@ -1749,7 +1893,7 @@ export function BudgetDetailView({
             </h3>
             <p className="mt-1 mx-auto max-w-sm text-sm text-muted">
               Destiná pesos desde tus ingresos o registrá los dólares que ya
-              compraste para este budget.
+              compraste para esta reserva.
             </p>
             <button
               type="button"
@@ -2027,6 +2171,7 @@ export function BudgetDetailView({
         open={subModalOpen}
         budgetId={budget.id}
         budgetName={budget.name}
+        todayIso={todayIso}
         existingPaymentMethods={existingPaymentMethods}
         subscriptionUsdRate={subscriptionUsdRate}
         subscriptionUsdRateLabel={subscriptionUsdRateLabel}
@@ -2051,7 +2196,7 @@ export function BudgetDetailView({
         title="Eliminar compra en cuotas"
         description={
           instToDelete
-            ? `¿Seguro que querés eliminar "${instToDelete.name}" de este budget? Los gastos que ya registraste en tu historial se conservarán.`
+            ? `¿Seguro que querés eliminar "${instToDelete.name}" de esta reserva? Los gastos que ya registraste en tu historial se conservarán.`
             : "¿Seguro que querés eliminar esta compra en cuotas?"
         }
         confirmLabel="Eliminar"
@@ -2079,7 +2224,7 @@ export function BudgetDetailView({
         title="Eliminar servicio"
         description={
           subToDelete
-            ? `¿Seguro que querés eliminar "${subToDelete.name}" de este budget? Los pagos que ya registraste en tu historial se conservarán.`
+            ? `¿Seguro que querés eliminar "${subToDelete.name}" de esta reserva? Los pagos que ya registraste en tu historial se conservarán.`
             : "¿Seguro que querés eliminar este servicio?"
         }
         confirmLabel="Eliminar"
@@ -2106,8 +2251,8 @@ export function BudgetDetailView({
       <ConfirmDialog
         open={deleteBudgetOpen}
         title={`Eliminar "${budget.name}"`}
-        description="¿Seguro que querés eliminar este budget y todo su historial de movimientos? Esta acción no se puede deshacer."
-        confirmLabel="Eliminar budget"
+        description="¿Seguro que querés eliminar esta reserva y todo su historial de movimientos? Esta acción no se puede deshacer."
+        confirmLabel="Eliminar reserva"
         loading={isPending}
         onConfirm={confirmDeleteBudget}
         onCancel={() => setDeleteBudgetOpen(false)}
@@ -2124,7 +2269,7 @@ export function BudgetDetailView({
           itemToDelete?.kind === "expense"
             ? `¿Seguro que querés eliminar el gasto "${getExpenseDisplayTitle(itemToDelete.expense)}" por ${formatCurrency(itemToDelete.expense.amount)} del ${formatDate(itemToDelete.date)}?`
             : itemToDelete
-              ? `¿Seguro que querés eliminar este movimiento del ${formatDate(itemToDelete.date)}? Los saldos del budget se recalcularán automáticamente.`
+              ? `¿Seguro que querés eliminar este movimiento del ${formatDate(itemToDelete.date)}? Los saldos de la reserva se recalcularán automáticamente.`
               : "¿Seguro que querés eliminar este registro?"
         }
         confirmLabel="Eliminar"

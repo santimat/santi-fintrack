@@ -61,6 +61,7 @@ interface MovementFormModalProps {
   initialKind: MovementKind;
   defaultDate: string;
   defaultBudgetId?: string;
+  defaultPaymentMethod?: string;
   hideKindSwitch?: boolean;
   existingIncomeTags: string[];
   existingExpenseCategories: string[];
@@ -76,6 +77,7 @@ export function MovementFormModal({
   initialKind,
   defaultDate,
   defaultBudgetId = "",
+  defaultPaymentMethod = "",
   hideKindSwitch = false,
   existingIncomeTags,
   existingExpenseCategories,
@@ -131,7 +133,9 @@ export function MovementFormModal({
       : ""
   );
   const [paymentMethod, setPaymentMethod] = useState(
-    editingIncome?.payment_method ?? editingExpense?.payment_method ?? ""
+    editingIncome?.payment_method ??
+      editingExpense?.payment_method ??
+      defaultPaymentMethod
   );
   const [date, setDate] = useState(
     editingIncome?.income_date ?? editingExpense?.expense_date ?? defaultDate
@@ -664,7 +668,7 @@ export function MovementFormModal({
           <div className="space-y-2">
             <input type="hidden" name="budget_id" value={budgetId} />
             <span className="block text-xs font-medium text-foreground">
-              ¿De qué budget salió?
+              ¿De qué reserva salió?
             </span>
             <div className="flex flex-wrap gap-1.5">
               <button
@@ -676,7 +680,7 @@ export function MovementFormModal({
                     : "bg-background text-foreground border-border hover:bg-pill"
                 }`}
               >
-                Sin budget (dinero libre)
+                Sin reserva (dinero libre)
               </button>
 
               {budgets.map((budget) => {

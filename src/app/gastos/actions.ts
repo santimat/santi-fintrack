@@ -123,7 +123,8 @@ export async function createExpense(
   }
 
   revalidatePath("/");
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/medios", "layout");
+  revalidatePath("/reservas", "layout");
 
   return {
     status: "success",
@@ -178,7 +179,8 @@ export async function updateExpense(
   }
 
   revalidatePath("/");
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/medios", "layout");
+  revalidatePath("/reservas", "layout");
 
   return {
     status: "success",
@@ -213,7 +215,8 @@ export async function deleteExpense(
   }
 
   revalidatePath("/");
-  revalidatePath("/budgets", "layout");
+  revalidatePath("/medios", "layout");
+  revalidatePath("/reservas", "layout");
 
   return { error: null };
 }
