@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export interface ImportMovementPayloadItem {
   kind: "income" | "expense";
+  name?: string | null;
   label: string;
   amount: number;
   date: string;
@@ -67,7 +68,8 @@ export async function importMovementsBatch(
 
   const incomesToInsert: Array<{
     user_id: string;
-    tag: string;
+    name: string | null;
+    tag: string | null;
     amount: number;
     income_date: string;
     payment_method: string | null;
@@ -76,7 +78,8 @@ export async function importMovementsBatch(
 
   const expensesToInsert: Array<{
     user_id: string;
-    category: string;
+    name: string | null;
+    category: string | null;
     amount: number;
     expense_date: string;
     budget_id: string | null;
@@ -88,16 +91,18 @@ export async function importMovementsBatch(
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    const cleanLabel = String(item.label ?? "").trim();
+    const cleanName = String(item.name ?? "").trim() || null;
+    const cleanLabel = String(item.label ?? "").trim() || null;
+    const displayRef = cleanName ?? cleanLabel ?? `#${i + 1}`;
     const amount = Math.round(Number(item.amount) * 100) / 100;
     const date = String(item.date ?? "").trim();
     const paymentMethod = String(item.payment_method ?? "").trim() || null;
     const note = String(item.note ?? "").trim() || null;
 
-    if (!cleanLabel) {
+    if (!cleanName && !cleanLabel) {
       return {
         status: "error",
-        message: `Falta la etiqueta o categoría en el movimiento #${i + 1}.`,
+        message: `Falta un nombre o etiqueta en el movimiento #${i + 1}.`,
         importedIncomes: 0,
         importedExpenses: 0,
       };
@@ -106,7 +111,7 @@ export async function importMovementsBatch(
     if (!Number.isFinite(amount) || amount <= 0) {
       return {
         status: "error",
-        message: `Monto inválido en "${cleanLabel}".`,
+        message: `Monto inválido en "${displayRef}".`,
         importedIncomes: 0,
         importedExpenses: 0,
       };
@@ -115,7 +120,7 @@ export async function importMovementsBatch(
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return {
         status: "error",
-        message: `Fecha inválida en "${cleanLabel}".`,
+        message: `Fecha inválida en "${displayRef}".`,
         importedIncomes: 0,
         importedExpenses: 0,
       };
@@ -124,6 +129,7 @@ export async function importMovementsBatch(
     if (item.kind === "income") {
       incomesToInsert.push({
         user_id: user.id,
+        name: cleanName,
         tag: cleanLabel,
         amount,
         income_date: date,
@@ -133,6 +139,7 @@ export async function importMovementsBatch(
     } else if (item.kind === "expense") {
       expensesToInsert.push({
         user_id: user.id,
+        name: cleanName,
         category: cleanLabel,
         amount,
         expense_date: date,

@@ -933,6 +933,7 @@ export async function payBudgetSubscription(input: {
 
   const { error } = await supabase.from("expenses").insert({
     user_id: user.id,
+    name: input.serviceName.trim() || null,
     category: "Suscripciones",
     amount,
     expense_date: today,
@@ -941,7 +942,7 @@ export async function payBudgetSubscription(input: {
     payment_method: input.paymentMethod || null,
     installments_count: null,
     installment_amount: null,
-    note: input.note || input.serviceName,
+    note: input.note?.trim() || null,
   });
 
   if (error) {

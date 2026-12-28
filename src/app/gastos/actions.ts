@@ -10,6 +10,7 @@ export interface ExpenseActionState {
 }
 
 function validateExpenseFields(formData: FormData) {
+  const rawName = String(formData.get("name") ?? "").trim();
   const rawCategory = String(formData.get("category") ?? "").trim();
   const rawAmount = String(formData.get("amount") ?? "")
     .trim()
@@ -26,8 +27,10 @@ function validateExpenseFields(formData: FormData) {
     .replace(",", ".");
   const rawNote = String(formData.get("note") ?? "").trim();
 
-  if (!rawCategory) {
-    return { error: "Elegí o escribí en qué gastaste (categoría)." } as const;
+  if (!rawName && !rawCategory) {
+    return {
+      error: "Ingresá un nombre o elegí una etiqueta para el gasto.",
+    } as const;
   }
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
@@ -66,7 +69,8 @@ function validateExpenseFields(formData: FormData) {
   return {
     error: null,
     data: {
-      category: rawCategory,
+      name: rawName || null,
+      category: rawCategory || null,
       amount,
       expense_date: rawDate,
       budget_id: rawBudgetId || null,

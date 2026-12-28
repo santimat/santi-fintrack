@@ -6,12 +6,17 @@
 create table if not exists public.incomes (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  tag text not null check (char_length(trim(tag)) > 0),
+  name text check (name is null or char_length(trim(name)) > 0),
+  tag text check (tag is null or char_length(trim(tag)) > 0),
   amount numeric(14, 2) not null check (amount > 0),
   income_date date not null default current_date,
   payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
   note text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint incomes_name_or_tag_check check (
+    (name is not null and char_length(trim(name)) > 0)
+    or (tag is not null and char_length(trim(tag)) > 0)
+  )
 );
 
 create index if not exists incomes_user_date_idx
@@ -218,7 +223,8 @@ create policy "Users can delete their own budget subscriptions"
 create table if not exists public.expenses (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  category text not null check (char_length(trim(category)) > 0),
+  name text check (name is null or char_length(trim(name)) > 0),
+  category text check (category is null or char_length(trim(category)) > 0),
   amount numeric(14, 2) not null check (amount > 0),
   expense_date date not null default current_date,
   budget_id uuid references public.budgets(id) on delete set null,
@@ -228,6 +234,10 @@ create table if not exists public.expenses (
   installment_amount numeric(14, 2) check (installment_amount is null or installment_amount > 0),
   note text,
   created_at timestamptz not null default now(),
+  constraint expenses_name_or_category_check check (
+    (name is not null and char_length(trim(name)) > 0)
+    or (category is not null and char_length(trim(category)) > 0)
+  ),
   constraint expenses_installments_pair_check check (
     (installments_count is null and installment_amount is null)
     or (installments_count is not null and installment_amount is not null)

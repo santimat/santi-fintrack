@@ -220,7 +220,7 @@ export function HomeMovementsView({
         if (m.kind !== "expense") return false;
         if (
           selectedExpenseCatKey &&
-          normalizeTagKey(m.label) !== selectedExpenseCatKey
+          (!m.tag || normalizeTagKey(m.tag) !== selectedExpenseCatKey)
         ) {
           return false;
         }
@@ -1051,31 +1051,63 @@ export function HomeMovementsView({
                       <div
                         key={`${item.kind}-${item.id}`}
                         className={`p-4 sm:px-5 flex justify-between gap-3 hover:bg-background/50 transition-colors ${
-                          item.note
+                          item.name || item.note
                             ? "items-start sm:items-center"
                             : "items-center"
                         }`}
                       >
                         <div
                           className={`min-w-0 flex-1 ${
-                            item.note ? "space-y-1" : ""
+                            item.name || item.note ? "space-y-1.5" : ""
                           }`}
                         >
-                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                            {isIncome ? (
-                              <Link
-                                href={`/ingresos/${encodeURIComponent(item.label)}`}
-                                className="inline-flex items-center gap-1 rounded-full bg-income-soft text-income px-2.5 py-0.5 text-xs font-semibold hover:opacity-80 transition-opacity"
+                          {item.name ? (
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
+                                  isIncome
+                                    ? "bg-income-soft text-income"
+                                    : "bg-brand-red-soft text-brand-red"
+                                }`}
+                                aria-hidden="true"
                               >
-                                <ArrowDownLeft className="h-3 w-3" />
-                                {item.label}
-                              </Link>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-brand-red-soft text-brand-red px-2.5 py-0.5 text-xs font-semibold">
-                                <ArrowUpRight className="h-3 w-3" />
-                                {item.label}
+                                {isIncome ? (
+                                  <ArrowDownLeft className="h-3 w-3" />
+                                ) : (
+                                  <ArrowUpRight className="h-3 w-3" />
+                                )}
                               </span>
-                            )}
+                              <span className="text-sm font-semibold text-foreground truncate">
+                                {item.name}
+                              </span>
+                            </div>
+                          ) : null}
+
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                            {item.tag ? (
+                              isIncome ? (
+                                <Link
+                                  href={`/ingresos/${encodeURIComponent(item.tag)}`}
+                                  className="inline-flex items-center gap-1 rounded-full bg-income-soft text-income px-2.5 py-0.5 text-xs font-semibold hover:opacity-80 transition-opacity"
+                                >
+                                  {item.name ? (
+                                    <Tag className="h-3 w-3" />
+                                  ) : (
+                                    <ArrowDownLeft className="h-3 w-3" />
+                                  )}
+                                  {item.tag}
+                                </Link>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-brand-red-soft text-brand-red px-2.5 py-0.5 text-xs font-semibold">
+                                  {item.name ? (
+                                    <Tag className="h-3 w-3" />
+                                  ) : (
+                                    <ArrowUpRight className="h-3 w-3" />
+                                  )}
+                                  {item.tag}
+                                </span>
+                              )
+                            ) : null}
 
                             {item.payment_method ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-pill px-2.5 py-0.5 text-[11px] font-medium text-foreground">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Loader2, Tag } from "lucide-react";
+import { AlertCircle, Loader2, PenLine, Tag } from "lucide-react";
 import {
   createIncome,
   updateIncome,
@@ -49,6 +49,7 @@ export function IncomeFormModal({
     actionFn,
     INITIAL_STATE
   );
+  const [name, setName] = useState(editingIncome?.name ?? "");
   const [tag, setTag] = useState(editingIncome?.tag ?? lockedTag ?? "");
   const [amount, setAmount] = useState(
     editingIncome ? formatArsFromNumber(Number(editingIncome.amount)) : ""
@@ -88,10 +89,10 @@ export function IncomeFormModal({
       title={isEditing ? "Editar ingreso" : "Nuevo ingreso"}
       description={
         isEditing
-          ? "Modificá etiqueta, medio, monto, fecha o nota de este registro."
+          ? "Modificá nombre, etiqueta, medio, monto, fecha o nota de este registro."
           : lockedTag
             ? `Se registrará en la etiqueta "${lockedTag}".`
-            : "Elegí una etiqueta existente o escribí una nueva."
+            : "Poné un nombre, una etiqueta o ambos."
       }
     >
       <form action={formAction} className="space-y-4">
@@ -109,6 +110,32 @@ export function IncomeFormModal({
           </div>
         ) : null}
 
+        {/* Nombre opcional */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="income-name"
+            className="block text-xs font-medium text-foreground"
+          >
+            Nombre{" "}
+            <span className="text-muted font-normal">
+              {hideTagField ? "(opcional)" : "(opcional si usás etiqueta)"}
+            </span>
+          </label>
+          <div className="relative">
+            <PenLine className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
+            <input
+              id="income-name"
+              name="name"
+              type="text"
+              autoComplete="off"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ej: Sueldo diciembre, Bono, Venta monitor..."
+              className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
+            />
+          </div>
+        </div>
+
         {/* Etiqueta */}
         {hideTagField ? (
           <input type="hidden" name="tag" value={lockedTag} />
@@ -118,7 +145,10 @@ export function IncomeFormModal({
               htmlFor="income-tag"
               className="block text-xs font-medium text-foreground"
             >
-              Etiqueta / Origen
+              Etiqueta / Origen{" "}
+              <span className="text-muted font-normal">
+                (opcional si ponés nombre)
+              </span>
             </label>
             <div className="relative">
               <Tag className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
@@ -126,7 +156,6 @@ export function IncomeFormModal({
                 id="income-tag"
                 name="tag"
                 type="text"
-                required
                 autoComplete="off"
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
@@ -148,7 +177,7 @@ export function IncomeFormModal({
                       <button
                         key={existing}
                         type="button"
-                        onClick={() => setTag(existing)}
+                        onClick={() => setTag(selected ? "" : existing)}
                         className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                           selected
                             ? "bg-foreground text-background"

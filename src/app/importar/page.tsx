@@ -57,11 +57,13 @@ async function ImportLoader() {
     [
       supabase
         .from("incomes")
-        .select("id, tag, amount, income_date, payment_method, note, created_at"),
+        .select(
+          "id, name, tag, amount, income_date, payment_method, note, created_at"
+        ),
       supabase
         .from("expenses")
         .select(
-          "id, category, amount, expense_date, budget_id, payment_method, installments_count, installment_amount, note, created_at"
+          "id, name, category, amount, expense_date, budget_id, payment_method, installments_count, installment_amount, note, created_at"
         ),
       supabase
         .from("budgets")
@@ -79,7 +81,8 @@ async function ImportLoader() {
 
   const incomes: Income[] = (incomesRes.data ?? []).map((row) => ({
     id: row.id,
-    tag: row.tag,
+    name: row.name ?? null,
+    tag: row.tag ?? null,
     amount: Number(row.amount),
     income_date: row.income_date,
     payment_method: row.payment_method ?? null,
@@ -89,7 +92,8 @@ async function ImportLoader() {
 
   const expenses: Expense[] = (expensesRes.data ?? []).map((row) => ({
     id: row.id,
-    category: row.category,
+    name: row.name ?? null,
+    category: row.category ?? null,
     amount: Number(row.amount),
     expense_date: row.expense_date,
     budget_id: row.budget_id,

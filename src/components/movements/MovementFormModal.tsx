@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Layers,
   Loader2,
+  PenLine,
   Tag,
 } from "lucide-react";
 import {
@@ -105,6 +106,9 @@ export function MovementFormModal({
       editingExpense.installment_amount > 0
   );
 
+  const [name, setName] = useState(
+    editingIncome?.name ?? editingExpense?.name ?? ""
+  );
   const [label, setLabel] = useState(
     editingIncome?.tag ?? editingExpense?.category ?? ""
   );
@@ -260,8 +264,8 @@ export function MovementFormModal({
   const description = isEditing
     ? "Modificá los datos de este movimiento."
     : kind === "income"
-      ? "Registrá una entrada de dinero, su etiqueta y dónde ingresó."
-      : "Registrá en qué gastaste, cómo pagaste y si fue en cuotas.";
+      ? "Poné un nombre, una etiqueta o ambos, y dónde ingresó."
+      : "Poné un nombre, una etiqueta o ambos, cómo pagaste y si fue en cuotas.";
 
   return (
     <BottomSheet
@@ -337,15 +341,46 @@ export function MovementFormModal({
           </div>
         ) : null}
 
-        {/* Categoría (gasto) o Etiqueta (ingreso) */}
+        {/* Nombre del gasto / ingreso (opcional si se elige etiqueta) */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="movement-name"
+            className="block text-xs font-medium text-foreground"
+          >
+            Nombre{" "}
+            <span className="text-muted font-normal">
+              (opcional si usás etiqueta)
+            </span>
+          </label>
+          <div className="relative">
+            <PenLine className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
+            <input
+              id="movement-name"
+              name="name"
+              type="text"
+              autoComplete="off"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={
+                kind === "income"
+                  ? "Ej: Venta monitor, Sueldo diciembre, Devolución..."
+                  : "Ej: Regalo cumpleaños, Café, Zapatillas..."
+              }
+              className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
+            />
+          </div>
+        </div>
+
+        {/* Categoría (gasto) o Etiqueta (ingreso) — opcional si se puso nombre */}
         <div className="space-y-2">
           <label
             htmlFor="movement-label"
             className="block text-xs font-medium text-foreground"
           >
-            {kind === "income"
-              ? "Etiqueta / Origen"
-              : "Categoría / En qué gastaste"}
+            {kind === "income" ? "Etiqueta / Origen" : "Etiqueta / Categoría"}{" "}
+            <span className="text-muted font-normal">
+              (opcional si ponés nombre)
+            </span>
           </label>
           <div className="relative">
             <Tag className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted" />
@@ -353,7 +388,6 @@ export function MovementFormModal({
               id="movement-label"
               name={kind === "income" ? "tag" : "category"}
               type="text"
-              required
               autoComplete="off"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
@@ -380,7 +414,7 @@ export function MovementFormModal({
                     <button
                       key={item}
                       type="button"
-                      onClick={() => setLabel(item)}
+                      onClick={() => setLabel(selected ? "" : item)}
                       className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                         selected
                           ? "bg-foreground text-background"

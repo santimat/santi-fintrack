@@ -87,7 +87,7 @@ async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
     supabase
       .from("expenses")
       .select(
-        "id, category, amount, expense_date, budget_id, subscription_id, payment_method, installments_count, installment_amount, note, created_at"
+        "id, name, category, amount, expense_date, budget_id, subscription_id, payment_method, installments_count, installment_amount, note, created_at"
       )
       .order("expense_date", { ascending: false })
       .order("created_at", { ascending: false }),
@@ -188,7 +188,8 @@ async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
     const amount = Number(row.amount) || 0;
     const mapped: Expense = {
       id: row.id,
-      category: row.category,
+      name: row.name ?? null,
+      category: row.category ?? null,
       amount,
       expense_date: row.expense_date,
       budget_id: row.budget_id,

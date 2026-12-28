@@ -58,7 +58,9 @@ async function TagDetailLoader({ params }: TagPageProps) {
   const [incomesRes, expenseMethodsRes] = await Promise.all([
     supabase
       .from("incomes")
-      .select("id, tag, amount, income_date, payment_method, note, created_at")
+      .select(
+        "id, name, tag, amount, income_date, payment_method, note, created_at"
+      )
       .order("income_date", { ascending: false })
       .order("created_at", { ascending: false }),
     supabase.from("expenses").select("payment_method"),
@@ -68,9 +70,10 @@ async function TagDetailLoader({ params }: TagPageProps) {
   const seenTagKeys = new Set<string>();
   const existingTags: string[] = [];
   for (const row of allRows) {
-    const clean = row.tag.trim();
+    const clean = row.tag?.trim() ?? "";
+    if (!clean) continue;
     const key = normalizeTagKey(clean);
-    if (clean && !seenTagKeys.has(key)) {
+    if (!seenTagKeys.has(key)) {
       seenTagKeys.add(key);
       existingTags.push(clean);
     }
@@ -84,10 +87,11 @@ async function TagDetailLoader({ params }: TagPageProps) {
   );
 
   const matching: Income[] = allRows
-    .filter((row) => normalizeTagKey(row.tag) === targetKey)
+    .filter((row) => row.tag && normalizeTagKey(row.tag) === targetKey)
     .map((row) => ({
       id: row.id,
-      tag: row.tag,
+      name: row.name ?? null,
+      tag: row.tag ?? null,
       amount: Number(row.amount),
       income_date: row.income_date,
       payment_method: row.payment_method ?? null,

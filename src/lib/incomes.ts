@@ -1,11 +1,18 @@
 export interface Income {
   id: string;
-  tag: string;
+  name: string | null;
+  tag: string | null;
   amount: number;
   income_date: string;
   payment_method: string | null;
   note: string | null;
   created_at: string;
+}
+
+export function getIncomeDisplayTitle(
+  income: Pick<Income, "name" | "tag">
+): string {
+  return income.name?.trim() || income.tag?.trim() || "Ingreso";
 }
 
 export interface IncomeTagSummary {
@@ -116,7 +123,9 @@ export function summarizeIncomesByTag(incomes: Income[]): {
     const amount = Number(income.amount) || 0;
     totalAmount += amount;
 
-    const cleanTag = income.tag.trim();
+    const cleanTag = income.tag?.trim() ?? "";
+    if (!cleanTag) continue;
+
     const key = normalizeTagKey(cleanTag);
     const existing = map.get(key);
 

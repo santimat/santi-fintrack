@@ -24,6 +24,7 @@ import {
   Receipt,
   Repeat,
   ShieldAlert,
+  Tag,
   Target,
   Trash2,
   TrendingUp,
@@ -58,7 +59,7 @@ import {
   type BudgetWithBalances,
 } from "@/lib/budgets";
 import type { DolarBlueQuote } from "@/lib/dolar";
-import type { Expense } from "@/lib/expenses";
+import { getExpenseDisplayTitle, type Expense } from "@/lib/expenses";
 import {
   formatCurrency,
   formatDate,
@@ -1150,25 +1151,48 @@ export function BudgetDetailView({
                   {group.items.map((item) => {
                     if (item.kind === "expense") {
                       const exp = item.expense;
+                      const expTitle = getExpenseDisplayTitle(exp);
                       return (
                         <div
                           key={`exp-${exp.id}`}
                           className={`p-4 sm:px-5 flex justify-between gap-3 hover:bg-background/50 transition-colors ${
-                            exp.note
+                            exp.name || exp.note
                               ? "items-start sm:items-center"
                               : "items-center"
                           }`}
                         >
                           <div
                             className={`min-w-0 flex-1 ${
-                              exp.note ? "space-y-1" : ""
+                              exp.name || exp.note ? "space-y-1.5" : ""
                             }`}
                           >
+                            {exp.name ? (
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-red-soft text-brand-red"
+                                  aria-hidden="true"
+                                >
+                                  <Receipt className="h-3 w-3" />
+                                </span>
+                                <span className="text-sm font-semibold text-foreground truncate">
+                                  {exp.name}
+                                </span>
+                              </div>
+                            ) : null}
+
                             <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                              <span className="inline-flex items-center gap-1 rounded-full bg-brand-red-soft text-brand-red px-2.5 py-0.5 text-xs font-semibold">
-                                <Receipt className="h-3 w-3" />
-                                Gasto · {exp.category}
-                              </span>
+                              {exp.category ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-brand-red-soft text-brand-red px-2.5 py-0.5 text-xs font-semibold">
+                                  {exp.name ? (
+                                    <Tag className="h-3 w-3" />
+                                  ) : (
+                                    <Receipt className="h-3 w-3" />
+                                  )}
+                                  {exp.name
+                                    ? exp.category
+                                    : `Gasto · ${exp.category}`}
+                                </span>
+                              ) : null}
                               {exp.payment_method ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-pill px-2.5 py-0.5 text-[11px] font-medium text-foreground">
                                   <PaymentMethodIcon
@@ -1211,7 +1235,7 @@ export function BudgetDetailView({
                             <button
                               type="button"
                               onClick={() => openEditExpenseModal(exp)}
-                              aria-label={`Editar gasto de ${exp.category}`}
+                              aria-label={`Editar gasto ${expTitle}`}
                               title="Editar gasto"
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer"
                             >
@@ -1220,7 +1244,7 @@ export function BudgetDetailView({
                             <button
                               type="button"
                               onClick={() => requestDeleteItem(item)}
-                              aria-label={`Eliminar gasto de ${exp.category}`}
+                              aria-label={`Eliminar gasto ${expTitle}`}
                               title="Eliminar gasto"
                               className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-brand-red-soft hover:text-brand-red transition-colors cursor-pointer"
                             >
@@ -1431,7 +1455,7 @@ export function BudgetDetailView({
         }
         description={
           itemToDelete?.kind === "expense"
-            ? `¿Seguro que querés eliminar el gasto "${itemToDelete.expense.category}" por ${formatCurrency(itemToDelete.expense.amount)} del ${formatDate(itemToDelete.date)}?`
+            ? `¿Seguro que querés eliminar el gasto "${getExpenseDisplayTitle(itemToDelete.expense)}" por ${formatCurrency(itemToDelete.expense.amount)} del ${formatDate(itemToDelete.date)}?`
             : itemToDelete
               ? `¿Seguro que querés eliminar este movimiento del ${formatDate(itemToDelete.date)}? Los saldos del budget se recalcularán automáticamente.`
               : "¿Seguro que querés eliminar este registro?"

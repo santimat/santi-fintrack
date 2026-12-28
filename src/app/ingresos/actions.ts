@@ -17,6 +17,7 @@ export interface RenameTagActionState {
 }
 
 function validateIncomeFields(formData: FormData) {
+  const rawName = String(formData.get("name") ?? "").trim();
   const rawTag = String(formData.get("tag") ?? "").trim();
   const rawAmount = String(formData.get("amount") ?? "")
     .trim()
@@ -25,8 +26,10 @@ function validateIncomeFields(formData: FormData) {
   const rawPaymentMethod = String(formData.get("payment_method") ?? "").trim();
   const rawNote = String(formData.get("note") ?? "").trim();
 
-  if (!rawTag) {
-    return { error: "Elegí o escribí una etiqueta para el ingreso." } as const;
+  if (!rawName && !rawTag) {
+    return {
+      error: "Ingresá un nombre o elegí una etiqueta para el ingreso.",
+    } as const;
   }
 
   const amount = Number(rawAmount);
@@ -41,7 +44,8 @@ function validateIncomeFields(formData: FormData) {
   return {
     error: null,
     data: {
-      tag: rawTag,
+      name: rawName || null,
+      tag: rawTag || null,
       amount,
       income_date: rawDate,
       payment_method: rawPaymentMethod || null,
@@ -216,7 +220,7 @@ export async function renameIncomeTag(
   }
 
   const matchingIds = (rows ?? [])
-    .filter((row) => normalizeTagKey(row.tag) === targetKey)
+    .filter((row) => row.tag && normalizeTagKey(row.tag) === targetKey)
     .map((row) => row.id);
 
   if (matchingIds.length === 0) {

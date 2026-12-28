@@ -1,8 +1,13 @@
-import { normalizeTagKey, type Income } from "@/lib/incomes";
+import {
+  getIncomeDisplayTitle,
+  normalizeTagKey,
+  type Income,
+} from "@/lib/incomes";
 
 export interface Expense {
   id: string;
-  category: string;
+  name: string | null;
+  category: string | null;
   amount: number;
   expense_date: string;
   budget_id: string | null;
@@ -12,6 +17,12 @@ export interface Expense {
   installment_amount: number | null;
   note: string | null;
   created_at: string;
+}
+
+export function getExpenseDisplayTitle(
+  expense: Pick<Expense, "name" | "category">
+): string {
+  return expense.name?.trim() || expense.category?.trim() || "Gasto";
 }
 
 export interface ExpenseCategorySummary {
@@ -29,6 +40,8 @@ export type UnifiedMovement =
       date: string;
       created_at: string;
       amount: number;
+      name: string | null;
+      tag: string | null;
       label: string;
       payment_method: string | null;
       note: string | null;
@@ -40,6 +53,8 @@ export type UnifiedMovement =
       date: string;
       created_at: string;
       amount: number;
+      name: string | null;
+      tag: string | null;
       label: string;
       payment_method: string | null;
       installments_count: number | null;
@@ -88,7 +103,9 @@ export function summarizeExpensesByCategory(expenses: Expense[]): {
     const amount = Number(expense.amount) || 0;
     totalAmount += amount;
 
-    const cleanCat = expense.category.trim();
+    const cleanCat = expense.category?.trim() ?? "";
+    if (!cleanCat) continue;
+
     const key = normalizeTagKey(cleanCat);
     const existing = map.get(key);
 
@@ -147,7 +164,9 @@ export function buildUnifiedMovements(
       date: income.income_date,
       created_at: income.created_at,
       amount: Number(income.amount) || 0,
-      label: income.tag,
+      name: income.name?.trim() || null,
+      tag: income.tag?.trim() || null,
+      label: getIncomeDisplayTitle(income),
       payment_method: income.payment_method ?? null,
       note: income.note,
       income,
@@ -158,7 +177,9 @@ export function buildUnifiedMovements(
       date: expense.expense_date,
       created_at: expense.created_at,
       amount: Number(expense.amount) || 0,
-      label: expense.category,
+      name: expense.name?.trim() || null,
+      tag: expense.category?.trim() || null,
+      label: getExpenseDisplayTitle(expense),
       payment_method: expense.payment_method ?? null,
       installments_count: expense.installments_count ?? null,
       installment_amount: expense.installment_amount ?? null,

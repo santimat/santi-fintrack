@@ -238,16 +238,27 @@ export function IncomeTagDetailView({
                     <div
                       key={income.id}
                       className={`p-4 sm:px-5 flex justify-between gap-3 hover:bg-background/50 transition-colors ${
-                        income.note
+                        income.name || income.note
                           ? "items-start sm:items-center"
                           : "items-center"
                       }`}
                     >
                       <div
-                        className={`min-w-0 flex-1 ${income.note ? "space-y-1" : ""}`}
+                        className={`min-w-0 flex-1 ${income.name || income.note ? "space-y-1" : ""}`}
                       >
+                        {income.name ? (
+                          <p className="text-sm font-semibold text-foreground truncate">
+                            {income.name}
+                          </p>
+                        ) : null}
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
+                          <span
+                            className={`inline-flex items-center gap-1.5 ${
+                              income.name
+                                ? "text-xs text-muted"
+                                : "text-sm font-medium text-foreground"
+                            }`}
+                          >
                             <Calendar className="h-3.5 w-3.5 text-muted" />
                             {formatDate(income.income_date)}
                           </span>
@@ -329,7 +340,9 @@ export function IncomeTagDetailView({
         title="Eliminar ingreso"
         description={
           incomeToDelete
-            ? `¿Seguro que querés eliminar el ingreso de ${formatCurrency(Number(incomeToDelete.amount))} del ${formatDate(incomeToDelete.income_date)}? Esta acción no se puede deshacer.`
+            ? `¿Seguro que querés eliminar el ingreso${
+                incomeToDelete.name ? ` "${incomeToDelete.name}"` : ""
+              } de ${formatCurrency(Number(incomeToDelete.amount))} del ${formatDate(incomeToDelete.income_date)}? Esta acción no se puede deshacer.`
             : "¿Seguro que querés eliminar este ingreso?"
         }
         confirmLabel="Eliminar"
