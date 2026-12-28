@@ -119,26 +119,28 @@ function AppShellInner({ children }: AppShellProps) {
       </aside>
 
       {/* Mobile Top Header (sticky) */}
-      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 h-14 bg-surface/90 backdrop-blur-md border-b border-border">
-        <Link
-          href="/"
-          className="inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red rounded-md"
-        >
-          <AppLogo size="sm" />
-        </Link>
-        <div className="flex items-center gap-2.5">
-          {headerAction ? (
-            <button
-              type="button"
-              onClick={headerAction.onClick}
-              aria-label={headerAction.label}
-              title={headerAction.label}
-              className="h-9 w-9 rounded-full bg-foreground text-background inline-flex items-center justify-center hover:bg-ink-soft active:scale-95 transition-all cursor-pointer shadow-xs"
-            >
-              <Plus className="h-5 w-5" strokeWidth={2.25} />
-            </button>
-          ) : null}
-          <UserMenu user={user} variant="header" />
+      <header className="md:hidden sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-surface/95 backdrop-blur-md border-b border-border">
+        <div className="flex items-center justify-between px-4 h-14">
+          <Link
+            href="/"
+            className="inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red rounded-md"
+          >
+            <AppLogo size="sm" />
+          </Link>
+          <div className="flex items-center gap-2.5">
+            {headerAction ? (
+              <button
+                type="button"
+                onClick={headerAction.onClick}
+                aria-label={headerAction.label}
+                title={headerAction.label}
+                className="h-9 w-9 rounded-full bg-foreground text-background inline-flex items-center justify-center hover:bg-ink-soft active:scale-95 transition-all cursor-pointer shadow-xs"
+              >
+                <Plus className="h-5 w-5" strokeWidth={2.25} />
+              </button>
+            ) : null}
+            <UserMenu user={user} variant="header" />
+          </div>
         </div>
       </header>
 

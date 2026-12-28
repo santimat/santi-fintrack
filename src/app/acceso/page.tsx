@@ -33,7 +33,7 @@ async function LoginSection() {
 
 export default function AccesoPage() {
   return (
-    <div className="min-h-dvh flex flex-col items-center justify-center bg-background text-foreground px-4 py-10">
+    <div className="min-h-dvh flex flex-col items-center justify-center bg-background text-foreground px-4 pt-[calc(env(safe-area-inset-top)+2.5rem)] pb-[calc(env(safe-area-inset-bottom)+2.5rem)]">
       <div className="w-full max-w-sm rounded-3xl bg-surface border border-border p-7 sm:p-8 shadow-[0_14px_40px_rgba(0,0,0,0.06)]">
         <div className="flex flex-col items-center text-center">
           <AppLogo size="lg" />
