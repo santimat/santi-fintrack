@@ -56,12 +56,55 @@ function AppShellInner({ children }: AppShellProps) {
     };
   }, [isStandalone]);
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const isStandaloneDisplay =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone ===
+        true;
+
+    if (!isStandaloneDisplay) return;
+
+    let resetTimer: number | undefined;
+
+    function handleFocusOut(event: FocusEvent) {
+      const target = event.target as HTMLElement | null;
+      if (
+        !target ||
+        !["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
+      ) {
+        return;
+      }
+
+      window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => {
+        const active = document.activeElement as HTMLElement | null;
+        if (
+          active &&
+          ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)
+        ) {
+          return;
+        }
+        // Work around iOS standalone WebKit leaving fixed bottom elements
+        // shifted upward after dismissing the virtual keyboard.
+        window.scrollTo(window.scrollX, window.scrollY);
+      }, 120);
+    }
+
+    window.addEventListener("focusout", handleFocusOut, true);
+    return () => {
+      window.clearTimeout(resetTimer);
+      window.removeEventListener("focusout", handleFocusOut, true);
+    };
+  }, []);
+
   if (isStandalone) {
     return <>{children}</>;
   }
 
   return (
-    <div className="min-h-dvh flex flex-col md:flex-row bg-background text-foreground">
+    <div className="pwa-app-shell flex flex-col md:flex-row bg-background text-foreground">
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:w-64 md:shrink-0 md:flex-col md:sticky md:top-0 md:h-dvh bg-surface border-r border-border">
         <div className="px-6 py-6 border-b border-border/70">
@@ -118,8 +161,15 @@ function AppShellInner({ children }: AppShellProps) {
         </div>
       </aside>
 
+      {/* Dedicated opaque top edge bar in standalone PWA mode so iOS 26 WebKit's
+          fixed color-extension suppresses the Liquid Glass scroll-edge blur */}
+      <div
+        className="pwa-top-edge-bar md:hidden fixed inset-x-0 top-0 z-[35] pointer-events-none bg-surface"
+        aria-hidden="true"
+      />
+
       {/* Mobile Top Header (fixed, 100% opaque to avoid iOS 26 Liquid Glass blur overlay) */}
-      <header className="md:hidden fixed inset-x-0 top-0 z-30 pt-[env(safe-area-inset-top)] bg-surface border-b border-border">
+      <header className="md:hidden fixed inset-x-0 top-0 z-30 pt-[var(--pwa-top-inset)] bg-surface border-b border-border">
         <div className="flex items-center justify-between px-4 h-14">
           <Link
             href="/"
@@ -144,7 +194,7 @@ function AppShellInner({ children }: AppShellProps) {
         </div>
       </header>
       <div
-        className="md:hidden h-[calc(env(safe-area-inset-top)+3.5rem)] shrink-0"
+        className="md:hidden h-[calc(var(--pwa-top-inset)+3.5rem)] shrink-0"
         aria-hidden="true"
       />
 
@@ -173,7 +223,7 @@ function AppShellInner({ children }: AppShellProps) {
       </div>
 
       {/* Mobile Floating Pill Navigation (Apple-style) */}
-      <div className="md:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none flex justify-center px-4 pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-1.125rem))]">
+      <div className="md:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none flex justify-center px-4 pb-[var(--pwa-nav-bottom-offset)]">
         <nav
           aria-label="Navegación inferior"
           className="pointer-events-auto w-full max-w-xs rounded-full bg-surface/85 backdrop-blur-xl border border-border/90 shadow-[0_10px_32px_rgba(0,0,0,0.12)] ring-1 ring-black/5 p-1.5"
@@ -218,7 +268,7 @@ export function AppShell({ children }: AppShellProps) {
     <HeaderActionProvider>
       <Suspense
         fallback={
-          <div className="min-h-dvh bg-background text-foreground">
+          <div className="pwa-app-shell bg-background text-foreground">
             {children}
           </div>
         }

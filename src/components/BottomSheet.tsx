@@ -77,7 +77,7 @@ export function BottomSheet({
       <div
         className={`${
           isClosing ? "animate-sheet-modal-out" : "animate-sheet-modal"
-        } w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-surface border border-border px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:pt-5 sm:pb-6 shadow-2xl max-h-[calc(100dvh-env(safe-area-inset-top)-1.5rem)] overflow-y-auto`}
+        } w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-surface border border-border px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:pt-5 sm:pb-6 shadow-2xl max-h-[calc(100dvh-var(--pwa-top-inset)-1.5rem)] overflow-y-auto`}
       >
         {/* Handle visual móvil */}
         <div className="sm:hidden flex justify-center pb-3" aria-hidden="true">

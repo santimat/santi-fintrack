@@ -66,9 +66,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="es"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} antialiased`}
     >
-      <body className="min-h-full bg-background text-foreground">
+      <body className="pwa-app-shell bg-background text-foreground">
         <AppShell>{children}</AppShell>
       </body>
     </html>
