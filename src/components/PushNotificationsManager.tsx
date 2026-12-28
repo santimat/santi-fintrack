@@ -119,7 +119,7 @@ export function usePushNotifications() {
     setNotice(null);
 
     if (!vapidPublicKey) {
-      setError("Falta configurar NEXT_PUBLIC_VAPID_PUBLIC_KEY en el servidor.");
+      setError("Las notificaciones no están disponibles en este momento.");
       return false;
     }
 
@@ -171,7 +171,7 @@ export function usePushNotifications() {
       return true;
     } catch {
       setError(
-        "No pudimos activar las notificaciones. Verificá que estés usando HTTPS o la app instalada."
+        "No pudimos activar las notificaciones en este momento. Intentá de nuevo en unos segundos."
       );
       return false;
     } finally {
@@ -297,19 +297,14 @@ export function PushNotificationsCard() {
           </p>
         </div>
       ) : support === "missing-vapid" ? (
-        <div className="rounded-xl bg-warning-soft border border-warning/25 px-3.5 py-3 text-xs text-warning leading-relaxed">
-          Falta configurar{" "}
-          <code className="font-mono font-semibold">
-            NEXT_PUBLIC_VAPID_PUBLIC_KEY
-          </code>{" "}
-          y{" "}
-          <code className="font-mono font-semibold">VAPID_PRIVATE_KEY</code> en
-          las variables de entorno para enviar notificaciones push.
-        </div>
+        <p className="text-xs text-muted">
+          Las notificaciones no están disponibles en este momento. Probá más
+          tarde.
+        </p>
       ) : support === "unsupported" ? (
         <p className="text-xs text-muted">
-          Este navegador no soporta notificaciones Web Push. Probá abrir
-          FinTrack desde Chrome/Android o Safari instalado en iOS 16.4+.
+          Este navegador no admite notificaciones. Probá abrir FinTrack desde
+          Chrome en Android o agregarla a tu pantalla de inicio en iPhone.
         </p>
       ) : support === "denied" ? (
         <div className="rounded-xl bg-brand-red-soft border border-brand-red/20 px-3.5 py-2.5 text-xs text-brand-red flex items-start gap-2">
@@ -429,13 +424,7 @@ export function PushReminderBanner({
   }
 
   if (support === "missing-vapid") {
-    if (!hasActiveReminders) return null;
-    return (
-      <div className="rounded-2xl bg-warning-soft/70 border border-warning/25 px-4 py-3 text-xs text-warning">
-        Recordatorios guardados. Para recibir notificaciones push en el celu,
-        configurá las claves VAPID en las variables de entorno del servidor.
-      </div>
-    );
+    return null;
   }
 
   if (support !== "ready") return null;

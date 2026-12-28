@@ -99,8 +99,7 @@ export async function sendTestPushNotification(): Promise<{
 
   if (!getVapidConfig().configured) {
     return {
-      error:
-        "Faltan configurar las claves VAPID (NEXT_PUBLIC_VAPID_PUBLIC_KEY y VAPID_PRIVATE_KEY) en el servidor.",
+      error: "Las notificaciones no están disponibles en este momento.",
     };
   }
 
