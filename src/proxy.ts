@@ -51,20 +51,21 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Verifica el JWT localmente vía JWKS en caché (sin round-trip de red a Supabase
+  // en cada navegación o prefetch), refrescando cookies automáticamente si hace falta.
+  const { data } = await supabase.auth.getClaims();
+  const isAuthenticated = Boolean(data?.claims);
 
   const { pathname } = request.nextUrl;
 
-  if (!user && !isPublicPath(pathname)) {
+  if (!isAuthenticated && !isPublicPath(pathname)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/acceso";
     loginUrl.search = "";
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && pathname === "/acceso") {
+  if (isAuthenticated && pathname === "/acceso") {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = "/";
     homeUrl.search = "";

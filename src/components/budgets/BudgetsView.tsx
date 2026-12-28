@@ -354,6 +354,7 @@ export function BudgetsView({
                 <Link
                   key={budget.id}
                   href={`/budgets/${budget.id}`}
+                  prefetch={true}
                   className="group rounded-2xl bg-surface border border-border overflow-hidden hover:border-foreground/30 transition-all cursor-pointer flex flex-col"
                 >
                   <div

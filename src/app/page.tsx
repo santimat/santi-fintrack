@@ -1,4 +1,4 @@
-import { connection } from "next/server";
+import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { HomeMovementsView } from "@/components/movements/HomeMovementsView";
 import {
@@ -27,7 +27,9 @@ function HomeSkeleton() {
 }
 
 async function HomeLoader() {
-  await connection();
+  "use cache: private";
+  cacheLife("minutes");
+
   const currentMonthKey = getCurrentArgentinaMonthKey();
 
   if (!isSupabaseConfigured()) {

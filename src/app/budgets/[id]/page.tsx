@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import { cacheLife } from "next/cache";
 import { notFound } from "next/navigation";
-import { connection } from "next/server";
 import { Suspense } from "react";
 import { BudgetDetailView } from "@/components/budgets/BudgetDetailView";
 import {
@@ -43,11 +43,11 @@ function BudgetDetailSkeleton() {
   );
 }
 
-async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
-  await connection();
-  const currentMonthKey = getCurrentArgentinaMonthKey();
+async function BudgetDetailContent({ id }: { id: string }) {
+  "use cache: private";
+  cacheLife("minutes");
 
-  const { id } = await params;
+  const currentMonthKey = getCurrentArgentinaMonthKey();
 
   if (!isSupabaseConfigured()) {
     notFound();
@@ -274,6 +274,11 @@ async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
       subscriptionUsdRateLabel={subscriptionUsdRateLabel}
     />
   );
+}
+
+async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
+  const { id } = await params;
+  return <BudgetDetailContent id={id} />;
 }
 
 export default function BudgetDetailPage({ params }: BudgetDetailPageProps) {

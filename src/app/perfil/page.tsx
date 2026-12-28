@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import { connection } from "next/server";
+import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { Sparkles, User } from "lucide-react";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -11,7 +11,8 @@ export const metadata: Metadata = {
 };
 
 async function ProfileAccountCard() {
-  await connection();
+  "use cache: private";
+  cacheLife("minutes");
 
   let name: string | null = null;
   let email: string | null = null;

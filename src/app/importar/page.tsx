@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
+import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { CsvImportView } from "@/components/import/CsvImportView";
 import {
@@ -36,7 +36,9 @@ function ImportSkeleton() {
 }
 
 async function ImportLoader() {
-  await connection();
+  "use cache: private";
+  cacheLife("minutes");
+
   const currentMonthKey = getCurrentArgentinaMonthKey();
 
   if (!isSupabaseConfigured()) {

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
+import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { DolarView } from "@/components/dolar/DolarView";
 import { fetchAllDolares } from "@/lib/dolar";
@@ -26,7 +26,8 @@ function DolarSkeleton() {
 }
 
 async function DolarLoader() {
-  await connection();
+  "use cache: private";
+  cacheLife("minutes");
 
   const quotesPromise = fetchAllDolares();
 

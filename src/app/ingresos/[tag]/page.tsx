@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
+import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { IncomeTagDetailView } from "@/components/incomes/IncomeTagDetailView";
 import { getCurrentArgentinaMonthKey } from "@/lib/format";
@@ -34,12 +34,11 @@ function TagDetailSkeleton() {
   );
 }
 
-async function TagDetailLoader({ params }: TagPageProps) {
-  await connection();
-  const currentMonthKey = getCurrentArgentinaMonthKey();
+async function TagDetailContent({ decodedTag }: { decodedTag: string }) {
+  "use cache: private";
+  cacheLife("minutes");
 
-  const { tag } = await params;
-  const decodedTag = decodeURIComponent(tag).trim();
+  const currentMonthKey = getCurrentArgentinaMonthKey();
   const targetKey = normalizeTagKey(decodedTag);
 
   if (!isSupabaseConfigured()) {
@@ -110,6 +109,12 @@ async function TagDetailLoader({ params }: TagPageProps) {
       currentMonthKey={currentMonthKey}
     />
   );
+}
+
+async function TagDetailLoader({ params }: TagPageProps) {
+  const { tag } = await params;
+  const decodedTag = decodeURIComponent(tag).trim();
+  return <TagDetailContent decodedTag={decodedTag} />;
 }
 
 export default function IncomeTagPage({ params }: TagPageProps) {

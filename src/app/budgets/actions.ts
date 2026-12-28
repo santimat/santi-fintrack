@@ -252,6 +252,7 @@ export async function createBudget(
 
   revalidatePath("/budgets", "layout");
   revalidatePath("/");
+  revalidatePath("/dolar");
 
   return {
     status: "success",
@@ -410,6 +411,7 @@ export async function deleteBudget(
 
   revalidatePath("/budgets", "layout");
   revalidatePath("/");
+  revalidatePath("/dolar");
 
   return { error: null };
 }
@@ -509,6 +511,7 @@ export async function addBudgetMovement(
 
   revalidatePath("/budgets", "layout");
   revalidatePath("/");
+  revalidatePath("/dolar");
 
   return {
     status: "success",
@@ -613,6 +616,7 @@ export async function updateBudgetMovement(
 
   revalidatePath("/budgets", "layout");
   revalidatePath("/");
+  revalidatePath("/dolar");
 
   return {
     status: "success",
@@ -648,6 +652,7 @@ export async function deleteBudgetMovement(
 
   revalidatePath("/budgets", "layout");
   revalidatePath("/");
+  revalidatePath("/dolar");
 
   return { error: null };
 }

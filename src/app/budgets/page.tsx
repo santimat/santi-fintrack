@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { connection } from "next/server";
+import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { BudgetsView } from "@/components/budgets/BudgetsView";
 import type {
@@ -33,7 +33,9 @@ function BudgetsSkeleton() {
 }
 
 async function BudgetsLoader() {
-  await connection();
+  "use cache: private";
+  cacheLife("minutes");
+
   const currentMonthKey = getCurrentArgentinaMonthKey();
 
   if (!isSupabaseConfigured()) {
