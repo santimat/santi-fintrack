@@ -7,11 +7,13 @@ import {
   computeAllBudgetsBalances,
   type Budget,
   type BudgetCurrency,
+  type BudgetKind,
   type BudgetLimitPeriod,
   type BudgetMovement,
   type BudgetMovementType,
+  type BudgetSubscription,
 } from "@/lib/budgets";
-import { fetchDolarBlue } from "@/lib/dolar";
+import { fetchBudgetDollarRates } from "@/lib/dolar";
 import {
   summarizeExpensesByCategory,
   type Expense,
@@ -53,36 +55,61 @@ async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
 
   const supabase = await createClient();
 
-  const [budgetsRes, allMovementsRes, incomesRes, expensesRes, dolarBlue] =
-    await Promise.all([
-      supabase
-        .from("budgets")
-        .select(
-          "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, note, created_at"
-        )
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("budget_movements")
-        .select(
-          "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, note, created_at"
-        )
-        .order("movement_date", { ascending: false })
-        .order("created_at", { ascending: false }),
-      supabase.from("incomes").select("amount, payment_method"),
-      supabase
-        .from("expenses")
-        .select(
-          "id, category, amount, expense_date, budget_id, payment_method, installments_count, installment_amount, note, created_at"
-        )
-        .order("expense_date", { ascending: false })
-        .order("created_at", { ascending: false }),
-      fetchDolarBlue(),
-    ]);
+  const [
+    budgetsRes,
+    allMovementsRes,
+    allSubscriptionsRes,
+    incomesRes,
+    expensesRes,
+    dollarRates,
+  ] = await Promise.all([
+    supabase
+      .from("budgets")
+      .select(
+        "id, name, color, kind, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, note, created_at"
+      )
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("budget_movements")
+      .select(
+        "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, note, created_at"
+      )
+      .order("movement_date", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("budget_subscriptions")
+      .select(
+        "id, budget_id, name, amount, currency, billing_day, payment_method, active, note, created_at"
+      )
+      .order("billing_day", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: false }),
+    supabase.from("incomes").select("amount, payment_method"),
+    supabase
+      .from("expenses")
+      .select(
+        "id, category, amount, expense_date, budget_id, subscription_id, payment_method, installments_count, installment_amount, note, created_at"
+      )
+      .order("expense_date", { ascending: false })
+      .order("created_at", { ascending: false }),
+    fetchBudgetDollarRates(),
+  ]);
+
+  const { dolarBlue, dolarTarjeta } = dollarRates;
+  const subscriptionUsdRate =
+    dolarTarjeta?.venta ?? dolarBlue?.venta ?? null;
+  const subscriptionUsdRateLabel = dolarTarjeta
+    ? "Dólar Tarjeta"
+    : dolarBlue
+      ? "Dólar Blue"
+      : null;
 
   const allBudgets: Budget[] = (budgetsRes.data ?? []).map((row) => ({
     id: row.id,
     name: row.name,
     color: row.color,
+    kind: (row.kind === "subscriptions"
+      ? "subscriptions"
+      : "savings") as BudgetKind,
     monthly_amount:
       row.monthly_amount !== null ? Number(row.monthly_amount) : null,
     monthly_currency: (row.monthly_currency === "USD"
@@ -123,7 +150,25 @@ async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
     })
   );
 
+  const allSubscriptions: BudgetSubscription[] = (
+    allSubscriptionsRes.data ?? []
+  ).map((row) => ({
+    id: row.id,
+    budget_id: row.budget_id,
+    name: row.name,
+    amount: Number(row.amount),
+    currency: (row.currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
+    billing_day: row.billing_day !== null ? Number(row.billing_day) : null,
+    payment_method: row.payment_method ?? null,
+    active: Boolean(row.active),
+    note: row.note,
+    created_at: row.created_at,
+  }));
+
   const budgetMovements = allMovements.filter((m) => m.budget_id === budget.id);
+  const budgetSubscriptions = allSubscriptions.filter(
+    (s) => s.budget_id === budget.id
+  );
 
   let totalCommittedArs = 0;
   for (const mov of allMovements) {
@@ -147,6 +192,7 @@ async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
       amount,
       expense_date: row.expense_date,
       budget_id: row.budget_id,
+      subscription_id: row.subscription_id ?? null,
       payment_method: row.payment_method ?? null,
       installments_count:
         row.installments_count !== null ? Number(row.installments_count) : null,
@@ -184,7 +230,9 @@ async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
     allMovements,
     spentByBudgetId,
     spentThisMonthByBudgetId,
-    currentMonthKey
+    currentMonthKey,
+    allSubscriptions,
+    subscriptionUsdRate
   );
 
   const existingExpenseCategories = summarizeExpensesByCategory(
@@ -196,7 +244,8 @@ async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
       payment_method: r.payment_method ?? null,
     })),
     allExpenses,
-    allMovements
+    allMovements,
+    allSubscriptions
   );
 
   const totalIncomesArs = (incomesRes.data ?? []).reduce(
@@ -209,6 +258,7 @@ async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
       budget={budget}
       allBudgets={budgetsWithBalances}
       movements={budgetMovements}
+      subscriptions={budgetSubscriptions}
       expenses={budgetExpenses}
       existingExpenseCategories={existingExpenseCategories}
       existingPaymentMethods={existingPaymentMethods}
@@ -219,6 +269,8 @@ async function BudgetDetailLoader({ params }: BudgetDetailPageProps) {
         totalIncomesArs - totalCommittedArs - unallocatedExpensesArs
       }
       dolarBlue={dolarBlue}
+      subscriptionUsdRate={subscriptionUsdRate}
+      subscriptionUsdRateLabel={subscriptionUsdRateLabel}
     />
   );
 }

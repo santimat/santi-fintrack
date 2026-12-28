@@ -52,6 +52,7 @@ create table if not exists public.budgets (
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null check (char_length(trim(name)) > 0),
   color text not null default '#234E6B',
+  kind text not null default 'savings' check (kind in ('savings', 'subscriptions')),
   monthly_amount numeric(14, 2) check (monthly_amount is null or monthly_amount > 0),
   monthly_currency text not null default 'ARS' check (monthly_currency in ('ARS', 'USD')),
   goal_amount numeric(14, 2) check (goal_amount is null or goal_amount > 0),
@@ -153,7 +154,66 @@ create policy "Users can delete their own budget movements"
   using ((select auth.uid()) = user_id);
 
 -- ============================================================
--- 3. GASTOS (vinculados opcionalmente a un Budget)
+-- 2b. SUSCRIPCIONES POR BUDGET
+-- ============================================================
+create table if not exists public.budget_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  budget_id uuid not null references public.budgets(id) on delete cascade,
+  name text not null check (char_length(trim(name)) > 0),
+  amount numeric(14, 2) not null check (amount > 0),
+  currency text not null default 'ARS' check (currency in ('ARS', 'USD')),
+  billing_day smallint check (billing_day is null or (billing_day >= 1 and billing_day <= 31)),
+  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
+  active boolean not null default true,
+  note text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists budget_subscriptions_user_budget_idx
+  on public.budget_subscriptions (user_id, budget_id, billing_day asc nulls last, created_at desc);
+
+alter table public.budget_subscriptions enable row level security;
+
+drop policy if exists "Users can view their own budget subscriptions" on public.budget_subscriptions;
+create policy "Users can view their own budget subscriptions"
+  on public.budget_subscriptions for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert their own budget subscriptions" on public.budget_subscriptions;
+create policy "Users can insert their own budget subscriptions"
+  on public.budget_subscriptions for insert
+  to authenticated
+  with check (
+    (select auth.uid()) = user_id
+    and exists (
+      select 1 from public.budgets b
+      where b.id = budget_id and b.user_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "Users can update their own budget subscriptions" on public.budget_subscriptions;
+create policy "Users can update their own budget subscriptions"
+  on public.budget_subscriptions for update
+  to authenticated
+  using ((select auth.uid()) = user_id)
+  with check (
+    (select auth.uid()) = user_id
+    and exists (
+      select 1 from public.budgets b
+      where b.id = budget_id and b.user_id = (select auth.uid())
+    )
+  );
+
+drop policy if exists "Users can delete their own budget subscriptions" on public.budget_subscriptions;
+create policy "Users can delete their own budget subscriptions"
+  on public.budget_subscriptions for delete
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- ============================================================
+-- 3. GASTOS (vinculados opcionalmente a un Budget / Suscripción)
 -- ============================================================
 create table if not exists public.expenses (
   id uuid primary key default gen_random_uuid(),
@@ -162,6 +222,7 @@ create table if not exists public.expenses (
   amount numeric(14, 2) not null check (amount > 0),
   expense_date date not null default current_date,
   budget_id uuid references public.budgets(id) on delete set null,
+  subscription_id uuid references public.budget_subscriptions(id) on delete set null,
   payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
   installments_count smallint check (installments_count is null or installments_count >= 2),
   installment_amount numeric(14, 2) check (installment_amount is null or installment_amount > 0),
@@ -178,6 +239,10 @@ create index if not exists expenses_user_date_idx
 
 create index if not exists expenses_budget_idx
   on public.expenses (budget_id);
+
+create index if not exists expenses_subscription_idx
+  on public.expenses (subscription_id)
+  where subscription_id is not null;
 
 alter table public.expenses enable row level security;
 
@@ -200,6 +265,13 @@ create policy "Users can insert their own expenses"
         where b.id = budget_id and b.user_id = (select auth.uid())
       )
     )
+    and (
+      subscription_id is null
+      or exists (
+        select 1 from public.budget_subscriptions s
+        where s.id = subscription_id and s.user_id = (select auth.uid())
+      )
+    )
   );
 
 drop policy if exists "Users can update their own expenses" on public.expenses;
@@ -214,6 +286,13 @@ create policy "Users can update their own expenses"
       or exists (
         select 1 from public.budgets b
         where b.id = budget_id and b.user_id = (select auth.uid())
+      )
+    )
+    and (
+      subscription_id is null
+      or exists (
+        select 1 from public.budget_subscriptions s
+        where s.id = subscription_id and s.user_id = (select auth.uid())
       )
     )
   );

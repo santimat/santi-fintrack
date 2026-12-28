@@ -10,6 +10,7 @@ import {
   DollarSign,
   PieChart,
   Plus,
+  Repeat,
   Wallet,
 } from "lucide-react";
 import { useHeaderAction } from "@/components/HeaderActionContext";
@@ -18,6 +19,7 @@ import {
   computeAllBudgetsBalances,
   type Budget,
   type BudgetMovement,
+  type BudgetSubscription,
 } from "@/lib/budgets";
 import type { DolarBlueQuote } from "@/lib/dolar";
 import { formatCurrency, formatUsd } from "@/lib/format";
@@ -25,23 +27,27 @@ import { formatCurrency, formatUsd } from "@/lib/format";
 interface BudgetsViewProps {
   budgets: Budget[];
   movements: BudgetMovement[];
+  subscriptions: BudgetSubscription[];
   totalIncomesArs: number;
   spentByBudgetId: Record<string, number>;
   spentThisMonthByBudgetId: Record<string, number>;
   unallocatedExpensesArs: number;
   currentMonthKey: string;
   dolarBlue: DolarBlueQuote | null;
+  subscriptionUsdRate: number | null;
 }
 
 export function BudgetsView({
   budgets,
   movements,
+  subscriptions,
   totalIncomesArs,
   spentByBudgetId,
   spentThisMonthByBudgetId,
   unallocatedExpensesArs,
   currentMonthKey,
   dolarBlue,
+  subscriptionUsdRate,
 }: BudgetsViewProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
@@ -60,7 +66,9 @@ export function BudgetsView({
         movements,
         spentByBudgetId,
         spentThisMonthByBudgetId,
-        currentMonthKey
+        currentMonthKey,
+        subscriptions,
+        subscriptionUsdRate
       ),
     [
       budgets,
@@ -68,6 +76,8 @@ export function BudgetsView({
       spentByBudgetId,
       spentThisMonthByBudgetId,
       currentMonthKey,
+      subscriptions,
+      subscriptionUsdRate,
     ]
   );
 
@@ -286,8 +296,10 @@ export function BudgetsView({
         ) : (
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
             {budgetsWithBalances.map((budget) => {
+              const isSubs = budget.kind === "subscriptions";
               const monthDone =
-                Boolean(budget.monthly_amount) &&
+                !isSubs &&
+                Boolean(budget.effectiveMonthlyAmount) &&
                 budget.monthlyProgress !== null &&
                 budget.monthlyProgress >= 100;
 
@@ -328,6 +340,16 @@ export function BudgetsView({
                   ? `Meta ${Math.round(budget.goalProgress)}%`
                   : null;
 
+              const footerLeftText = isSubs
+                ? budget.subscriptionsCount > 0
+                  ? `${budget.subscriptionsCount} ${
+                      budget.subscriptionsCount === 1 ? "servicio" : "servicios"
+                    }${budget.subscriptionsUsdSum > 0 ? ` · ${formatUsd(budget.subscriptionsUsdSum)}` : ""}`
+                  : "Tocá para agregar servicios"
+                : budget.effectiveMonthlyAmount
+                  ? `Acum.: ${accumText}`
+                  : "Sin aporte mensual";
+
               return (
                 <Link
                   key={budget.id}
@@ -344,11 +366,19 @@ export function BudgetsView({
                     {/* Nombre + estado */}
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span
-                          className="h-2 w-2 rounded-full shrink-0"
-                          style={{ backgroundColor: budget.color }}
-                          aria-hidden="true"
-                        />
+                        {isSubs ? (
+                          <Repeat
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: budget.color }}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <span
+                            className="h-2 w-2 rounded-full shrink-0"
+                            style={{ backgroundColor: budget.color }}
+                            aria-hidden="true"
+                          />
+                        )}
                         <h3 className="text-xs sm:text-sm font-semibold text-foreground truncate">
                           {budget.name}
                         </h3>
@@ -365,13 +395,20 @@ export function BudgetsView({
                       </div>
                     </div>
 
-                    {/* Monto principal: Aporte mensual */}
+                    {/* Monto principal: Aporte mensual (o suma de suscripciones) */}
                     <div>
-                      {budget.monthly_amount ? (
+                      {budget.effectiveMonthlyAmount ? (
                         <p className="text-lg sm:text-xl font-bold tracking-tight tabular-nums text-foreground truncate">
-                          {budget.monthly_currency === "USD"
-                            ? formatUsd(budget.monthly_amount)
-                            : formatCurrency(budget.monthly_amount)}
+                          {budget.effectiveMonthlyCurrency === "USD"
+                            ? formatUsd(budget.effectiveMonthlyAmount)
+                            : formatCurrency(budget.effectiveMonthlyAmount)}
+                          <span className="text-[11px] font-medium text-muted ml-1">
+                            / mes
+                          </span>
+                        </p>
+                      ) : isSubs ? (
+                        <p className="text-base sm:text-lg font-bold tracking-tight tabular-nums text-muted truncate">
+                          {formatCurrency(0)}
                           <span className="text-[11px] font-medium text-muted ml-1">
                             / mes
                           </span>
@@ -383,13 +420,11 @@ export function BudgetsView({
                       )}
                     </div>
 
-                    {/* Footer compacto: Acumulado + barra sutil opcional */}
+                    {/* Footer compacto: Acumulado o cantidad de servicios + barra sutil opcional */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-1.5 text-[11px] tabular-nums">
                         <span className="text-muted truncate">
-                          {budget.monthly_amount
-                            ? `Acum.: ${accumText}`
-                            : "Sin aporte mensual"}
+                          {footerLeftText}
                         </span>
                         {badgeText ? (
                           <span

@@ -6,6 +6,7 @@ import {
   computeAllBudgetsBalances,
   type Budget,
   type BudgetCurrency,
+  type BudgetKind,
   type BudgetLimitPeriod,
   type BudgetMovement,
   type BudgetMovementType,
@@ -65,7 +66,7 @@ async function ImportLoader() {
       supabase
         .from("budgets")
         .select(
-          "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, note, created_at"
+          "id, name, color, kind, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, note, created_at"
         )
         .order("created_at", { ascending: false }),
       supabase
@@ -105,6 +106,7 @@ async function ImportLoader() {
     id: row.id,
     name: row.name,
     color: row.color,
+    kind: (row.kind === "subscriptions" ? "subscriptions" : "savings") as BudgetKind,
     monthly_amount:
       row.monthly_amount !== null ? Number(row.monthly_amount) : null,
     monthly_currency: (row.monthly_currency === "USD"

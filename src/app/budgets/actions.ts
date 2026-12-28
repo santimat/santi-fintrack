@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { BUDGET_TAG_COLORS } from "@/lib/constants";
 import type {
   BudgetCurrency,
+  BudgetKind,
   BudgetLimitPeriod,
   BudgetMovementType,
 } from "@/lib/budgets";
@@ -17,6 +18,7 @@ export interface BudgetActionState {
 
 const VALID_COLORS = new Set<string>(BUDGET_TAG_COLORS.map((c) => c.hex));
 const VALID_CURRENCIES = new Set<BudgetCurrency>(["ARS", "USD"]);
+const VALID_KINDS = new Set<BudgetKind>(["savings", "subscriptions"]);
 const VALID_LIMIT_PERIODS = new Set<BudgetLimitPeriod>(["monthly", "total"]);
 const VALID_MOVEMENT_TYPES = new Set<BudgetMovementType>([
   "add_ars",
@@ -78,6 +80,8 @@ export async function createBudget(
   const color = VALID_COLORS.has(rawColor)
     ? rawColor
     : BUDGET_TAG_COLORS[3].hex;
+  const rawKind = String(formData.get("kind") ?? "savings") as BudgetKind;
+  const kind: BudgetKind = VALID_KINDS.has(rawKind) ? rawKind : "savings";
   const rawCurrency = String(formData.get("goal_currency") ?? "ARS") as BudgetCurrency;
   const goalCurrency: BudgetCurrency = VALID_CURRENCIES.has(rawCurrency)
     ? rawCurrency
@@ -184,7 +188,8 @@ export async function createBudget(
       user_id: user.id,
       name,
       color,
-      monthly_amount: monthlyAmountParsed.value,
+      kind,
+      monthly_amount: kind === "subscriptions" ? null : monthlyAmountParsed.value,
       monthly_currency: monthlyCurrency,
       goal_amount: goalParsed.value,
       goal_currency: goalCurrency,
@@ -271,6 +276,8 @@ export async function updateBudget(
   const color = VALID_COLORS.has(rawColor)
     ? rawColor
     : BUDGET_TAG_COLORS[3].hex;
+  const rawKind = String(formData.get("kind") ?? "savings") as BudgetKind;
+  const kind: BudgetKind = VALID_KINDS.has(rawKind) ? rawKind : "savings";
   const rawCurrency = String(formData.get("goal_currency") ?? "ARS") as BudgetCurrency;
   const goalCurrency: BudgetCurrency = VALID_CURRENCIES.has(rawCurrency)
     ? rawCurrency
@@ -346,7 +353,8 @@ export async function updateBudget(
     .update({
       name,
       color,
-      monthly_amount: monthlyAmountParsed.value,
+      kind,
+      monthly_amount: kind === "subscriptions" ? null : monthlyAmountParsed.value,
       monthly_currency: monthlyCurrency,
       goal_amount: goalParsed.value,
       goal_currency: goalCurrency,
@@ -636,6 +644,308 @@ export async function deleteBudgetMovement(
 
   if (error) {
     return { error: "No se pudo eliminar el movimiento." };
+  }
+
+  revalidatePath("/budgets", "layout");
+  revalidatePath("/");
+
+  return { error: null };
+}
+
+function parseOptionalBillingDay(raw: FormDataEntryValue | null): {
+  value: number | null;
+  invalid: boolean;
+} {
+  const text = String(raw ?? "").trim();
+  if (!text) return { value: null, invalid: false };
+  const num = Number(text);
+  if (!Number.isInteger(num) || num < 1 || num > 31) {
+    return { value: null, invalid: true };
+  }
+  return { value: num, invalid: false };
+}
+
+export async function createBudgetSubscription(
+  _prevState: BudgetActionState,
+  formData: FormData
+): Promise<BudgetActionState> {
+  if (!isSupabaseConfigured()) {
+    return {
+      status: "error",
+      message: "Supabase no está configurado en .env.local.",
+    };
+  }
+
+  const budgetId = String(formData.get("budget_id") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const rawCurrency = String(
+    formData.get("currency") ?? "ARS"
+  ) as BudgetCurrency;
+  const currency: BudgetCurrency = VALID_CURRENCIES.has(rawCurrency)
+    ? rawCurrency
+    : "ARS";
+  const paymentMethod = String(formData.get("payment_method") ?? "").trim();
+  const note = String(formData.get("note") ?? "").trim();
+
+  if (!budgetId || !name) {
+    return {
+      status: "error",
+      message: "Escribí el nombre del servicio (ej. Spotify, Netflix...).",
+    };
+  }
+
+  const amountParsed = parseOptionalPositiveNumber(formData.get("amount"));
+  if (amountParsed.invalid || !amountParsed.value) {
+    return {
+      status: "error",
+      message: "Ingresá un monto válido mayor a 0.",
+    };
+  }
+
+  const billingDayParsed = parseOptionalBillingDay(formData.get("billing_day"));
+  if (billingDayParsed.invalid) {
+    return {
+      status: "error",
+      message: "El día de cobro debe ser un número entre 1 y 31.",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      status: "error",
+      message: "Tu sesión venció. Volvé a iniciar sesión.",
+    };
+  }
+
+  const { error } = await supabase.from("budget_subscriptions").insert({
+    user_id: user.id,
+    budget_id: budgetId,
+    name,
+    amount: amountParsed.value,
+    currency,
+    billing_day: billingDayParsed.value,
+    payment_method: paymentMethod || null,
+    active: true,
+    note: note || null,
+  });
+
+  if (error) {
+    return {
+      status: "error",
+      message: "No se pudo guardar la suscripción. Intentá de nuevo.",
+    };
+  }
+
+  revalidatePath("/budgets", "layout");
+  revalidatePath("/");
+
+  return {
+    status: "success",
+    message: "Suscripción agregada.",
+  };
+}
+
+export async function updateBudgetSubscription(
+  _prevState: BudgetActionState,
+  formData: FormData
+): Promise<BudgetActionState> {
+  if (!isSupabaseConfigured()) {
+    return {
+      status: "error",
+      message: "Supabase no está configurado en .env.local.",
+    };
+  }
+
+  const id = String(formData.get("id") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const rawCurrency = String(
+    formData.get("currency") ?? "ARS"
+  ) as BudgetCurrency;
+  const currency: BudgetCurrency = VALID_CURRENCIES.has(rawCurrency)
+    ? rawCurrency
+    : "ARS";
+  const paymentMethod = String(formData.get("payment_method") ?? "").trim();
+  const note = String(formData.get("note") ?? "").trim();
+  const active = String(formData.get("active") ?? "true") !== "false";
+
+  if (!id || !name) {
+    return {
+      status: "error",
+      message: "Escribí el nombre del servicio.",
+    };
+  }
+
+  const amountParsed = parseOptionalPositiveNumber(formData.get("amount"));
+  if (amountParsed.invalid || !amountParsed.value) {
+    return {
+      status: "error",
+      message: "Ingresá un monto válido mayor a 0.",
+    };
+  }
+
+  const billingDayParsed = parseOptionalBillingDay(formData.get("billing_day"));
+  if (billingDayParsed.invalid) {
+    return {
+      status: "error",
+      message: "El día de cobro debe ser un número entre 1 y 31.",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      status: "error",
+      message: "Tu sesión venció. Volvé a iniciar sesión.",
+    };
+  }
+
+  const { error } = await supabase
+    .from("budget_subscriptions")
+    .update({
+      name,
+      amount: amountParsed.value,
+      currency,
+      billing_day: billingDayParsed.value,
+      payment_method: paymentMethod || null,
+      active,
+      note: note || null,
+    })
+    .eq("id", id)
+    .eq("user_id", user.id);
+
+  if (error) {
+    return {
+      status: "error",
+      message: "No se pudo actualizar la suscripción.",
+    };
+  }
+
+  revalidatePath("/budgets", "layout");
+  revalidatePath("/");
+
+  return {
+    status: "success",
+    message: "Suscripción actualizada.",
+  };
+}
+
+export async function toggleBudgetSubscriptionActive(
+  subscriptionId: string,
+  active: boolean
+): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase no está configurado." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "Tu sesión venció." };
+  }
+
+  const { error } = await supabase
+    .from("budget_subscriptions")
+    .update({ active })
+    .eq("id", subscriptionId)
+    .eq("user_id", user.id);
+
+  if (error) {
+    return { error: "No se pudo actualizar el estado de la suscripción." };
+  }
+
+  revalidatePath("/budgets", "layout");
+  revalidatePath("/");
+
+  return { error: null };
+}
+
+export async function deleteBudgetSubscription(
+  subscriptionId: string
+): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase no está configurado." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "Tu sesión venció." };
+  }
+
+  const { error } = await supabase
+    .from("budget_subscriptions")
+    .delete()
+    .eq("id", subscriptionId)
+    .eq("user_id", user.id);
+
+  if (error) {
+    return { error: "No se pudo eliminar la suscripción." };
+  }
+
+  revalidatePath("/budgets", "layout");
+  revalidatePath("/");
+
+  return { error: null };
+}
+
+export async function payBudgetSubscription(input: {
+  subscriptionId: string;
+  budgetId: string;
+  amountArs: number;
+  serviceName: string;
+  paymentMethod: string | null;
+  note: string | null;
+}): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase no está configurado." };
+  }
+
+  const amount = Math.round(Number(input.amountArs) * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { error: "Monto inválido para registrar el pago." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "Tu sesión venció." };
+  }
+
+  const today = getTodayArgentinaIso();
+
+  const { error } = await supabase.from("expenses").insert({
+    user_id: user.id,
+    category: "Suscripciones",
+    amount,
+    expense_date: today,
+    budget_id: input.budgetId,
+    subscription_id: input.subscriptionId,
+    payment_method: input.paymentMethod || null,
+    installments_count: null,
+    installment_amount: null,
+    note: input.note || input.serviceName,
+  });
+
+  if (error) {
+    return { error: "No se pudo registrar el pago de la suscripción." };
   }
 
   revalidatePath("/budgets", "layout");

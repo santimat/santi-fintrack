@@ -6,6 +6,7 @@ export interface Expense {
   amount: number;
   expense_date: string;
   budget_id: string | null;
+  subscription_id?: string | null;
   payment_method: string | null;
   installments_count: number | null;
   installment_amount: number | null;

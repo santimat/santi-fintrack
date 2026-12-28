@@ -6,6 +6,8 @@ import {
   CalendarClock,
   Check,
   Loader2,
+  PiggyBank,
+  Repeat,
   ShieldAlert,
   Tag,
 } from "lucide-react";
@@ -20,6 +22,7 @@ import {
   BUDGET_ALERT_PCT_OPTIONS,
   type Budget,
   type BudgetCurrency,
+  type BudgetKind,
   type BudgetLimitPeriod,
 } from "@/lib/budgets";
 import { BUDGET_TAG_COLORS } from "@/lib/constants";
@@ -49,6 +52,9 @@ export function BudgetFormModal({
   const [state, formAction, isPending] = useActionState(
     actionFn,
     INITIAL_STATE
+  );
+  const [kind, setKind] = useState<BudgetKind>(
+    editingBudget?.kind ?? "savings"
   );
   const [name, setName] = useState(editingBudget?.name ?? "");
   const [color, setColor] = useState<string>(
@@ -110,6 +116,7 @@ export function BudgetFormModal({
           <input type="hidden" name="id" value={editingBudget.id} />
         ) : null}
         <input type="hidden" name="color" value={color} />
+        <input type="hidden" name="kind" value={kind} />
         <input type="hidden" name="monthly_currency" value={monthlyCurrency} />
         <input type="hidden" name="goal_currency" value={goalCurrency} />
         <input
@@ -132,6 +139,44 @@ export function BudgetFormModal({
             <span>{state.message}</span>
           </div>
         ) : null}
+
+        {/* Tipo de budget: Reserva / Suscripciones */}
+        <div className="space-y-1.5">
+          <span className="block text-xs font-medium text-foreground">
+            Tipo de budget
+          </span>
+          <div className="grid grid-cols-2 gap-1 rounded-xl bg-pill p-1">
+            <button
+              type="button"
+              onClick={() => setKind("savings")}
+              className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                kind === "savings"
+                  ? "bg-foreground text-background shadow-xs"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <PiggyBank className="h-3.5 w-3.5" />
+              <span>Reserva / Ahorro</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setKind("subscriptions");
+                if (!isEditing && !name.trim()) {
+                  setName("Suscripciones");
+                }
+              }}
+              className={`h-9 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                kind === "subscriptions"
+                  ? "bg-foreground text-background shadow-xs"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              <Repeat className="h-3.5 w-3.5" />
+              <span>Suscripciones</span>
+            </button>
+          </div>
+        </div>
 
         {/* Nombre */}
         <div className="space-y-1.5">
@@ -189,61 +234,75 @@ export function BudgetFormModal({
           </div>
         </div>
 
-        {/* Aporte mensual (monto principal del budget) */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="budget-monthly-amount"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground"
-            >
-              <CalendarClock className="h-3.5 w-3.5 text-muted shrink-0" />
-              <span>Aporte mensual</span>
-            </label>
-            <div className="inline-flex rounded-lg bg-pill p-0.5 text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setMonthlyCurrency("ARS")}
-                className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
-                  monthlyCurrency === "ARS"
-                    ? "bg-foreground text-background"
-                    : "text-muted hover:text-foreground"
-                }`}
-              >
-                ARS
-              </button>
-              <button
-                type="button"
-                onClick={() => setMonthlyCurrency("USD")}
-                className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
-                  monthlyCurrency === "USD"
-                    ? "bg-foreground text-background"
-                    : "text-muted hover:text-foreground"
-                }`}
-              >
-                USD
-              </button>
-            </div>
+        {/* Aporte mensual (para Reserva) o cálculo automático (para Suscripciones) */}
+        {kind === "subscriptions" ? (
+          <div className="rounded-xl bg-background/70 border border-border px-3.5 py-3 flex items-start gap-2.5 text-xs text-muted">
+            <Repeat className="h-4 w-4 text-foreground shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              El monto mensual de este budget se calcula{" "}
+              <span className="font-semibold text-foreground">
+                automáticamente
+              </span>{" "}
+              sumando cada servicio que cargues adentro (y convirtiendo a pesos
+              los que estén en USD).
+            </p>
           </div>
-          <CurrencyInput
-            id="budget-monthly-amount"
-            name="monthly_amount"
-            prefix={monthlyCurrency === "USD" ? "US$" : "$"}
-            value={monthlyAmount}
-            onChange={setMonthlyAmount}
-            placeholder={
-              monthlyCurrency === "USD"
-                ? "Ej: 50 por mes"
-                : "Ej: 20.000 por mes"
-            }
-          />
-          <p className="text-[11px] text-muted">
-            Monto que planeás destinar mes a mes a este budget (se muestra como
-            dato principal en la card).
-          </p>
-        </div>
+        ) : (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="budget-monthly-amount"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground"
+              >
+                <CalendarClock className="h-3.5 w-3.5 text-muted shrink-0" />
+                <span>Aporte mensual</span>
+              </label>
+              <div className="inline-flex rounded-lg bg-pill p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setMonthlyCurrency("ARS")}
+                  className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                    monthlyCurrency === "ARS"
+                      ? "bg-foreground text-background"
+                      : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  ARS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMonthlyCurrency("USD")}
+                  className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                    monthlyCurrency === "USD"
+                      ? "bg-foreground text-background"
+                      : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  USD
+                </button>
+              </div>
+            </div>
+            <CurrencyInput
+              id="budget-monthly-amount"
+              name="monthly_amount"
+              prefix={monthlyCurrency === "USD" ? "US$" : "$"}
+              value={monthlyAmount}
+              onChange={setMonthlyAmount}
+              placeholder={
+                monthlyCurrency === "USD"
+                  ? "Ej: 50 por mes"
+                  : "Ej: 20.000 por mes"
+              }
+            />
+            <p className="text-[11px] text-muted">
+              Monto que planeás destinar mes a mes a este budget (se muestra como
+              dato principal en la card).
+            </p>
+          </div>
+        )}
 
-        {/* Acumulado inicial (solo al crear) */}
-        {!isEditing ? (
+        {/* Acumulado inicial (solo al crear en modo reserva) */}
+        {!isEditing && kind === "savings" ? (
           <div className="space-y-3 pt-1">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">
               Acumulado inicial (opcional)
@@ -311,49 +370,53 @@ export function BudgetFormModal({
           </div>
         ) : null}
 
-        {/* Meta opcional */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="budget-goal"
-              className="block text-xs font-medium text-foreground"
-            >
-              Meta <span className="text-muted font-normal">(opcional)</span>
-            </label>
-            <div className="inline-flex rounded-lg bg-pill p-0.5 text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setGoalCurrency("ARS")}
-                className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
-                  goalCurrency === "ARS"
-                    ? "bg-foreground text-background"
-                    : "text-muted hover:text-foreground"
-                }`}
+        {/* Meta opcional (solo en modo reserva) */}
+        {kind === "savings" ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="budget-goal"
+                className="block text-xs font-medium text-foreground"
               >
-                ARS
-              </button>
-              <button
-                type="button"
-                onClick={() => setGoalCurrency("USD")}
-                className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
-                  goalCurrency === "USD"
-                    ? "bg-foreground text-background"
-                    : "text-muted hover:text-foreground"
-                }`}
-              >
-                USD
-              </button>
+                Meta <span className="text-muted font-normal">(opcional)</span>
+              </label>
+              <div className="inline-flex rounded-lg bg-pill p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setGoalCurrency("ARS")}
+                  className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                    goalCurrency === "ARS"
+                      ? "bg-foreground text-background"
+                      : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  ARS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGoalCurrency("USD")}
+                  className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                    goalCurrency === "USD"
+                      ? "bg-foreground text-background"
+                      : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  USD
+                </button>
+              </div>
             </div>
+            <CurrencyInput
+              id="budget-goal"
+              name="goal_amount"
+              prefix={goalCurrency === "USD" ? "US$" : "$"}
+              value={goalAmount}
+              onChange={setGoalAmount}
+              placeholder={
+                goalCurrency === "USD" ? "Ej: 1.500" : "Ej: 500.000"
+              }
+            />
           </div>
-          <CurrencyInput
-            id="budget-goal"
-            name="goal_amount"
-            prefix={goalCurrency === "USD" ? "US$" : "$"}
-            value={goalAmount}
-            onChange={setGoalAmount}
-            placeholder={goalCurrency === "USD" ? "Ej: 1.500" : "Ej: 500.000"}
-          />
-        </div>
+        ) : null}
 
         {/* Límite de gasto opcional */}
         <div className="space-y-2">

@@ -10,37 +10,51 @@ import {
   ArrowUpRight,
   Calendar,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
   DollarSign,
   FileText,
   Layers,
+  Loader2,
+  Pause,
   Pencil,
+  Play,
   Plus,
   Receipt,
+  Repeat,
   ShieldAlert,
   Target,
   Trash2,
   TrendingUp,
   Wallet,
 } from "lucide-react";
-import { deleteBudget, deleteBudgetMovement } from "@/app/budgets/actions";
+import {
+  deleteBudget,
+  deleteBudgetMovement,
+  deleteBudgetSubscription,
+  payBudgetSubscription,
+  toggleBudgetSubscriptionActive,
+} from "@/app/budgets/actions";
 import { deleteExpense } from "@/app/gastos/actions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useHeaderAction } from "@/components/HeaderActionContext";
 import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
 import { BudgetFormModal } from "@/components/budgets/BudgetFormModal";
 import { BudgetMovementModal } from "@/components/budgets/BudgetMovementModal";
+import { BudgetSubscriptionModal } from "@/components/budgets/BudgetSubscriptionModal";
 import { UsdRateChart } from "@/components/budgets/UsdRateChart";
 import { MovementFormModal } from "@/components/movements/MovementFormModal";
 import {
   computeSingleBudgetBalances,
   computeUsdRateStats,
   groupBudgetHistoryByMonth,
+  summarizeSubscriptions,
   type Budget,
   type BudgetHistoryItem,
   type BudgetMovement,
   type BudgetMovementType,
+  type BudgetSubscription,
   type BudgetWithBalances,
 } from "@/lib/budgets";
 import type { DolarBlueQuote } from "@/lib/dolar";
@@ -57,6 +71,7 @@ interface BudgetDetailViewProps {
   budget: Budget;
   allBudgets: BudgetWithBalances[];
   movements: BudgetMovement[];
+  subscriptions: BudgetSubscription[];
   expenses: Expense[];
   existingExpenseCategories: string[];
   existingPaymentMethods: string[];
@@ -65,6 +80,8 @@ interface BudgetDetailViewProps {
   currentMonthKey: string;
   availableArsFromIncomes: number;
   dolarBlue: DolarBlueQuote | null;
+  subscriptionUsdRate: number | null;
+  subscriptionUsdRateLabel: string | null;
 }
 
 const MOVEMENT_META: Record<
@@ -93,6 +110,7 @@ export function BudgetDetailView({
   budget,
   allBudgets,
   movements,
+  subscriptions,
   expenses,
   existingExpenseCategories,
   existingPaymentMethods,
@@ -101,7 +119,10 @@ export function BudgetDetailView({
   currentMonthKey,
   availableArsFromIncomes,
   dolarBlue,
+  subscriptionUsdRate,
+  subscriptionUsdRateLabel,
 }: BudgetDetailViewProps) {
+  const isSubsBudget = budget.kind === "subscriptions";
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
   const [editKey, setEditKey] = useState(0);
@@ -120,6 +141,16 @@ export function BudgetDetailView({
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [expenseDefaultDate, setExpenseDefaultDate] = useState("");
 
+  const [subModalOpen, setSubModalOpen] = useState(false);
+  const [subModalKey, setSubModalKey] = useState(0);
+  const [editingSub, setEditingSub] = useState<BudgetSubscription | null>(null);
+  const [deleteSubOpen, setDeleteSubOpen] = useState(false);
+  const [subToDelete, setSubToDelete] = useState<BudgetSubscription | null>(
+    null
+  );
+  const [payingSubId, setPayingSubId] = useState<string | null>(null);
+  const [subActionError, setSubActionError] = useState<string | null>(null);
+
   const [deleteBudgetOpen, setDeleteBudgetOpen] = useState(false);
   const [deleteItemOpen, setDeleteItemOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<BudgetHistoryItem | null>(
@@ -135,7 +166,9 @@ export function BudgetDetailView({
         movements,
         spentFromBudgetArs,
         spentThisMonthFromBudgetArs,
-        currentMonthKey
+        currentMonthKey,
+        subscriptions,
+        subscriptionUsdRate
       ),
     [
       budget,
@@ -143,7 +176,36 @@ export function BudgetDetailView({
       spentFromBudgetArs,
       spentThisMonthFromBudgetArs,
       currentMonthKey,
+      subscriptions,
+      subscriptionUsdRate,
     ]
+  );
+
+  const subsSummary = useMemo(
+    () => summarizeSubscriptions(subscriptions, subscriptionUsdRate),
+    [subscriptions, subscriptionUsdRate]
+  );
+
+  const paidSubIdsThisMonth = useMemo(() => {
+    const set = new Set<string>();
+    if (!currentMonthKey) return set;
+    for (const exp of expenses) {
+      if (
+        exp.subscription_id &&
+        exp.expense_date.startsWith(currentMonthKey)
+      ) {
+        set.add(exp.subscription_id);
+      }
+    }
+    return set;
+  }, [expenses, currentMonthKey]);
+
+  const paidActiveSubsCount = useMemo(
+    () =>
+      subscriptions.filter(
+        (s) => s.active && paidSubIdsThisMonth.has(s.id)
+      ).length,
+    [subscriptions, paidSubIdsThisMonth]
   );
 
   const currentMonthLabel = useMemo(
@@ -207,9 +269,86 @@ export function BudgetDetailView({
     setExpenseModalOpen(true);
   }
 
+  function openNewSubscriptionModal() {
+    setEditingSub(null);
+    setSubModalKey((k) => k + 1);
+    setSubModalOpen(true);
+  }
+
+  function openEditSubscriptionModal(sub: BudgetSubscription) {
+    setEditingSub(sub);
+    setSubModalKey((k) => k + 1);
+    setSubModalOpen(true);
+  }
+
+  function handleToggleSubActive(sub: BudgetSubscription) {
+    setSubActionError(null);
+    startTransition(async () => {
+      const res = await toggleBudgetSubscriptionActive(sub.id, !sub.active);
+      if (res.error) setSubActionError(res.error);
+    });
+  }
+
+  function handlePaySubscription(sub: BudgetSubscription) {
+    setSubActionError(null);
+    const amountArs =
+      sub.currency === "USD"
+        ? subscriptionUsdRate && subscriptionUsdRate > 0
+          ? Math.round(sub.amount * subscriptionUsdRate * 100) / 100
+          : 0
+        : sub.amount;
+
+    if (amountArs <= 0) {
+      setSubActionError(
+        "No pudimos obtener la cotización del dólar para convertir esta suscripción a pesos."
+      );
+      return;
+    }
+
+    const detailNote =
+      sub.currency === "USD" && subscriptionUsdRate
+        ? `${sub.name} (${formatUsd(sub.amount)} · ${subscriptionUsdRateLabel ?? "Dólar"} ${formatCurrency(subscriptionUsdRate)})`
+        : sub.note
+          ? `${sub.name} · ${sub.note}`
+          : sub.name;
+
+    setPayingSubId(sub.id);
+    startTransition(async () => {
+      const res = await payBudgetSubscription({
+        subscriptionId: sub.id,
+        budgetId: budget.id,
+        amountArs,
+        serviceName: sub.name,
+        paymentMethod: sub.payment_method,
+        note: detailNote,
+      });
+      setPayingSubId(null);
+      if (res.error) setSubActionError(res.error);
+    });
+  }
+
+  function requestDeleteSub(sub: BudgetSubscription) {
+    setSubToDelete(sub);
+    setDeleteSubOpen(true);
+  }
+
+  function confirmDeleteSub() {
+    if (!subToDelete) return;
+    const targetId = subToDelete.id;
+    startTransition(async () => {
+      await deleteBudgetSubscription(targetId);
+      setDeleteSubOpen(false);
+    });
+  }
+
   useHeaderAction({
-    label: `Nuevo movimiento en ${budget.name}`,
-    onClick: () => openNewMovementModal("add_ars"),
+    label: isSubsBudget
+      ? `Agregar servicio a ${budget.name}`
+      : `Nuevo movimiento en ${budget.name}`,
+    onClick: () =>
+      isSubsBudget
+        ? openNewSubscriptionModal()
+        : openNewMovementModal("add_ars"),
   });
 
   function confirmDeleteBudget() {
@@ -265,11 +404,19 @@ export function BudgetDetailView({
 
         <div className="mt-1.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              className="h-3.5 w-3.5 rounded-full shrink-0"
-              style={{ backgroundColor: budget.color }}
-              aria-hidden="true"
-            />
+            {isSubsBudget ? (
+              <Repeat
+                className="h-5 w-5 shrink-0"
+                style={{ color: budget.color }}
+                aria-hidden="true"
+              />
+            ) : (
+              <span
+                className="h-3.5 w-3.5 rounded-full shrink-0"
+                style={{ backgroundColor: budget.color }}
+                aria-hidden="true"
+              />
+            )}
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
               {budget.name}
             </h1>
@@ -310,74 +457,138 @@ export function BudgetDetailView({
           aria-hidden="true"
         />
 
-        {/* Monto principal: Aporte mensual */}
-        <div className="px-4 sm:px-5 py-4 border-b border-border/80 bg-background/40 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
-                <CalendarClock className="h-3.5 w-3.5" />
-                <span>Aporte mensual planificado</span>
-              </span>
-              {summary.monthly_amount ? (
+        {/* Monto principal: Total suscripciones (automático) o Aporte mensual */}
+        {isSubsBudget ? (
+          <div className="px-4 sm:px-5 py-4 border-b border-border/80 bg-background/40 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
+                  <Repeat className="h-3.5 w-3.5" />
+                  <span>Total mensual en suscripciones</span>
+                </span>
                 <p className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-foreground">
-                  {summary.monthly_currency === "USD"
-                    ? formatUsd(summary.monthly_amount)
-                    : formatCurrency(summary.monthly_amount)}
+                  {summary.effectiveMonthlyAmount
+                    ? summary.effectiveMonthlyCurrency === "USD"
+                      ? formatUsd(summary.effectiveMonthlyAmount)
+                      : formatCurrency(summary.effectiveMonthlyAmount)
+                    : formatCurrency(0)}
                   <span className="text-xs sm:text-sm font-medium text-muted ml-1">
                     / mes
                   </span>
                 </p>
+              </div>
+
+              {subsSummary.activeCount > 0 ? (
+                paidActiveSubsCount >= subsSummary.activeCount ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-income-soft text-income px-3 py-1 text-xs font-semibold">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>
+                      {paidActiveSubsCount}/{subsSummary.activeCount} pagadas en{" "}
+                      {currentMonthLabel}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-full bg-pill text-foreground px-3 py-1 text-xs font-semibold tabular-nums">
+                    {paidActiveSubsCount}/{subsSummary.activeCount} pagadas en{" "}
+                    {currentMonthLabel}
+                  </span>
+                )
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted tabular-nums">
+              <span>
+                {subsSummary.activeCount}{" "}
+                {subsSummary.activeCount === 1
+                  ? "servicio activo"
+                  : "servicios activos"}
+              </span>
+              {subsSummary.arsSum > 0 && subsSummary.usdSum > 0 ? (
+                <span>
+                  · {formatCurrency(subsSummary.arsSum)} +{" "}
+                  {formatUsd(subsSummary.usdSum)}
+                </span>
+              ) : subsSummary.usdSum > 0 ? (
+                <span>· {formatUsd(subsSummary.usdSum)}</span>
+              ) : null}
+              {subsSummary.usdSum > 0 && subscriptionUsdRate ? (
+                <span>
+                  ({subscriptionUsdRateLabel ?? "Dólar"}:{" "}
+                  {formatCurrency(subscriptionUsdRate)})
+                </span>
+              ) : null}
+            </div>
+          </div>
+        ) : (
+          <div className="px-4 sm:px-5 py-4 border-b border-border/80 bg-background/40 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
+                  <CalendarClock className="h-3.5 w-3.5" />
+                  <span>Aporte mensual planificado</span>
+                </span>
+                {summary.monthly_amount ? (
+                  <p className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-foreground">
+                    {summary.monthly_currency === "USD"
+                      ? formatUsd(summary.monthly_amount)
+                      : formatCurrency(summary.monthly_amount)}
+                    <span className="text-xs sm:text-sm font-medium text-muted ml-1">
+                      / mes
+                    </span>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-sm text-muted">
+                    Todavía no definiste cuánto destinás mes a mes.
+                  </p>
+                )}
+              </div>
+
+              {summary.monthly_amount && summary.monthlyProgress !== null ? (
+                summary.monthlyProgress >= 100 ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-income-soft text-income px-3 py-1 text-xs font-semibold">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>{currentMonthLabel} cumplido</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-full bg-pill text-foreground px-3 py-1 text-xs font-semibold tabular-nums">
+                    {Math.round(summary.monthlyProgress)}% en{" "}
+                    {currentMonthLabel}
+                  </span>
+                )
               ) : (
-                <p className="mt-1 text-sm text-muted">
-                  Todavía no definiste cuánto destinás mes a mes.
-                </p>
+                <button
+                  type="button"
+                  onClick={openEditModal}
+                  className="h-8 px-3 rounded-xl bg-pill text-xs font-semibold text-foreground hover:bg-border transition-colors cursor-pointer"
+                >
+                  Definir aporte mensual
+                </button>
               )}
             </div>
 
             {summary.monthly_amount && summary.monthlyProgress !== null ? (
-              summary.monthlyProgress >= 100 ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-income-soft text-income px-3 py-1 text-xs font-semibold">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>{currentMonthLabel} cumplido</span>
-                </span>
-              ) : (
-                <span className="inline-flex items-center rounded-full bg-pill text-foreground px-3 py-1 text-xs font-semibold tabular-nums">
-                  {Math.round(summary.monthlyProgress)}% en {currentMonthLabel}
-                </span>
-              )
-            ) : (
-              <button
-                type="button"
-                onClick={openEditModal}
-                className="h-8 px-3 rounded-xl bg-pill text-xs font-semibold text-foreground hover:bg-border transition-colors cursor-pointer"
-              >
-                Definir aporte mensual
-              </button>
-            )}
-          </div>
-
-          {summary.monthly_amount && summary.monthlyProgress !== null ? (
-            <div className="space-y-1.5">
-              <div className="h-1.5 w-full rounded-full bg-pill overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-300"
-                  style={{
-                    width: `${Math.min(100, Math.max(summary.monthlyProgress, 2))}%`,
-                    backgroundColor:
-                      summary.monthlyProgress >= 100
-                        ? "var(--income)"
-                        : budget.color,
-                  }}
-                />
+              <div className="space-y-1.5">
+                <div className="h-1.5 w-full rounded-full bg-pill overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.min(100, Math.max(summary.monthlyProgress, 2))}%`,
+                      backgroundColor:
+                        summary.monthlyProgress >= 100
+                          ? "var(--income)"
+                          : budget.color,
+                    }}
+                  />
+                </div>
+                <p className="text-[11px] text-muted tabular-nums">
+                  {summary.monthly_currency === "USD"
+                    ? `Aportado este mes: ${formatUsd(summary.contributedThisMonthUsd)} de ${formatUsd(summary.monthly_amount)}`
+                    : `Aportado este mes: ${formatCurrency(summary.contributedThisMonthArs)} de ${formatCurrency(summary.monthly_amount)}`}
+                </p>
               </div>
-              <p className="text-[11px] text-muted tabular-nums">
-                {summary.monthly_currency === "USD"
-                  ? `Aportado este mes: ${formatUsd(summary.contributedThisMonthUsd)} de ${formatUsd(summary.monthly_amount)}`
-                  : `Aportado este mes: ${formatCurrency(summary.contributedThisMonthArs)} de ${formatCurrency(summary.monthly_amount)}`}
-              </p>
-            </div>
-          ) : null}
-        </div>
+            ) : null}
+          </div>
+        )}
 
         {/* Acumulado en ARS y USD */}
         <div className="grid grid-cols-2 divide-x divide-border/80">
@@ -643,23 +854,42 @@ export function BudgetDetailView({
 
         {/* Acciones rápidas */}
         <div className="px-5 py-3.5 border-t border-border/80 flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => openNewMovementModal("add_ars")}
-            className="flex-1 sm:flex-none h-10 px-4 rounded-xl bg-foreground text-background text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-ink-soft active:scale-[0.99] transition-all cursor-pointer"
-          >
-            <ArrowDownLeft className="h-3.5 w-3.5 text-brand-red" />
-            <span>Destinar pesos</span>
-          </button>
+          {isSubsBudget ? (
+            <button
+              type="button"
+              onClick={openNewSubscriptionModal}
+              className="flex-1 sm:flex-none h-10 px-4 rounded-xl bg-foreground text-background text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-ink-soft active:scale-[0.99] transition-all cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5 text-brand-red" strokeWidth={2.5} />
+              <span>Agregar servicio</span>
+            </button>
+          ) : null}
 
           <button
             type="button"
-            onClick={() => openNewMovementModal("buy_usd")}
-            className="flex-1 sm:flex-none h-10 px-4 rounded-xl bg-income-soft text-income text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 active:scale-[0.99] transition-all cursor-pointer"
+            onClick={() => openNewMovementModal("add_ars")}
+            className={`flex-1 sm:flex-none h-10 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.99] transition-all cursor-pointer ${
+              isSubsBudget
+                ? "bg-pill text-foreground hover:bg-border"
+                : "bg-foreground text-background hover:bg-ink-soft"
+            }`}
           >
-            <DollarSign className="h-3.5 w-3.5" />
-            <span>Registrar USD</span>
+            <ArrowDownLeft
+              className={`h-3.5 w-3.5 ${isSubsBudget ? "text-income" : "text-brand-red"}`}
+            />
+            <span>Destinar pesos</span>
           </button>
+
+          {!isSubsBudget ? (
+            <button
+              type="button"
+              onClick={() => openNewMovementModal("buy_usd")}
+              className="flex-1 sm:flex-none h-10 px-4 rounded-xl bg-income-soft text-income text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 active:scale-[0.99] transition-all cursor-pointer"
+            >
+              <DollarSign className="h-3.5 w-3.5" />
+              <span>Registrar USD</span>
+            </button>
+          ) : null}
 
           <button
             type="button"
@@ -680,6 +910,197 @@ export function BudgetDetailView({
           </button>
         </div>
       </section>
+
+      {/* Sección de Servicios (solo para budgets de suscripciones) */}
+      {isSubsBudget ? (
+        <section aria-label="Servicios de suscripción" className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-foreground">
+              Servicios ({subscriptions.length})
+            </h2>
+            <button
+              type="button"
+              onClick={openNewSubscriptionModal}
+              className="h-8 px-3 rounded-xl bg-pill text-xs font-semibold text-foreground inline-flex items-center gap-1.5 hover:bg-border transition-colors cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Agregar</span>
+            </button>
+          </div>
+
+          {subActionError ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl bg-brand-red-soft border border-brand-red/20 px-3.5 py-2.5 text-xs text-brand-red"
+            >
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{subActionError}</span>
+            </div>
+          ) : null}
+
+          {subscriptions.length === 0 ? (
+            <div className="rounded-2xl bg-surface border border-border p-8 text-center">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-pill text-foreground">
+                <Repeat className="h-5 w-5" />
+              </div>
+              <h3 className="mt-3 text-base font-semibold text-foreground">
+                Todavía no cargaste servicios
+              </h3>
+              <p className="mt-1 mx-auto max-w-sm text-sm text-muted">
+                Agregá cada suscripción (Spotify, Netflix, iCloud, ChatGPT...)
+                con su monto en pesos o dólares para calcular automáticamente
+                cuánto destinás mes a mes.
+              </p>
+              <button
+                type="button"
+                onClick={openNewSubscriptionModal}
+                className="mt-5 h-10 px-4 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center gap-2 hover:bg-ink-soft transition-colors cursor-pointer"
+              >
+                <Plus className="h-4 w-4 text-brand-red" strokeWidth={2.5} />
+                <span>Agregar primer servicio</span>
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-2xl bg-surface border border-border divide-y divide-border/80 overflow-hidden">
+              {subscriptions.map((sub) => {
+                const isPaid = paidSubIdsThisMonth.has(sub.id);
+                const isPaying = payingSubId === sub.id && isPending;
+                const estArs =
+                  sub.currency === "USD" &&
+                  subscriptionUsdRate &&
+                  subscriptionUsdRate > 0
+                    ? Math.round(sub.amount * subscriptionUsdRate * 100) / 100
+                    : null;
+
+                return (
+                  <div
+                    key={sub.id}
+                    className={`p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                      sub.active
+                        ? "hover:bg-background/50"
+                        : "opacity-55 bg-background/30"
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <span className="text-sm font-semibold text-foreground truncate">
+                          {sub.name}
+                        </span>
+
+                        {!sub.active ? (
+                          <span className="inline-flex items-center rounded-full bg-pill px-2 py-0.5 text-[11px] font-medium text-muted">
+                            Pausada
+                          </span>
+                        ) : isPaid ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-income-soft text-income px-2 py-0.5 text-[11px] font-semibold">
+                            <Check className="h-3 w-3" strokeWidth={2.5} />
+                            <span>Pagado</span>
+                          </span>
+                        ) : null}
+
+                        {sub.billing_day ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-pill px-2 py-0.5 text-[11px] font-medium text-muted tabular-nums">
+                            <Calendar className="h-3 w-3" />
+                            <span>Día {sub.billing_day}</span>
+                          </span>
+                        ) : null}
+
+                        {sub.payment_method ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-pill px-2 py-0.5 text-[11px] font-medium text-foreground">
+                            <PaymentMethodIcon
+                              method={sub.payment_method}
+                              className="h-3 w-3 text-muted shrink-0"
+                            />
+                            <span>{sub.payment_method}</span>
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {sub.note ? (
+                        <p className="text-xs text-muted truncate">{sub.note}</p>
+                      ) : null}
+                    </div>
+
+                    <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                      <div className="text-left sm:text-right tabular-nums mr-1">
+                        <p className="text-sm sm:text-base font-bold text-foreground">
+                          {sub.currency === "USD"
+                            ? formatUsd(sub.amount)
+                            : formatCurrency(sub.amount)}
+                        </p>
+                        {estArs !== null ? (
+                          <p className="text-[11px] text-muted">
+                            ≈ {formatCurrency(estArs)}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        {sub.active && !isPaid ? (
+                          <button
+                            type="button"
+                            onClick={() => handlePaySubscription(sub)}
+                            disabled={
+                              isPending ||
+                              (sub.currency === "USD" && !subscriptionUsdRate)
+                            }
+                            title="Registrar pago de este mes como gasto"
+                            className="h-8 px-2.5 rounded-lg bg-foreground text-background text-xs font-semibold inline-flex items-center gap-1 hover:bg-ink-soft transition-colors disabled:opacity-50 cursor-pointer"
+                          >
+                            {isPaying ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Check className="h-3 w-3" />
+                            )}
+                            <span>Pagar</span>
+                          </button>
+                        ) : null}
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSubActive(sub)}
+                          disabled={isPending}
+                          aria-label={
+                            sub.active ? "Pausar servicio" : "Reactivar servicio"
+                          }
+                          title={sub.active ? "Pausar" : "Reactivar"}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer"
+                        >
+                          {sub.active ? (
+                            <Pause className="h-3.5 w-3.5" />
+                          ) : (
+                            <Play className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => openEditSubscriptionModal(sub)}
+                          aria-label={`Editar ${sub.name}`}
+                          title="Editar"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => requestDeleteSub(sub)}
+                          aria-label={`Eliminar ${sub.name}`}
+                          title="Eliminar"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-brand-red-soft hover:text-brand-red transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : null}
 
       {/* Historial unificado (movimientos del budget + gastos vinculados) */}
       <section aria-label="Historial del budget" className="space-y-3">
@@ -943,11 +1364,37 @@ export function BudgetDetailView({
         availableArsFromIncomes={availableArsFromIncomes}
         currentBudgetArs={summary.allocatedArs}
         currentBudgetUsd={summary.savedUsd}
-        monthlyAmount={budget.monthly_amount}
-        monthlyCurrency={budget.monthly_currency}
+        monthlyAmount={summary.effectiveMonthlyAmount}
+        monthlyCurrency={summary.effectiveMonthlyCurrency}
         existingPaymentMethods={existingPaymentMethods}
         editingMovement={editingMovement}
         onClose={() => setMovementOpen(false)}
+      />
+
+      <BudgetSubscriptionModal
+        key={`budget-sub-${subModalKey}`}
+        open={subModalOpen}
+        budgetId={budget.id}
+        budgetName={budget.name}
+        existingPaymentMethods={existingPaymentMethods}
+        subscriptionUsdRate={subscriptionUsdRate}
+        subscriptionUsdRateLabel={subscriptionUsdRateLabel}
+        editingSubscription={editingSub}
+        onClose={() => setSubModalOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={deleteSubOpen}
+        title="Eliminar servicio"
+        description={
+          subToDelete
+            ? `¿Seguro que querés eliminar "${subToDelete.name}" de este budget? Los pagos que ya registraste en tu historial se conservarán.`
+            : "¿Seguro que querés eliminar este servicio?"
+        }
+        confirmLabel="Eliminar"
+        loading={isPending}
+        onConfirm={confirmDeleteSub}
+        onCancel={() => setDeleteSubOpen(false)}
       />
 
       <MovementFormModal

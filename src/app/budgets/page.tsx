@@ -5,11 +5,13 @@ import { BudgetsView } from "@/components/budgets/BudgetsView";
 import type {
   Budget,
   BudgetCurrency,
+  BudgetKind,
   BudgetLimitPeriod,
   BudgetMovement,
   BudgetMovementType,
+  BudgetSubscription,
 } from "@/lib/budgets";
-import { fetchDolarBlue } from "@/lib/dolar";
+import { fetchBudgetDollarRates } from "@/lib/dolar";
 import { getCurrentArgentinaMonthKey } from "@/lib/format";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -39,42 +41,64 @@ async function BudgetsLoader() {
       <BudgetsView
         budgets={[]}
         movements={[]}
+        subscriptions={[]}
         totalIncomesArs={0}
         spentByBudgetId={{}}
         spentThisMonthByBudgetId={{}}
         unallocatedExpensesArs={0}
         currentMonthKey={currentMonthKey}
         dolarBlue={null}
+        subscriptionUsdRate={null}
       />
     );
   }
 
   const supabase = await createClient();
 
-  const [budgetsRes, movementsRes, incomesRes, expensesRes, dolarBlue] =
-    await Promise.all([
-      supabase
-        .from("budgets")
-        .select(
-          "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, note, created_at"
-        )
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("budget_movements")
-        .select(
-          "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, note, created_at"
-        )
-        .order("movement_date", { ascending: false })
-        .order("created_at", { ascending: false }),
-      supabase.from("incomes").select("amount"),
-      supabase.from("expenses").select("amount, budget_id, expense_date"),
-      fetchDolarBlue(),
-    ]);
+  const [
+    budgetsRes,
+    movementsRes,
+    subscriptionsRes,
+    incomesRes,
+    expensesRes,
+    dollarRates,
+  ] = await Promise.all([
+    supabase
+      .from("budgets")
+      .select(
+        "id, name, color, kind, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, note, created_at"
+      )
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("budget_movements")
+      .select(
+        "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, note, created_at"
+      )
+      .order("movement_date", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("budget_subscriptions")
+      .select(
+        "id, budget_id, name, amount, currency, billing_day, payment_method, active, note, created_at"
+      )
+      .order("billing_day", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: false }),
+    supabase.from("incomes").select("amount"),
+    supabase.from("expenses").select("amount, budget_id, expense_date"),
+    fetchBudgetDollarRates(),
+  ]);
+
+  const { dolarBlue, dolarTarjeta } = dollarRates;
+  const subscriptionUsdRate =
+    dolarTarjeta?.venta ?? dolarBlue?.venta ?? null;
 
   const budgets: Budget[] = (budgetsRes.data ?? []).map((row) => ({
     id: row.id,
     name: row.name,
     color: row.color,
+    kind: (row.kind === "subscriptions"
+      ? "subscriptions"
+      : "savings") as BudgetKind,
     monthly_amount:
       row.monthly_amount !== null ? Number(row.monthly_amount) : null,
     monthly_currency: (row.monthly_currency === "USD"
@@ -108,6 +132,21 @@ async function BudgetsLoader() {
     created_at: row.created_at,
   }));
 
+  const subscriptions: BudgetSubscription[] = (
+    subscriptionsRes.data ?? []
+  ).map((row) => ({
+    id: row.id,
+    budget_id: row.budget_id,
+    name: row.name,
+    amount: Number(row.amount),
+    currency: (row.currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
+    billing_day: row.billing_day !== null ? Number(row.billing_day) : null,
+    payment_method: row.payment_method ?? null,
+    active: Boolean(row.active),
+    note: row.note,
+    created_at: row.created_at,
+  }));
+
   const totalIncomesArs = (incomesRes.data ?? []).reduce(
     (acc, row) => acc + (Number(row.amount) || 0),
     0
@@ -135,12 +174,14 @@ async function BudgetsLoader() {
     <BudgetsView
       budgets={budgets}
       movements={movements}
+      subscriptions={subscriptions}
       totalIncomesArs={totalIncomesArs}
       spentByBudgetId={spentByBudgetId}
       spentThisMonthByBudgetId={spentThisMonthByBudgetId}
       unallocatedExpensesArs={unallocatedExpensesArs}
       currentMonthKey={currentMonthKey}
       dolarBlue={dolarBlue}
+      subscriptionUsdRate={subscriptionUsdRate}
     />
   );
 }

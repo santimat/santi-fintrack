@@ -72,6 +72,26 @@ export async function fetchAllDolares(): Promise<DolarQuote[]> {
   return fetchAllDolaresFresh();
 }
 
+export async function fetchBudgetDollarRates(): Promise<{
+  dolarBlue: DolarBlueQuote | null;
+  dolarTarjeta: DolarQuote | null;
+}> {
+  const all = await fetchAllDolares();
+  const blue = all.find((q) => q.casa === "blue") ?? null;
+  const tarjeta = all.find((q) => q.casa === "tarjeta") ?? null;
+
+  return {
+    dolarBlue: blue
+      ? {
+          compra: blue.compra,
+          venta: blue.venta,
+          fechaActualizacion: blue.fechaActualizacion,
+        }
+      : null,
+    dolarTarjeta: tarjeta,
+  };
+}
+
 export async function fetchAllDolaresFresh(): Promise<DolarQuote[]> {
   try {
     const res = await fetch(ALL_DOLARES_URL, {

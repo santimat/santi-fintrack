@@ -1,6 +1,7 @@
 import type { Expense } from "@/lib/expenses";
 
 export type BudgetCurrency = "ARS" | "USD";
+export type BudgetKind = "savings" | "subscriptions";
 export type BudgetLimitPeriod = "monthly" | "total";
 export type BudgetLimitStatus = "ok" | "warning" | "exceeded";
 
@@ -16,6 +17,7 @@ export interface Budget {
   id: string;
   name: string;
   color: string;
+  kind: BudgetKind;
   monthly_amount: number | null;
   monthly_currency: BudgetCurrency;
   goal_amount: number | null;
@@ -25,6 +27,58 @@ export interface Budget {
   spending_limit_alert_pct: number;
   note: string | null;
   created_at: string;
+}
+
+export interface BudgetSubscription {
+  id: string;
+  budget_id: string;
+  name: string;
+  amount: number;
+  currency: BudgetCurrency;
+  billing_day: number | null;
+  payment_method: string | null;
+  active: boolean;
+  note: string | null;
+  created_at: string;
+}
+
+export interface SubscriptionsSummary {
+  activeCount: number;
+  totalCount: number;
+  arsSum: number;
+  usdSum: number;
+  totalEstimatedArs: number;
+}
+
+export function summarizeSubscriptions(
+  subscriptions: BudgetSubscription[],
+  usdToArsRate: number | null
+): SubscriptionsSummary {
+  let activeCount = 0;
+  let arsSum = 0;
+  let usdSum = 0;
+
+  for (const sub of subscriptions) {
+    if (!sub.active) continue;
+    activeCount += 1;
+    const amt = Number(sub.amount) || 0;
+    if (sub.currency === "USD") {
+      usdSum += amt;
+    } else {
+      arsSum += amt;
+    }
+  }
+
+  const usdInArs =
+    usdToArsRate && usdToArsRate > 0 ? usdSum * usdToArsRate : 0;
+
+  return {
+    activeCount,
+    totalCount: subscriptions.length,
+    arsSum: Math.round(arsSum * 100) / 100,
+    usdSum: Math.round(usdSum * 100) / 100,
+    totalEstimatedArs: Math.round((arsSum + usdInArs) * 100) / 100,
+  };
 }
 
 export interface BudgetMovement {
@@ -63,6 +117,16 @@ export interface BudgetWithBalances extends Budget {
   contributedThisMonthUsd: number;
   /** Progreso del aporte del mes actual respecto a monthly_amount (0..100+) */
   monthlyProgress: number | null;
+  /** Cantidad de suscripciones activas (para budgets de tipo subscriptions) */
+  subscriptionsCount: number;
+  /** Suma mensual estimada en ARS de las suscripciones activas */
+  subscriptionsTotalArs: number;
+  /** Suma mensual en USD de las suscripciones activas */
+  subscriptionsUsdSum: number;
+  /** Monto mensual efectivo (calculado por suscripciones si kind === 'subscriptions', o monthly_amount manual) */
+  effectiveMonthlyAmount: number | null;
+  /** Moneda del monto mensual efectivo */
+  effectiveMonthlyCurrency: BudgetCurrency;
   movementsCount: number;
   /** Progreso hacia la meta (0..100) si tiene meta configurada */
   goalProgress: number | null;
@@ -119,7 +183,9 @@ export function computeSingleBudgetBalances(
   movements: BudgetMovement[],
   spentArs = 0,
   spentThisMonthArs = 0,
-  currentMonthKey = ""
+  currentMonthKey = "",
+  subscriptions: BudgetSubscription[] = [],
+  usdToArsRate: number | null = null
 ): BudgetWithBalances {
   let allocatedArs = 0;
   let committedArs = 0;
@@ -168,6 +234,24 @@ export function computeSingleBudgetBalances(
   contributedThisMonthArs = Math.max(0, contributedThisMonthArs);
   contributedThisMonthUsd = Math.max(0, contributedThisMonthUsd);
 
+  const subSummary = summarizeSubscriptions(subscriptions, usdToArsRate);
+
+  let effectiveMonthlyAmount: number | null = budget.monthly_amount;
+  let effectiveMonthlyCurrency: BudgetCurrency = budget.monthly_currency;
+
+  if (budget.kind === "subscriptions") {
+    if (subSummary.totalEstimatedArs > 0) {
+      effectiveMonthlyAmount = subSummary.totalEstimatedArs;
+      effectiveMonthlyCurrency = "ARS";
+    } else if (subSummary.usdSum > 0) {
+      effectiveMonthlyAmount = subSummary.usdSum;
+      effectiveMonthlyCurrency = "USD";
+    } else {
+      effectiveMonthlyAmount = null;
+      effectiveMonthlyCurrency = "ARS";
+    }
+  }
+
   let goalProgress: number | null = null;
   if (budget.goal_amount && budget.goal_amount > 0) {
     const current =
@@ -179,14 +263,14 @@ export function computeSingleBudgetBalances(
   }
 
   let monthlyProgress: number | null = null;
-  if (budget.monthly_amount && budget.monthly_amount > 0) {
+  if (effectiveMonthlyAmount && effectiveMonthlyAmount > 0) {
     const currentMonthly =
-      budget.monthly_currency === "USD"
+      effectiveMonthlyCurrency === "USD"
         ? contributedThisMonthUsd
         : contributedThisMonthArs;
     monthlyProgress = Math.max(
       0,
-      (currentMonthly / budget.monthly_amount) * 100
+      (currentMonthly / effectiveMonthlyAmount) * 100
     );
   }
 
@@ -211,6 +295,11 @@ export function computeSingleBudgetBalances(
     contributedThisMonthArs,
     contributedThisMonthUsd,
     monthlyProgress,
+    subscriptionsCount: subSummary.activeCount,
+    subscriptionsTotalArs: subSummary.totalEstimatedArs,
+    subscriptionsUsdSum: subSummary.usdSum,
+    effectiveMonthlyAmount,
+    effectiveMonthlyCurrency,
     movementsCount: movements.length,
     goalProgress,
   };
@@ -221,7 +310,9 @@ export function computeAllBudgetsBalances(
   movements: BudgetMovement[],
   spentByBudgetId?: Record<string, number>,
   spentThisMonthByBudgetId?: Record<string, number>,
-  currentMonthKey = ""
+  currentMonthKey = "",
+  subscriptions: BudgetSubscription[] = [],
+  usdToArsRate: number | null = null
 ): {
   budgetsWithBalances: BudgetWithBalances[];
   totalAllocatedArs: number;
@@ -231,13 +322,22 @@ export function computeAllBudgetsBalances(
   totalMonthlyUsd: number;
 } {
   const byBudget = new Map<string, BudgetMovement[]>();
-
   for (const mov of movements) {
     const list = byBudget.get(mov.budget_id);
     if (list) {
       list.push(mov);
     } else {
       byBudget.set(mov.budget_id, [mov]);
+    }
+  }
+
+  const subsByBudget = new Map<string, BudgetSubscription[]>();
+  for (const sub of subscriptions) {
+    const list = subsByBudget.get(sub.budget_id);
+    if (list) {
+      list.push(sub);
+    } else {
+      subsByBudget.set(sub.budget_id, [sub]);
     }
   }
 
@@ -255,16 +355,18 @@ export function computeAllBudgetsBalances(
       byBudget.get(budget.id) ?? [],
       spent,
       spentMonth,
-      currentMonthKey
+      currentMonthKey,
+      subsByBudget.get(budget.id) ?? [],
+      usdToArsRate
     );
     totalAllocatedArs += result.allocatedArs;
     totalCommittedArs += result.committedArs;
     totalSavedUsd += result.savedUsd;
-    if (result.monthly_amount && result.monthly_amount > 0) {
-      if (result.monthly_currency === "USD") {
-        totalMonthlyUsd += result.monthly_amount;
+    if (result.effectiveMonthlyAmount && result.effectiveMonthlyAmount > 0) {
+      if (result.effectiveMonthlyCurrency === "USD") {
+        totalMonthlyUsd += result.effectiveMonthlyAmount;
       } else {
-        totalMonthlyArs += result.monthly_amount;
+        totalMonthlyArs += result.effectiveMonthlyAmount;
       }
     }
     return result;
