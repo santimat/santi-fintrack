@@ -118,8 +118,8 @@ function AppShellInner({ children }: AppShellProps) {
         </div>
       </aside>
 
-      {/* Mobile Top Header (sticky) */}
-      <header className="md:hidden sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-surface/95 backdrop-blur-md border-b border-border">
+      {/* Mobile Top Header (fixed, 100% opaque to avoid iOS 26 Liquid Glass blur overlay) */}
+      <header className="md:hidden fixed inset-x-0 top-0 z-30 pt-[env(safe-area-inset-top)] bg-surface border-b border-border">
         <div className="flex items-center justify-between px-4 h-14">
           <Link
             href="/"
@@ -143,6 +143,10 @@ function AppShellInner({ children }: AppShellProps) {
           </div>
         </div>
       </header>
+      <div
+        className="md:hidden h-[calc(env(safe-area-inset-top)+3.5rem)] shrink-0"
+        aria-hidden="true"
+      />
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
@@ -162,14 +166,14 @@ function AppShellInner({ children }: AppShellProps) {
         ) : null}
 
         <main className="flex-1 min-w-0">
-          <div className="mx-auto w-full max-w-5xl px-4 py-5 pb-28 md:px-8 md:py-7 md:pb-10">
+          <div className="mx-auto w-full max-w-5xl px-4 py-5 pb-24 md:px-8 md:py-7 md:pb-10">
             {children}
           </div>
         </main>
       </div>
 
       {/* Mobile Floating Pill Navigation (Apple-style) */}
-      <div className="md:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none flex justify-center px-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">
+      <div className="md:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none flex justify-center px-4 pb-[max(0.75rem,calc(env(safe-area-inset-bottom)-1.125rem))]">
         <nav
           aria-label="Navegación inferior"
           className="pointer-events-auto w-full max-w-xs rounded-full bg-surface/85 backdrop-blur-xl border border-border/90 shadow-[0_10px_32px_rgba(0,0,0,0.12)] ring-1 ring-black/5 p-1.5"
