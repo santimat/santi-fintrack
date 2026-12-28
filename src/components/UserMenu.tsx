@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ChevronUp, LogOut, Upload } from "lucide-react";
+import { ChevronUp, LogOut, Settings, Upload } from "lucide-react";
 import type { AuthUserProfile } from "@/app/auth/me/route";
 
 interface UserMenuProps {
@@ -132,7 +132,7 @@ export function UserMenu({ user, variant }: UserMenuProps) {
             </div>
           ) : null}
 
-          <div className="p-1.5">
+          <div className="p-1.5 space-y-0.5">
             <Link
               href="/importar"
               role="menuitem"
@@ -141,6 +141,15 @@ export function UserMenu({ user, variant }: UserMenuProps) {
             >
               <Upload className="h-4 w-4 text-muted shrink-0" />
               <span>Importar CSV</span>
+            </Link>
+            <Link
+              href="/configuraciones"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-foreground hover:bg-pill/70 transition-colors"
+            >
+              <Settings className="h-4 w-4 text-muted shrink-0" />
+              <span>Configuraciones</span>
             </Link>
           </div>
 
