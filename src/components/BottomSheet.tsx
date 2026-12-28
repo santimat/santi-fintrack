@@ -28,13 +28,12 @@ export function BottomSheet({
   children,
 }: BottomSheetProps) {
   const titleId = useId();
+  const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<HTMLDivElement | null>(null);
 
   const [rendered, setRendered] = useState(open);
   const [hasEntered, setHasEntered] = useState(false);
-  const [dragY, setDragY] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
   const [dismissedBySwipe, setDismissedBySwipe] = useState(false);
 
   const touchStateRef = useRef<{
@@ -58,8 +57,6 @@ export function BottomSheet({
   if (open && !rendered) {
     setRendered(true);
     setHasEntered(false);
-    setDragY(0);
-    setIsDragging(false);
     setDismissedBySwipe(false);
   }
 
@@ -68,8 +65,6 @@ export function BottomSheet({
     const timer = window.setTimeout(() => {
       setRendered(false);
       setHasEntered(false);
-      setDragY(0);
-      setIsDragging(false);
       setDismissedBySwipe(false);
     }, EXIT_DURATION_MS);
     return () => window.clearTimeout(timer);
@@ -109,7 +104,8 @@ export function BottomSheet({
 
     if (!wasDragging) return;
 
-    setIsDragging(false);
+    const sheetEl = sheetRef.current;
+    const backdropEl = backdropRef.current;
 
     const shouldClose =
       !disabled &&
@@ -118,17 +114,48 @@ export function BottomSheet({
           velocity >= DISMISS_FLICK_VELOCITY_PX_MS));
 
     if (shouldClose) {
+      if (sheetEl) {
+        sheetEl.style.transition = `transform ${EXIT_DURATION_MS}ms cubic-bezier(0.4, 0, 1, 1)`;
+        sheetEl.style.transform = "translate3d(0, 100%, 0)";
+      }
+      if (backdropEl) {
+        backdropEl.style.transition = `opacity ${EXIT_DURATION_MS}ms ease-in`;
+        backdropEl.style.opacity = "0";
+        backdropEl.style.pointerEvents = "none";
+      }
       setDismissedBySwipe(true);
       onClose();
     } else {
-      setDragY(0);
+      if (sheetEl) {
+        sheetEl.style.animation = "";
+        sheetEl.style.transition =
+          "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+        sheetEl.style.transform = "translate3d(0, 0, 0)";
+      }
+      if (backdropEl) {
+        backdropEl.style.animation = "";
+        backdropEl.style.transition = "opacity 220ms ease-out";
+        backdropEl.style.opacity = "1";
+      }
     }
   }, [disabled, onClose]);
 
   useEffect(() => {
     if (!rendered || !open) return;
     const sheetEl = sheetRef.current;
+    const backdropEl = backdropRef.current;
     if (!sheetEl) return;
+
+    // Limpiar cualquier transform/opacity/animation residual al abrir
+    sheetEl.style.animation = "";
+    sheetEl.style.transition = "";
+    sheetEl.style.transform = "";
+    if (backdropEl) {
+      backdropEl.style.animation = "";
+      backdropEl.style.transition = "";
+      backdropEl.style.opacity = "";
+      backdropEl.style.pointerEvents = "";
+    }
 
     function onTouchStart(e: TouchEvent) {
       if (disabled || e.touches.length !== 1) return;
@@ -182,7 +209,15 @@ export function BottomSheet({
 
         state.dragging = true;
         setHasEntered(true);
-        setIsDragging(true);
+        // Cancelar animaciones CSS en curso directamente en el DOM para evitar parpadeos
+        if (sheetEl) {
+          sheetEl.style.animation = "none";
+          sheetEl.style.transition = "none";
+        }
+        if (backdropEl) {
+          backdropEl.style.animation = "none";
+          backdropEl.style.transition = "none";
+        }
       }
 
       if (e.cancelable) {
@@ -191,7 +226,13 @@ export function BottomSheet({
 
       const nextY = Math.max(0, deltaY);
       state.currentY = nextY;
-      setDragY(nextY);
+
+      if (sheetEl) {
+        sheetEl.style.transform = `translate3d(0, ${nextY}px, 0)`;
+      }
+      if (backdropEl) {
+        backdropEl.style.opacity = String(Math.max(0.2, 1 - nextY / 360));
+      }
     }
 
     function onTouchEnd() {
@@ -215,6 +256,14 @@ export function BottomSheet({
 
   const isClosing = !open;
 
+  const backdropAnimationClass = isClosing
+    ? dismissedBySwipe
+      ? "pointer-events-none"
+      : "animate-backdrop-fade-out pointer-events-none"
+    : hasEntered
+      ? ""
+      : "animate-backdrop-fade";
+
   const sheetAnimationClass = isClosing
     ? dismissedBySwipe
       ? ""
@@ -223,42 +272,10 @@ export function BottomSheet({
       ? ""
       : "animate-sheet-modal";
 
-  const sheetStyle: React.CSSProperties | undefined =
-    dismissedBySwipe && isClosing
-      ? {
-          transform: "translateY(100%)",
-          transition: `transform ${EXIT_DURATION_MS}ms cubic-bezier(0.4, 0, 1, 1)`,
-        }
-      : isDragging
-        ? {
-            transform: `translateY(${dragY}px)`,
-            transition: "none",
-          }
-        : dragY > 0 || hasEntered
-          ? {
-              transform: `translateY(${dragY}px)`,
-              transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
-            }
-          : undefined;
-
-  const backdropStyle: React.CSSProperties | undefined =
-    isDragging && dragY > 0
-      ? {
-          opacity: Math.max(0.2, 1 - dragY / 360),
-          transition: "none",
-        }
-      : undefined;
-
   return (
     <div
-      style={backdropStyle}
-      className={`${
-        isClosing
-          ? "animate-backdrop-fade-out pointer-events-none"
-          : isDragging
-            ? ""
-            : "animate-backdrop-fade"
-      } fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] sm:p-4`}
+      ref={backdropRef}
+      className={`${backdropAnimationClass} fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] sm:p-4`}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -270,11 +287,12 @@ export function BottomSheet({
     >
       <div
         ref={sheetRef}
-        style={sheetStyle}
-        onAnimationEnd={() => {
-          if (open) setHasEntered(true);
+        onAnimationEnd={(e) => {
+          if (e.target === e.currentTarget && open) {
+            setHasEntered(true);
+          }
         }}
-        className={`${sheetAnimationClass} w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-surface border border-border px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:pt-5 sm:pb-6 shadow-2xl max-h-[calc(100dvh-var(--pwa-top-inset)-1.5rem)] overflow-y-auto overscroll-y-contain`}
+        className={`${sheetAnimationClass} w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-surface border border-border px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:pt-5 sm:pb-6 shadow-2xl max-h-[calc(100dvh-var(--pwa-top-inset)-1.5rem)] overflow-y-auto overscroll-y-contain will-change-transform`}
       >
         {/* Zona superior arrastrable (handle + header) en móvil */}
         <div ref={handleRef} className="touch-none sm:touch-auto">
