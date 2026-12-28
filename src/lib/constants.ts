@@ -1,6 +1,8 @@
 export const APP_NAME = "FinTrack";
 export const APP_DESCRIPTION =
-  "Control personal de ingresos, budgets, gastos y cotización del dólar blue.";
+  "Controlá tus finanzas personales: ingresos, gastos en cuotas, budgets en pesos y dólares, suscripciones y dólar blue en tiempo real.";
+export const APP_URL =
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://ft.santinomaturo.dev";
 
 export const BUDGET_TAG_COLORS = [
   { id: "red", label: "Rojo", hex: "#A82323" },
