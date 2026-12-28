@@ -8,6 +8,8 @@ import type {
   BudgetLimitPeriod,
   BudgetMovementType,
 } from "@/lib/budgets";
+import { getTodayArgentinaIsoDate } from "@/lib/format";
+import { getInitialPaidDate } from "@/lib/installments";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -18,7 +20,11 @@ export interface BudgetActionState {
 
 const VALID_COLORS = new Set<string>(BUDGET_TAG_COLORS.map((c) => c.hex));
 const VALID_CURRENCIES = new Set<BudgetCurrency>(["ARS", "USD"]);
-const VALID_KINDS = new Set<BudgetKind>(["savings", "subscriptions"]);
+const VALID_KINDS = new Set<BudgetKind>([
+  "savings",
+  "subscriptions",
+  "installments",
+]);
 const VALID_LIMIT_PERIODS = new Set<BudgetLimitPeriod>(["monthly", "total"]);
 const VALID_MOVEMENT_TYPES = new Set<BudgetMovementType>([
   "add_ars",
@@ -51,17 +57,7 @@ function parseOptionalPositiveNumber(raw: FormDataEntryValue | null): {
 }
 
 function getTodayArgentinaIso(): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Argentina/Buenos_Aires",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-
-  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
-  const m = parts.find((p) => p.type === "month")?.value ?? "01";
-  const d = parts.find((p) => p.type === "day")?.value ?? "01";
-  return `${y}-${m}-${d}`;
+  return getTodayArgentinaIsoDate();
 }
 
 export async function createBudget(
@@ -189,7 +185,10 @@ export async function createBudget(
       name,
       color,
       kind,
-      monthly_amount: kind === "subscriptions" ? null : monthlyAmountParsed.value,
+      monthly_amount:
+        kind === "subscriptions" || kind === "installments"
+          ? null
+          : monthlyAmountParsed.value,
       monthly_currency: monthlyCurrency,
       goal_amount: goalParsed.value,
       goal_currency: goalCurrency,
@@ -355,7 +354,10 @@ export async function updateBudget(
       name,
       color,
       kind,
-      monthly_amount: kind === "subscriptions" ? null : monthlyAmountParsed.value,
+      monthly_amount:
+        kind === "subscriptions" || kind === "installments"
+          ? null
+          : monthlyAmountParsed.value,
       monthly_currency: monthlyCurrency,
       goal_amount: goalParsed.value,
       goal_currency: goalCurrency,
@@ -952,6 +954,482 @@ export async function payBudgetSubscription(input: {
 
   if (error) {
     return { error: "No se pudo registrar el pago de la suscripción." };
+  }
+
+  revalidatePath("/budgets", "layout");
+  revalidatePath("/");
+
+  return { error: null };
+}
+
+// ============================================================
+// COMPRAS EN CUOTAS (budget_installments & budget_installment_payments)
+// ============================================================
+
+function parseReminderDaysBefore(raw: FormDataEntryValue | null): {
+  value: number;
+  invalid: boolean;
+} {
+  const text = String(raw ?? "").trim();
+  if (!text) return { value: 3, invalid: false };
+  const num = Number(text);
+  if (!Number.isInteger(num) || num < 0 || num > 30) {
+    return { value: 3, invalid: true };
+  }
+  return { value: num, invalid: false };
+}
+
+export async function createBudgetInstallment(
+  _prevState: BudgetActionState,
+  formData: FormData
+): Promise<BudgetActionState> {
+  if (!isSupabaseConfigured()) {
+    return {
+      status: "error",
+      message: "Supabase no está configurado en .env.local.",
+    };
+  }
+
+  const budgetId = String(formData.get("budget_id") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const rawCurrency = String(
+    formData.get("currency") ?? "ARS"
+  ) as BudgetCurrency;
+  const currency: BudgetCurrency = VALID_CURRENCIES.has(rawCurrency)
+    ? rawCurrency
+    : "ARS";
+  const paymentMethod = String(formData.get("payment_method") ?? "").trim();
+  const note = String(formData.get("note") ?? "").trim();
+
+  if (!budgetId || !name) {
+    return {
+      status: "error",
+      message: "Escribí el nombre de la compra (ej. Heladera, Zapatillas...).",
+    };
+  }
+
+  const count = Number(String(formData.get("installments_count") ?? "").trim());
+  if (!Number.isInteger(count) || count < 1 || count > 120) {
+    return {
+      status: "error",
+      message: "Ingresá una cantidad de cuotas válida (entre 1 y 120).",
+    };
+  }
+
+  const amountParsed = parseOptionalPositiveNumber(
+    formData.get("installment_amount")
+  );
+  if (amountParsed.invalid || !amountParsed.value) {
+    return {
+      status: "error",
+      message: "Ingresá un monto por cuota válido mayor a 0.",
+    };
+  }
+
+  const rawInitialPaid = String(
+    formData.get("initial_paid_count") ?? "0"
+  ).trim();
+  const initialPaidCount = rawInitialPaid ? Number(rawInitialPaid) : 0;
+  if (
+    !Number.isInteger(initialPaidCount) ||
+    initialPaidCount < 0 ||
+    initialPaidCount > count
+  ) {
+    return {
+      status: "error",
+      message: `Las cuotas ya pagas deben estar entre 0 y ${count}.`,
+    };
+  }
+
+  const dueDayParsed = parseOptionalBillingDay(formData.get("due_day"));
+  if (dueDayParsed.invalid) {
+    return {
+      status: "error",
+      message: "El día de vencimiento debe ser un número entre 1 y 31.",
+    };
+  }
+
+  const reminderEnabled =
+    String(formData.get("reminder_enabled") ?? "false") === "true";
+  const reminderDaysParsed = parseReminderDaysBefore(
+    formData.get("reminder_days_before")
+  );
+  if (reminderDaysParsed.invalid) {
+    return {
+      status: "error",
+      message: "Los días de anticipación deben estar entre 0 y 30.",
+    };
+  }
+
+  if (reminderEnabled && !dueDayParsed.value) {
+    return {
+      status: "error",
+      message:
+        "Para activar el recordatorio, indicá el día de vencimiento del mes (1 al 31).",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      status: "error",
+      message: "Tu sesión venció. Volvé a iniciar sesión.",
+    };
+  }
+
+  const { data: created, error } = await supabase
+    .from("budget_installments")
+    .insert({
+      user_id: user.id,
+      budget_id: budgetId,
+      name,
+      installments_count: count,
+      installment_amount: Math.round(amountParsed.value * 100) / 100,
+      currency,
+      due_day: dueDayParsed.value,
+      reminder_enabled: reminderEnabled,
+      reminder_days_before: reminderDaysParsed.value,
+      payment_method: paymentMethod || null,
+      note: note || null,
+    })
+    .select("id")
+    .single();
+
+  if (error || !created) {
+    return {
+      status: "error",
+      message: "No se pudo guardar la compra en cuotas. Intentá de nuevo.",
+    };
+  }
+
+  if (initialPaidCount > 0) {
+    const today = getTodayArgentinaIso();
+    const initialPaidAt = getInitialPaidDate(today, dueDayParsed.value);
+    const initialRows = Array.from({ length: initialPaidCount }, (_, idx) => ({
+      user_id: user.id,
+      installment_id: created.id,
+      installment_number: idx + 1,
+      paid_at: initialPaidAt,
+      expense_id: null,
+    }));
+
+    await supabase.from("budget_installment_payments").insert(initialRows);
+  }
+
+  revalidatePath("/budgets", "layout");
+  revalidatePath("/");
+
+  return {
+    status: "success",
+    message: "Compra en cuotas agregada.",
+  };
+}
+
+export async function updateBudgetInstallment(
+  _prevState: BudgetActionState,
+  formData: FormData
+): Promise<BudgetActionState> {
+  if (!isSupabaseConfigured()) {
+    return {
+      status: "error",
+      message: "Supabase no está configurado en .env.local.",
+    };
+  }
+
+  const id = String(formData.get("id") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const rawCurrency = String(
+    formData.get("currency") ?? "ARS"
+  ) as BudgetCurrency;
+  const currency: BudgetCurrency = VALID_CURRENCIES.has(rawCurrency)
+    ? rawCurrency
+    : "ARS";
+  const paymentMethod = String(formData.get("payment_method") ?? "").trim();
+  const note = String(formData.get("note") ?? "").trim();
+
+  if (!id || !name) {
+    return {
+      status: "error",
+      message: "Escribí el nombre de la compra.",
+    };
+  }
+
+  const count = Number(String(formData.get("installments_count") ?? "").trim());
+  if (!Number.isInteger(count) || count < 1 || count > 120) {
+    return {
+      status: "error",
+      message: "Ingresá una cantidad de cuotas válida (entre 1 y 120).",
+    };
+  }
+
+  const amountParsed = parseOptionalPositiveNumber(
+    formData.get("installment_amount")
+  );
+  if (amountParsed.invalid || !amountParsed.value) {
+    return {
+      status: "error",
+      message: "Ingresá un monto por cuota válido mayor a 0.",
+    };
+  }
+
+  const dueDayParsed = parseOptionalBillingDay(formData.get("due_day"));
+  if (dueDayParsed.invalid) {
+    return {
+      status: "error",
+      message: "El día de vencimiento debe ser un número entre 1 y 31.",
+    };
+  }
+
+  const reminderEnabled =
+    String(formData.get("reminder_enabled") ?? "false") === "true";
+  const reminderDaysParsed = parseReminderDaysBefore(
+    formData.get("reminder_days_before")
+  );
+  if (reminderDaysParsed.invalid) {
+    return {
+      status: "error",
+      message: "Los días de anticipación deben estar entre 0 y 30.",
+    };
+  }
+
+  if (reminderEnabled && !dueDayParsed.value) {
+    return {
+      status: "error",
+      message:
+        "Para activar el recordatorio, indicá el día de vencimiento del mes (1 al 31).",
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      status: "error",
+      message: "Tu sesión venció. Volvé a iniciar sesión.",
+    };
+  }
+
+  const { error } = await supabase
+    .from("budget_installments")
+    .update({
+      name,
+      installments_count: count,
+      installment_amount: Math.round(amountParsed.value * 100) / 100,
+      currency,
+      due_day: dueDayParsed.value,
+      reminder_enabled: reminderEnabled,
+      reminder_days_before: reminderDaysParsed.value,
+      payment_method: paymentMethod || null,
+      note: note || null,
+    })
+    .eq("id", id)
+    .eq("user_id", user.id);
+
+  if (error) {
+    return {
+      status: "error",
+      message: "No se pudo actualizar la compra en cuotas.",
+    };
+  }
+
+  // Si se redujo la cantidad de cuotas, eliminar pagos con número mayor al nuevo total
+  await supabase
+    .from("budget_installment_payments")
+    .delete()
+    .eq("installment_id", id)
+    .eq("user_id", user.id)
+    .gt("installment_number", count);
+
+  revalidatePath("/budgets", "layout");
+  revalidatePath("/");
+
+  return {
+    status: "success",
+    message: "Compra actualizada.",
+  };
+}
+
+export async function deleteBudgetInstallment(
+  installmentId: string
+): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase no está configurado." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "Tu sesión venció." };
+  }
+
+  const { error } = await supabase
+    .from("budget_installments")
+    .delete()
+    .eq("id", installmentId)
+    .eq("user_id", user.id);
+
+  if (error) {
+    return { error: "No se pudo eliminar la compra en cuotas." };
+  }
+
+  revalidatePath("/budgets", "layout");
+  revalidatePath("/");
+
+  return { error: null };
+}
+
+export async function toggleInstallmentPayment(input: {
+  installmentId: string;
+  installmentNumber: number;
+  paid: boolean;
+}): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase no está configurado." };
+  }
+
+  const num = Math.floor(Number(input.installmentNumber));
+  if (!input.installmentId || !Number.isInteger(num) || num < 1 || num > 120) {
+    return { error: "Número de cuota inválido." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "Tu sesión venció." };
+  }
+
+  if (input.paid) {
+    const today = getTodayArgentinaIso();
+    const { error } = await supabase
+      .from("budget_installment_payments")
+      .upsert(
+        {
+          user_id: user.id,
+          installment_id: input.installmentId,
+          installment_number: num,
+          paid_at: today,
+          expense_id: null,
+        },
+        { onConflict: "installment_id,installment_number" }
+      );
+
+    if (error) {
+      return { error: "No se pudo marcar la cuota como paga." };
+    }
+  } else {
+    const { error } = await supabase
+      .from("budget_installment_payments")
+      .delete()
+      .eq("installment_id", input.installmentId)
+      .eq("installment_number", num)
+      .eq("user_id", user.id);
+
+    if (error) {
+      return { error: "No se pudo desmarcar la cuota." };
+    }
+  }
+
+  revalidatePath("/budgets", "layout");
+  revalidatePath("/");
+
+  return { error: null };
+}
+
+export async function payInstallmentWithExpense(input: {
+  installmentId: string;
+  installmentNumber: number;
+  installmentsCount: number;
+  budgetId: string;
+  purchaseName: string;
+  amountArs: number;
+  paymentMethod: string | null;
+  note: string | null;
+}): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase no está configurado." };
+  }
+
+  const num = Math.floor(Number(input.installmentNumber));
+  const total = Math.floor(Number(input.installmentsCount));
+  const amount = Math.round(Number(input.amountArs) * 100) / 100;
+
+  if (!input.installmentId || !Number.isInteger(num) || num < 1 || num > 120) {
+    return { error: "Número de cuota inválido." };
+  }
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { error: "Monto inválido para registrar el pago." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "Tu sesión venció." };
+  }
+
+  const today = getTodayArgentinaIso();
+  const cleanName = input.purchaseName.trim() || "Cuota";
+  const expenseName = `${cleanName} (Cuota ${num}/${total})`;
+
+  const { data: createdExpense, error: expError } = await supabase
+    .from("expenses")
+    .insert({
+      user_id: user.id,
+      name: expenseName,
+      category: "Cuotas",
+      amount,
+      expense_date: today,
+      budget_id: input.budgetId,
+      subscription_id: null,
+      payment_method: input.paymentMethod || null,
+      installments_count: null,
+      installment_amount: null,
+      note: input.note?.trim() || null,
+    })
+    .select("id")
+    .single();
+
+  if (expError || !createdExpense) {
+    return { error: "No se pudo registrar el gasto de la cuota." };
+  }
+
+  const { error: payError } = await supabase
+    .from("budget_installment_payments")
+    .upsert(
+      {
+        user_id: user.id,
+        installment_id: input.installmentId,
+        installment_number: num,
+        paid_at: today,
+        expense_id: createdExpense.id,
+      },
+      { onConflict: "installment_id,installment_number" }
+    );
+
+  if (payError) {
+    // Revertir gasto si falló el registro de la cuota
+    await supabase
+      .from("expenses")
+      .delete()
+      .eq("id", createdExpense.id)
+      .eq("user_id", user.id);
+    return { error: "No se pudo marcar la cuota como paga." };
   }
 
   revalidatePath("/budgets", "layout");

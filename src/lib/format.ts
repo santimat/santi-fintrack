@@ -42,6 +42,23 @@ export function getTodayIsoDate(): string {
 }
 
 /**
+ * Devuelve la fecha YYYY-MM-DD actual en horario de Argentina (ej: "2026-12-28").
+ */
+export function getTodayArgentinaIsoDate(): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+
+  const year = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const month = parts.find((p) => p.type === "month")?.value ?? "01";
+  const day = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${year}-${month}-${day}`;
+}
+
+/**
  * Devuelve la clave YYYY-MM actual en horario de Argentina (ej: "2026-12").
  */
 export function getCurrentArgentinaMonthKey(): string {

@@ -4,9 +4,9 @@ import { Suspense } from "react";
 import { CsvImportView } from "@/components/import/CsvImportView";
 import {
   computeAllBudgetsBalances,
+  parseBudgetKind,
   type Budget,
   type BudgetCurrency,
-  type BudgetKind,
   type BudgetLimitPeriod,
   type BudgetMovement,
   type BudgetMovementType,
@@ -112,7 +112,7 @@ async function ImportLoader() {
     id: row.id,
     name: row.name,
     color: row.color,
-    kind: (row.kind === "subscriptions" ? "subscriptions" : "savings") as BudgetKind,
+    kind: parseBudgetKind(row.kind),
     monthly_amount:
       row.monthly_amount !== null ? Number(row.monthly_amount) : null,
     monthly_currency: (row.monthly_currency === "USD"

@@ -2,17 +2,24 @@ import type { Metadata } from "next";
 import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { BudgetsView } from "@/components/budgets/BudgetsView";
-import type {
-  Budget,
-  BudgetCurrency,
-  BudgetKind,
-  BudgetLimitPeriod,
-  BudgetMovement,
-  BudgetMovementType,
-  BudgetSubscription,
+import {
+  parseBudgetKind,
+  type Budget,
+  type BudgetCurrency,
+  type BudgetLimitPeriod,
+  type BudgetMovement,
+  type BudgetMovementType,
+  type BudgetSubscription,
 } from "@/lib/budgets";
 import { fetchBudgetDollarRates } from "@/lib/dolar";
-import { getCurrentArgentinaMonthKey } from "@/lib/format";
+import {
+  getCurrentArgentinaMonthKey,
+  getTodayArgentinaIsoDate,
+} from "@/lib/format";
+import type {
+  BudgetInstallment,
+  BudgetInstallmentPayment,
+} from "@/lib/installments";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 
@@ -37,6 +44,7 @@ async function BudgetsLoader() {
   cacheLife("minutes");
 
   const currentMonthKey = getCurrentArgentinaMonthKey();
+  const todayIso = getTodayArgentinaIsoDate();
 
   if (!isSupabaseConfigured()) {
     return (
@@ -44,11 +52,14 @@ async function BudgetsLoader() {
         budgets={[]}
         movements={[]}
         subscriptions={[]}
+        installments={[]}
+        installmentPayments={[]}
         totalIncomesArs={0}
         spentByBudgetId={{}}
         spentThisMonthByBudgetId={{}}
         unallocatedExpensesArs={0}
         currentMonthKey={currentMonthKey}
+        todayIso={todayIso}
         dolarBlue={null}
         subscriptionUsdRate={null}
       />
@@ -61,6 +72,8 @@ async function BudgetsLoader() {
     budgetsRes,
     movementsRes,
     subscriptionsRes,
+    installmentsRes,
+    installmentPaymentsRes,
     incomesRes,
     expensesRes,
     dollarRates,
@@ -85,6 +98,19 @@ async function BudgetsLoader() {
       )
       .order("billing_day", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false }),
+    supabase
+      .from("budget_installments")
+      .select(
+        "id, budget_id, name, installments_count, installment_amount, total_amount, currency, due_day, reminder_enabled, reminder_days_before, payment_method, note, created_at"
+      )
+      .order("due_day", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("budget_installment_payments")
+      .select(
+        "id, installment_id, installment_number, paid_at, expense_id, created_at"
+      )
+      .order("installment_number", { ascending: true }),
     supabase.from("incomes").select("amount"),
     supabase.from("expenses").select("amount, budget_id, expense_date"),
     fetchBudgetDollarRates(),
@@ -98,9 +124,7 @@ async function BudgetsLoader() {
     id: row.id,
     name: row.name,
     color: row.color,
-    kind: (row.kind === "subscriptions"
-      ? "subscriptions"
-      : "savings") as BudgetKind,
+    kind: parseBudgetKind(row.kind),
     monthly_amount:
       row.monthly_amount !== null ? Number(row.monthly_amount) : null,
     monthly_currency: (row.monthly_currency === "USD"
@@ -149,6 +173,36 @@ async function BudgetsLoader() {
     created_at: row.created_at,
   }));
 
+  const installments: BudgetInstallment[] = (
+    installmentsRes.data ?? []
+  ).map((row) => ({
+    id: row.id,
+    budget_id: row.budget_id,
+    name: row.name,
+    installments_count: Number(row.installments_count),
+    installment_amount: Number(row.installment_amount),
+    total_amount: Number(row.total_amount),
+    currency: (row.currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
+    due_day: row.due_day !== null ? Number(row.due_day) : null,
+    reminder_enabled: Boolean(row.reminder_enabled),
+    reminder_days_before:
+      row.reminder_days_before !== null ? Number(row.reminder_days_before) : 3,
+    payment_method: row.payment_method ?? null,
+    note: row.note ?? null,
+    created_at: row.created_at,
+  }));
+
+  const installmentPayments: BudgetInstallmentPayment[] = (
+    installmentPaymentsRes.data ?? []
+  ).map((row) => ({
+    id: row.id,
+    installment_id: row.installment_id,
+    installment_number: Number(row.installment_number),
+    paid_at: row.paid_at,
+    expense_id: row.expense_id ?? null,
+    created_at: row.created_at,
+  }));
+
   const totalIncomesArs = (incomesRes.data ?? []).reduce(
     (acc, row) => acc + (Number(row.amount) || 0),
     0
@@ -177,11 +231,14 @@ async function BudgetsLoader() {
       budgets={budgets}
       movements={movements}
       subscriptions={subscriptions}
+      installments={installments}
+      installmentPayments={installmentPayments}
       totalIncomesArs={totalIncomesArs}
       spentByBudgetId={spentByBudgetId}
       spentThisMonthByBudgetId={spentThisMonthByBudgetId}
       unallocatedExpensesArs={unallocatedExpensesArs}
       currentMonthKey={currentMonthKey}
+      todayIso={todayIso}
       dolarBlue={dolarBlue}
       subscriptionUsdRate={subscriptionUsdRate}
     />

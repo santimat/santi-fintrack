@@ -5,9 +5,9 @@ import { Suspense } from "react";
 import { BudgetDetailView } from "@/components/budgets/BudgetDetailView";
 import {
   computeAllBudgetsBalances,
+  parseBudgetKind,
   type Budget,
   type BudgetCurrency,
-  type BudgetKind,
   type BudgetLimitPeriod,
   type BudgetMovement,
   type BudgetMovementType,
@@ -18,7 +18,14 @@ import {
   summarizeExpensesByCategory,
   type Expense,
 } from "@/lib/expenses";
-import { getCurrentArgentinaMonthKey } from "@/lib/format";
+import {
+  getCurrentArgentinaMonthKey,
+  getTodayArgentinaIsoDate,
+} from "@/lib/format";
+import type {
+  BudgetInstallment,
+  BudgetInstallmentPayment,
+} from "@/lib/installments";
 import { collectUsedPaymentMethods } from "@/lib/payment-methods";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -48,6 +55,7 @@ async function BudgetDetailContent({ id }: { id: string }) {
   cacheLife("minutes");
 
   const currentMonthKey = getCurrentArgentinaMonthKey();
+  const todayIso = getTodayArgentinaIsoDate();
 
   if (!isSupabaseConfigured()) {
     notFound();
@@ -59,6 +67,8 @@ async function BudgetDetailContent({ id }: { id: string }) {
     budgetsRes,
     allMovementsRes,
     allSubscriptionsRes,
+    allInstallmentsRes,
+    allInstallmentPaymentsRes,
     incomesRes,
     expensesRes,
     dollarRates,
@@ -83,6 +93,19 @@ async function BudgetDetailContent({ id }: { id: string }) {
       )
       .order("billing_day", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false }),
+    supabase
+      .from("budget_installments")
+      .select(
+        "id, budget_id, name, installments_count, installment_amount, total_amount, currency, due_day, reminder_enabled, reminder_days_before, payment_method, note, created_at"
+      )
+      .order("due_day", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("budget_installment_payments")
+      .select(
+        "id, installment_id, installment_number, paid_at, expense_id, created_at"
+      )
+      .order("installment_number", { ascending: true }),
     supabase.from("incomes").select("amount, payment_method"),
     supabase
       .from("expenses")
@@ -107,9 +130,7 @@ async function BudgetDetailContent({ id }: { id: string }) {
     id: row.id,
     name: row.name,
     color: row.color,
-    kind: (row.kind === "subscriptions"
-      ? "subscriptions"
-      : "savings") as BudgetKind,
+    kind: parseBudgetKind(row.kind),
     monthly_amount:
       row.monthly_amount !== null ? Number(row.monthly_amount) : null,
     monthly_currency: (row.monthly_currency === "USD"
@@ -165,9 +186,46 @@ async function BudgetDetailContent({ id }: { id: string }) {
     created_at: row.created_at,
   }));
 
+  const allInstallments: BudgetInstallment[] = (
+    allInstallmentsRes.data ?? []
+  ).map((row) => ({
+    id: row.id,
+    budget_id: row.budget_id,
+    name: row.name,
+    installments_count: Number(row.installments_count),
+    installment_amount: Number(row.installment_amount),
+    total_amount: Number(row.total_amount),
+    currency: (row.currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
+    due_day: row.due_day !== null ? Number(row.due_day) : null,
+    reminder_enabled: Boolean(row.reminder_enabled),
+    reminder_days_before:
+      row.reminder_days_before !== null ? Number(row.reminder_days_before) : 3,
+    payment_method: row.payment_method ?? null,
+    note: row.note ?? null,
+    created_at: row.created_at,
+  }));
+
+  const allInstallmentPayments: BudgetInstallmentPayment[] = (
+    allInstallmentPaymentsRes.data ?? []
+  ).map((row) => ({
+    id: row.id,
+    installment_id: row.installment_id,
+    installment_number: Number(row.installment_number),
+    paid_at: row.paid_at,
+    expense_id: row.expense_id ?? null,
+    created_at: row.created_at,
+  }));
+
   const budgetMovements = allMovements.filter((m) => m.budget_id === budget.id);
   const budgetSubscriptions = allSubscriptions.filter(
     (s) => s.budget_id === budget.id
+  );
+  const budgetInstallments = allInstallments.filter(
+    (i) => i.budget_id === budget.id
+  );
+  const budgetInstallmentIds = new Set(budgetInstallments.map((i) => i.id));
+  const budgetInstallmentPayments = allInstallmentPayments.filter((p) =>
+    budgetInstallmentIds.has(p.installment_id)
   );
 
   let totalCommittedArs = 0;
@@ -233,7 +291,10 @@ async function BudgetDetailContent({ id }: { id: string }) {
     spentThisMonthByBudgetId,
     currentMonthKey,
     allSubscriptions,
-    subscriptionUsdRate
+    subscriptionUsdRate,
+    allInstallments,
+    allInstallmentPayments,
+    todayIso
   );
 
   const existingExpenseCategories = summarizeExpensesByCategory(
@@ -246,7 +307,8 @@ async function BudgetDetailContent({ id }: { id: string }) {
     })),
     allExpenses,
     allMovements,
-    allSubscriptions
+    allSubscriptions,
+    allInstallments
   );
 
   const totalIncomesArs = (incomesRes.data ?? []).reduce(
@@ -260,12 +322,15 @@ async function BudgetDetailContent({ id }: { id: string }) {
       allBudgets={budgetsWithBalances}
       movements={budgetMovements}
       subscriptions={budgetSubscriptions}
+      installments={budgetInstallments}
+      installmentPayments={budgetInstallmentPayments}
       expenses={budgetExpenses}
       existingExpenseCategories={existingExpenseCategories}
       existingPaymentMethods={existingPaymentMethods}
       spentFromBudgetArs={spentFromThisBudget}
       spentThisMonthFromBudgetArs={spentThisMonthFromThisBudget}
       currentMonthKey={currentMonthKey}
+      todayIso={todayIso}
       availableArsFromIncomes={
         totalIncomesArs - totalCommittedArs - unallocatedExpensesArs
       }

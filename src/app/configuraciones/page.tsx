@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Bell, ChevronRight, Settings, ShieldAlert } from "lucide-react";
+import { ChevronRight, Settings, ShieldAlert } from "lucide-react";
+import { PushNotificationsCard } from "@/components/PushNotificationsManager";
 
 export const metadata: Metadata = {
   title: "Configuraciones",
@@ -43,22 +44,7 @@ export default function ConfiguracionesPage() {
           </div>
         </Link>
 
-        <section className="rounded-2xl bg-surface border border-border p-6">
-          <div className="flex items-start gap-3">
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-pill text-foreground shrink-0">
-              <Bell className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-base font-semibold text-foreground">
-                Recordatorios
-              </h2>
-              <p className="mt-1 text-sm text-muted">
-                Próximamente vas a poder configurar recordatorios periódicos
-                para registrar ingresos, vencimientos y revisar tus budgets.
-              </p>
-            </div>
-          </div>
-        </section>
+        <PushNotificationsCard />
       </div>
     </div>
   );

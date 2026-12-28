@@ -1,9 +1,20 @@
 import type { Expense } from "@/lib/expenses";
+import {
+  summarizeInstallments,
+  type BudgetInstallment,
+  type BudgetInstallmentPayment,
+} from "@/lib/installments";
 
 export type BudgetCurrency = "ARS" | "USD";
-export type BudgetKind = "savings" | "subscriptions";
+export type BudgetKind = "savings" | "subscriptions" | "installments";
 export type BudgetLimitPeriod = "monthly" | "total";
 export type BudgetLimitStatus = "ok" | "warning" | "exceeded";
+
+export function parseBudgetKind(raw: string | null | undefined): BudgetKind {
+  if (raw === "subscriptions") return "subscriptions";
+  if (raw === "installments") return "installments";
+  return "savings";
+}
 
 export const BUDGET_ALERT_PCT_OPTIONS = [70, 80, 90] as const;
 
@@ -123,7 +134,29 @@ export interface BudgetWithBalances extends Budget {
   subscriptionsTotalArs: number;
   /** Suma mensual en USD de las suscripciones activas */
   subscriptionsUsdSum: number;
-  /** Monto mensual efectivo (calculado por suscripciones si kind === 'subscriptions', o monthly_amount manual) */
+  /** Cantidad de compras en cuotas activas (para budgets de tipo installments) */
+  installmentsActivePlansCount: number;
+  /** Cantidad total de compras en cuotas */
+  installmentsTotalPlansCount: number;
+  /** Total de cuotas pagas en todas las compras */
+  installmentsPaidCount: number;
+  /** Total de cuotas en todas las compras */
+  installmentsTotalCount: number;
+  /** Total de cuotas restantes por pagar */
+  installmentsRemainingCount: number;
+  /** Suma mensual estimada en ARS de cuotas activas */
+  installmentsMonthlyArs: number;
+  /** Suma mensual en USD de cuotas activas */
+  installmentsUsdSum: number;
+  /** Monto restante total estimado en ARS */
+  installmentsRemainingArs: number;
+  /** Porcentaje global de cuotas pagas (0..100) */
+  installmentsProgressPct: number | null;
+  /** Cantidad de compras con vencimiento próximo o vencido */
+  installmentsUpcomingCount: number;
+  /** Días hasta el vencimiento más cercano (puede ser negativo si está vencida) */
+  nextUpcomingDueDays: number | null;
+  /** Monto mensual efectivo (calculado por suscripciones/cuotas, o monthly_amount manual) */
   effectiveMonthlyAmount: number | null;
   /** Moneda del monto mensual efectivo */
   effectiveMonthlyCurrency: BudgetCurrency;
@@ -185,7 +218,10 @@ export function computeSingleBudgetBalances(
   spentThisMonthArs = 0,
   currentMonthKey = "",
   subscriptions: BudgetSubscription[] = [],
-  usdToArsRate: number | null = null
+  usdToArsRate: number | null = null,
+  installments: BudgetInstallment[] = [],
+  installmentPayments: BudgetInstallmentPayment[] = [],
+  todayIso = ""
 ): BudgetWithBalances {
   let allocatedArs = 0;
   let committedArs = 0;
@@ -235,6 +271,13 @@ export function computeSingleBudgetBalances(
   contributedThisMonthUsd = Math.max(0, contributedThisMonthUsd);
 
   const subSummary = summarizeSubscriptions(subscriptions, usdToArsRate);
+  const { summary: instSummary } = summarizeInstallments(
+    installments,
+    installmentPayments,
+    usdToArsRate,
+    todayIso,
+    currentMonthKey
+  );
 
   let effectiveMonthlyAmount: number | null = budget.monthly_amount;
   let effectiveMonthlyCurrency: BudgetCurrency = budget.monthly_currency;
@@ -245,6 +288,17 @@ export function computeSingleBudgetBalances(
       effectiveMonthlyCurrency = "ARS";
     } else if (subSummary.usdSum > 0) {
       effectiveMonthlyAmount = subSummary.usdSum;
+      effectiveMonthlyCurrency = "USD";
+    } else {
+      effectiveMonthlyAmount = null;
+      effectiveMonthlyCurrency = "ARS";
+    }
+  } else if (budget.kind === "installments") {
+    if (instSummary.totalMonthlyEstimatedArs > 0) {
+      effectiveMonthlyAmount = instSummary.totalMonthlyEstimatedArs;
+      effectiveMonthlyCurrency = "ARS";
+    } else if (instSummary.monthlyUsdSum > 0) {
+      effectiveMonthlyAmount = instSummary.monthlyUsdSum;
       effectiveMonthlyCurrency = "USD";
     } else {
       effectiveMonthlyAmount = null;
@@ -298,6 +352,17 @@ export function computeSingleBudgetBalances(
     subscriptionsCount: subSummary.activeCount,
     subscriptionsTotalArs: subSummary.totalEstimatedArs,
     subscriptionsUsdSum: subSummary.usdSum,
+    installmentsActivePlansCount: instSummary.activePlansCount,
+    installmentsTotalPlansCount: instSummary.totalPlansCount,
+    installmentsPaidCount: instSummary.totalPaidInstallments,
+    installmentsTotalCount: instSummary.totalInstallmentsCount,
+    installmentsRemainingCount: instSummary.totalRemainingInstallments,
+    installmentsMonthlyArs: instSummary.totalMonthlyEstimatedArs,
+    installmentsUsdSum: instSummary.monthlyUsdSum,
+    installmentsRemainingArs: instSummary.totalRemainingAmountArs,
+    installmentsProgressPct: instSummary.overallProgressPct,
+    installmentsUpcomingCount: instSummary.upcomingCount,
+    nextUpcomingDueDays: instSummary.nextUpcomingDueDays,
     effectiveMonthlyAmount,
     effectiveMonthlyCurrency,
     movementsCount: movements.length,
@@ -312,7 +377,10 @@ export function computeAllBudgetsBalances(
   spentThisMonthByBudgetId?: Record<string, number>,
   currentMonthKey = "",
   subscriptions: BudgetSubscription[] = [],
-  usdToArsRate: number | null = null
+  usdToArsRate: number | null = null,
+  installments: BudgetInstallment[] = [],
+  installmentPayments: BudgetInstallmentPayment[] = [],
+  todayIso = ""
 ): {
   budgetsWithBalances: BudgetWithBalances[];
   totalAllocatedArs: number;
@@ -341,6 +409,26 @@ export function computeAllBudgetsBalances(
     }
   }
 
+  const instsByBudget = new Map<string, BudgetInstallment[]>();
+  for (const inst of installments) {
+    const list = instsByBudget.get(inst.budget_id);
+    if (list) {
+      list.push(inst);
+    } else {
+      instsByBudget.set(inst.budget_id, [inst]);
+    }
+  }
+
+  const paymentsByInst = new Map<string, BudgetInstallmentPayment[]>();
+  for (const pay of installmentPayments) {
+    const list = paymentsByInst.get(pay.installment_id);
+    if (list) {
+      list.push(pay);
+    } else {
+      paymentsByInst.set(pay.installment_id, [pay]);
+    }
+  }
+
   let totalAllocatedArs = 0;
   let totalCommittedArs = 0;
   let totalSavedUsd = 0;
@@ -350,6 +438,12 @@ export function computeAllBudgetsBalances(
   const budgetsWithBalances = budgets.map((budget) => {
     const spent = spentByBudgetId?.[budget.id] ?? 0;
     const spentMonth = spentThisMonthByBudgetId?.[budget.id] ?? 0;
+    const budgetInsts = instsByBudget.get(budget.id) ?? [];
+    const budgetPayments: BudgetInstallmentPayment[] = [];
+    for (const inst of budgetInsts) {
+      const list = paymentsByInst.get(inst.id);
+      if (list) budgetPayments.push(...list);
+    }
     const result = computeSingleBudgetBalances(
       budget,
       byBudget.get(budget.id) ?? [],
@@ -357,7 +451,10 @@ export function computeAllBudgetsBalances(
       spentMonth,
       currentMonthKey,
       subsByBudget.get(budget.id) ?? [],
-      usdToArsRate
+      usdToArsRate,
+      budgetInsts,
+      budgetPayments,
+      todayIso
     );
     totalAllocatedArs += result.allocatedArs;
     totalCommittedArs += result.committedArs;

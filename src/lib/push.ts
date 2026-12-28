@@ -1,0 +1,304 @@
+import { sendNotification, setVapidDetails } from "web-push";
+import type { BudgetCurrency } from "@/lib/budgets";
+import {
+  formatCurrency,
+  formatUsd,
+  getCurrentArgentinaMonthKey,
+  getTodayArgentinaIsoDate,
+} from "@/lib/format";
+import {
+  computeInstallmentStatus,
+  type BudgetInstallment,
+  type BudgetInstallmentPayment,
+} from "@/lib/installments";
+import {
+  createAdminClient,
+  isSupabaseAdminConfigured,
+} from "@/lib/supabase/admin";
+
+export interface PushSubscriptionRecord {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+
+export interface PushNotificationPayload {
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+  icon?: string;
+}
+
+export function getVapidConfig() {
+  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() ?? "";
+  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim() ?? "";
+  const subject =
+    process.env.VAPID_SUBJECT?.trim() || "mailto:notificaciones@fintrack.app";
+
+  return {
+    publicKey,
+    privateKey,
+    subject,
+    configured: Boolean(publicKey && privateKey),
+  };
+}
+
+let vapidConfigured = false;
+
+function ensureVapidConfigured(): boolean {
+  const { publicKey, privateKey, subject, configured } = getVapidConfig();
+  if (!configured) return false;
+  if (!vapidConfigured) {
+    setVapidDetails(subject, publicKey, privateKey);
+    vapidConfigured = true;
+  }
+  return true;
+}
+
+export async function sendWebPushToSubscriptions(
+  subscriptions: PushSubscriptionRecord[],
+  payload: PushNotificationPayload
+): Promise<{
+  sentCount: number;
+  failedCount: number;
+  expiredSubscriptionIds: string[];
+}> {
+  if (!ensureVapidConfigured()) {
+    return {
+      sentCount: 0,
+      failedCount: subscriptions.length,
+      expiredSubscriptionIds: [],
+    };
+  }
+
+  let sentCount = 0;
+  let failedCount = 0;
+  const expiredSubscriptionIds: string[] = [];
+
+  const body = JSON.stringify({
+    title: payload.title,
+    body: payload.body,
+    url: payload.url ?? "/budgets",
+    tag: payload.tag ?? "fintrack-reminder",
+    icon: payload.icon ?? "/icons/icon-192.png",
+  });
+
+  await Promise.all(
+    subscriptions.map(async (sub) => {
+      try {
+        await sendNotification(
+          {
+            endpoint: sub.endpoint,
+            keys: {
+              p256dh: sub.p256dh,
+              auth: sub.auth,
+            },
+          },
+          body
+        );
+        sentCount += 1;
+      } catch (err) {
+        failedCount += 1;
+        const statusCode =
+          typeof err === "object" && err !== null && "statusCode" in err
+            ? Number((err as { statusCode?: unknown }).statusCode)
+            : 0;
+        if (statusCode === 404 || statusCode === 410) {
+          expiredSubscriptionIds.push(sub.id);
+        }
+      }
+    })
+  );
+
+  return { sentCount, failedCount, expiredSubscriptionIds };
+}
+
+export async function runDueInstallmentReminders(): Promise<{
+  checked: number;
+  notified: number;
+  skipped: boolean;
+  reason?: string;
+}> {
+  if (!isSupabaseAdminConfigured()) {
+    return {
+      checked: 0,
+      notified: 0,
+      skipped: true,
+      reason: "SUPABASE_SERVICE_ROLE_KEY no está configurada.",
+    };
+  }
+
+  if (!ensureVapidConfigured()) {
+    return {
+      checked: 0,
+      notified: 0,
+      skipped: true,
+      reason: "Las claves VAPID no están configuradas.",
+    };
+  }
+
+  const supabase = createAdminClient();
+  const todayIso = getTodayArgentinaIsoDate();
+  const currentMonthKey = getCurrentArgentinaMonthKey();
+
+  const { data: planRows, error: plansError } = await supabase
+    .from("budget_installments")
+    .select(
+      "id, user_id, budget_id, name, installments_count, installment_amount, total_amount, currency, due_day, reminder_enabled, reminder_days_before, payment_method, note, created_at"
+    )
+    .eq("reminder_enabled", true)
+    .not("due_day", "is", null);
+
+  if (plansError || !planRows || planRows.length === 0) {
+    return { checked: 0, notified: 0, skipped: false };
+  }
+
+  const planIds = planRows.map((p) => p.id);
+  const userIds = Array.from(new Set(planRows.map((p) => p.user_id)));
+
+  const [paymentsRes, subsRes, logsRes] = await Promise.all([
+    supabase
+      .from("budget_installment_payments")
+      .select("id, installment_id, installment_number, paid_at, expense_id, created_at")
+      .in("installment_id", planIds),
+    supabase
+      .from("push_subscriptions")
+      .select("id, user_id, endpoint, p256dh, auth")
+      .in("user_id", userIds),
+    supabase
+      .from("installment_reminder_logs")
+      .select("installment_id, due_date")
+      .in("installment_id", planIds),
+  ]);
+
+  const paymentsByPlan = new Map<string, BudgetInstallmentPayment[]>();
+  for (const row of paymentsRes.data ?? []) {
+    const mapped: BudgetInstallmentPayment = {
+      id: row.id,
+      installment_id: row.installment_id,
+      installment_number: Number(row.installment_number),
+      paid_at: row.paid_at,
+      expense_id: row.expense_id ?? null,
+      created_at: row.created_at,
+    };
+    const list = paymentsByPlan.get(mapped.installment_id);
+    if (list) list.push(mapped);
+    else paymentsByPlan.set(mapped.installment_id, [mapped]);
+  }
+
+  const subsByUser = new Map<string, PushSubscriptionRecord[]>();
+  for (const row of subsRes.data ?? []) {
+    const list = subsByUser.get(row.user_id);
+    if (list) list.push(row);
+    else subsByUser.set(row.user_id, [row]);
+  }
+
+  const sentLogKeys = new Set<string>(
+    (logsRes.data ?? []).map((l) => `${l.installment_id}:${l.due_date}`)
+  );
+
+  let notified = 0;
+  const expiredSubIds: string[] = [];
+
+  for (const row of planRows) {
+    const userSubs = subsByUser.get(row.user_id) ?? [];
+    if (userSubs.length === 0) continue;
+
+    const plan: BudgetInstallment = {
+      id: row.id,
+      budget_id: row.budget_id,
+      name: row.name,
+      installments_count: Number(row.installments_count),
+      installment_amount: Number(row.installment_amount),
+      total_amount: Number(row.total_amount),
+      currency: (row.currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
+      due_day: row.due_day !== null ? Number(row.due_day) : null,
+      reminder_enabled: Boolean(row.reminder_enabled),
+      reminder_days_before: Number(row.reminder_days_before ?? 3),
+      payment_method: row.payment_method ?? null,
+      note: row.note ?? null,
+      created_at: row.created_at,
+    };
+
+    const status = computeInstallmentStatus(
+      plan,
+      paymentsByPlan.get(plan.id) ?? [],
+      todayIso,
+      currentMonthKey
+    );
+
+    if (
+      status.isCompleted ||
+      !status.nextDueDate ||
+      status.daysUntilDue === null ||
+      status.nextInstallmentNumber === null
+    ) {
+      continue;
+    }
+
+    // Enviar cuando falta <= reminder_days_before y todavía no venció (incluye el mismo día = 0)
+    if (
+      status.daysUntilDue < 0 ||
+      status.daysUntilDue > plan.reminder_days_before
+    ) {
+      continue;
+    }
+
+    const logKey = `${plan.id}:${status.nextDueDate}`;
+    if (sentLogKeys.has(logKey)) {
+      continue;
+    }
+
+    const formattedAmount =
+      plan.currency === "USD"
+        ? formatUsd(plan.installment_amount)
+        : formatCurrency(plan.installment_amount);
+
+    const title =
+      status.daysUntilDue === 0
+        ? `Hoy vence una cuota · ${plan.name}`
+        : status.daysUntilDue === 1
+          ? `Mañana vence una cuota · ${plan.name}`
+          : `En ${status.daysUntilDue} días vence · ${plan.name}`;
+
+    const body = `Cuota ${status.nextInstallmentNumber}/${plan.installments_count} · ${formattedAmount}${
+      plan.payment_method ? ` (${plan.payment_method})` : ""
+    }`;
+
+    const res = await sendWebPushToSubscriptions(userSubs, {
+      title,
+      body,
+      url: `/budgets/${plan.budget_id}`,
+      tag: `installment-${plan.id}-${status.nextDueDate}`,
+    });
+
+    if (res.expiredSubscriptionIds.length > 0) {
+      expiredSubIds.push(...res.expiredSubscriptionIds);
+    }
+
+    if (res.sentCount > 0) {
+      notified += 1;
+      sentLogKeys.add(logKey);
+      await supabase.from("installment_reminder_logs").upsert(
+        {
+          user_id: row.user_id,
+          installment_id: plan.id,
+          due_date: status.nextDueDate,
+        },
+        { onConflict: "installment_id,due_date" }
+      );
+    }
+  }
+
+  if (expiredSubIds.length > 0) {
+    await supabase
+      .from("push_subscriptions")
+      .delete()
+      .in("id", Array.from(new Set(expiredSubIds)));
+  }
+
+  return { checked: planRows.length, notified, skipped: false };
+}

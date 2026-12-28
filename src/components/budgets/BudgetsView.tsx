@@ -4,10 +4,12 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Bell,
   CalendarClock,
   CheckCircle2,
   ChevronRight,
   DollarSign,
+  Layers,
   PieChart,
   Plus,
   Repeat,
@@ -23,16 +25,26 @@ import {
 } from "@/lib/budgets";
 import type { DolarBlueQuote } from "@/lib/dolar";
 import { formatCurrency, formatUsd } from "@/lib/format";
+import {
+  computeInstallmentStatus,
+  formatDueStatusLabel,
+  type BudgetInstallment,
+  type BudgetInstallmentPayment,
+  type UpcomingInstallmentReminder,
+} from "@/lib/installments";
 
 interface BudgetsViewProps {
   budgets: Budget[];
   movements: BudgetMovement[];
   subscriptions: BudgetSubscription[];
+  installments: BudgetInstallment[];
+  installmentPayments: BudgetInstallmentPayment[];
   totalIncomesArs: number;
   spentByBudgetId: Record<string, number>;
   spentThisMonthByBudgetId: Record<string, number>;
   unallocatedExpensesArs: number;
   currentMonthKey: string;
+  todayIso: string;
   dolarBlue: DolarBlueQuote | null;
   subscriptionUsdRate: number | null;
 }
@@ -41,11 +53,14 @@ export function BudgetsView({
   budgets,
   movements,
   subscriptions,
+  installments,
+  installmentPayments,
   totalIncomesArs,
   spentByBudgetId,
   spentThisMonthByBudgetId,
   unallocatedExpensesArs,
   currentMonthKey,
+  todayIso,
   dolarBlue,
   subscriptionUsdRate,
 }: BudgetsViewProps) {
@@ -68,7 +83,10 @@ export function BudgetsView({
         spentThisMonthByBudgetId,
         currentMonthKey,
         subscriptions,
-        subscriptionUsdRate
+        subscriptionUsdRate,
+        installments,
+        installmentPayments,
+        todayIso
       ),
     [
       budgets,
@@ -78,8 +96,54 @@ export function BudgetsView({
       currentMonthKey,
       subscriptions,
       subscriptionUsdRate,
+      installments,
+      installmentPayments,
+      todayIso,
     ]
   );
+
+  const upcomingReminders = useMemo<UpcomingInstallmentReminder[]>(() => {
+    const budgetById = new Map(budgets.map((b) => [b.id, b]));
+    const paymentsByPlan = new Map<string, BudgetInstallmentPayment[]>();
+    for (const pay of installmentPayments) {
+      const list = paymentsByPlan.get(pay.installment_id);
+      if (list) list.push(pay);
+      else paymentsByPlan.set(pay.installment_id, [pay]);
+    }
+
+    const items: UpcomingInstallmentReminder[] = [];
+    for (const plan of installments) {
+      const budget = budgetById.get(plan.budget_id);
+      if (!budget || budget.kind !== "installments") continue;
+      const status = computeInstallmentStatus(
+        plan,
+        paymentsByPlan.get(plan.id) ?? [],
+        todayIso,
+        currentMonthKey
+      );
+      if (
+        !status.isCompleted &&
+        status.isDueSoon &&
+        status.nextDueDate &&
+        status.daysUntilDue !== null &&
+        status.nextInstallmentNumber !== null
+      ) {
+        items.push({
+          budgetId: budget.id,
+          budgetName: budget.name,
+          budgetColor: budget.color,
+          plan,
+          nextInstallmentNumber: status.nextInstallmentNumber,
+          nextDueDate: status.nextDueDate,
+          daysUntilDue: status.daysUntilDue,
+          isOverdue: status.isOverdue,
+        });
+      }
+    }
+
+    items.sort((a, b) => a.daysUntilDue - b.daysUntilDue);
+    return items;
+  }, [budgets, installments, installmentPayments, todayIso, currentMonthKey]);
 
   const alertedBudgets = useMemo(
     () =>
@@ -221,6 +285,43 @@ export function BudgetsView({
         ) : null}
       </section>
 
+      {/* Alertas de cuotas próximas a vencer */}
+      {upcomingReminders.length > 0 ? (
+        <section
+          aria-label="Próximos vencimientos de cuotas"
+          className="space-y-2"
+        >
+          {upcomingReminders.map((rem) => {
+            const amountLabel =
+              rem.plan.currency === "USD"
+                ? formatUsd(rem.plan.installment_amount)
+                : formatCurrency(rem.plan.installment_amount);
+            return (
+              <Link
+                key={`rem-${rem.plan.id}`}
+                href={`/budgets/${rem.budgetId}`}
+                className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm transition-opacity hover:opacity-90 ${
+                  rem.isOverdue || rem.daysUntilDue === 0
+                    ? "bg-brand-red-soft border-brand-red/25 text-brand-red"
+                    : "bg-warning-soft border-warning/25 text-warning"
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Bell className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    <span className="font-semibold">{rem.plan.name}</span>{" "}
+                    (Cuota {rem.nextInstallmentNumber}/
+                    {rem.plan.installments_count} · {amountLabel}):{" "}
+                    {formatDueStatusLabel(rem.daysUntilDue)}
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0" />
+              </Link>
+            );
+          })}
+        </section>
+      ) : null}
+
       {/* Alertas de límites de gasto */}
       {alertedBudgets.length > 0 ? (
         <section
@@ -297,15 +398,27 @@ export function BudgetsView({
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
             {budgetsWithBalances.map((budget) => {
               const isSubs = budget.kind === "subscriptions";
+              const isInst = budget.kind === "installments";
               const monthDone =
                 !isSubs &&
+                !isInst &&
                 Boolean(budget.effectiveMonthlyAmount) &&
                 budget.monthlyProgress !== null &&
                 budget.monthlyProgress >= 100;
 
+              const instAllDone =
+                isInst &&
+                budget.installmentsTotalPlansCount > 0 &&
+                budget.installmentsRemainingCount === 0;
+
               const hasLimitAlert =
                 budget.limitStatus === "exceeded" ||
                 budget.limitStatus === "warning";
+
+              const hasUpcomingDue =
+                isInst &&
+                budget.installmentsUpcomingCount > 0 &&
+                budget.nextUpcomingDueDays !== null;
 
               const accumParts: string[] = [];
               if (budget.allocatedArs !== 0) {
@@ -319,26 +432,50 @@ export function BudgetsView({
                   ? accumParts.join(" · ")
                   : formatCurrency(0);
 
-              // Show at most one slim bar: limit alert takes priority, otherwise goal or normal limit
+              // Show at most one slim bar: limit alert takes priority, otherwise installments progress, goal, or normal limit
               const barPct = hasLimitAlert
                 ? budget.limitProgress
-                : budget.goal_amount && budget.goalProgress !== null
-                  ? budget.goalProgress
-                  : budget.spending_limit && budget.limitProgress !== null
-                    ? budget.limitProgress
-                    : null;
+                : isInst && budget.installmentsProgressPct !== null
+                  ? budget.installmentsProgressPct
+                  : budget.goal_amount && budget.goalProgress !== null
+                    ? budget.goalProgress
+                    : budget.spending_limit && budget.limitProgress !== null
+                      ? budget.limitProgress
+                      : null;
 
               const barColor = hasLimitAlert
                 ? budget.limitStatus === "exceeded"
                   ? "var(--brand-red)"
                   : "var(--warning)"
-                : budget.color;
+                : instAllDone
+                  ? "var(--income)"
+                  : budget.color;
 
               const badgeText = hasLimitAlert
                 ? `Límite ${Math.round(budget.limitProgress ?? 0)}%`
-                : budget.goal_amount && budget.goalProgress !== null
-                  ? `Meta ${Math.round(budget.goalProgress)}%`
-                  : null;
+                : hasUpcomingDue && budget.nextUpcomingDueDays !== null
+                  ? budget.nextUpcomingDueDays < 0
+                    ? "Vencida"
+                    : budget.nextUpcomingDueDays === 0
+                      ? "Hoy"
+                      : `En ${budget.nextUpcomingDueDays}d`
+                  : isInst && budget.installmentsTotalCount > 0
+                    ? `${budget.installmentsPaidCount}/${budget.installmentsTotalCount}`
+                    : budget.goal_amount && budget.goalProgress !== null
+                      ? `Meta ${Math.round(budget.goalProgress)}%`
+                      : null;
+
+              const badgeClass = hasLimitAlert
+                ? budget.limitStatus === "exceeded"
+                  ? "text-brand-red"
+                  : "text-warning"
+                : hasUpcomingDue && budget.nextUpcomingDueDays !== null
+                  ? budget.nextUpcomingDueDays <= 0
+                    ? "text-brand-red"
+                    : "text-warning"
+                  : instAllDone
+                    ? "text-income"
+                    : "text-muted";
 
               const footerLeftText = isSubs
                 ? budget.subscriptionsCount > 0
@@ -346,9 +483,19 @@ export function BudgetsView({
                       budget.subscriptionsCount === 1 ? "servicio" : "servicios"
                     }${budget.subscriptionsUsdSum > 0 ? ` · ${formatUsd(budget.subscriptionsUsdSum)}` : ""}`
                   : "Tocá para agregar servicios"
-                : budget.effectiveMonthlyAmount
-                  ? `Acum.: ${accumText}`
-                  : "Sin aporte mensual";
+                : isInst
+                  ? budget.installmentsTotalPlansCount === 0
+                    ? "Tocá para cargar compras"
+                    : budget.installmentsRemainingCount === 0
+                      ? "Todas las cuotas pagas"
+                      : `${budget.installmentsActivePlansCount} ${
+                          budget.installmentsActivePlansCount === 1
+                            ? "compra"
+                            : "compras"
+                        } · faltan ${budget.installmentsRemainingCount}`
+                  : budget.effectiveMonthlyAmount
+                    ? `Acum.: ${accumText}`
+                    : "Sin aporte mensual";
 
               return (
                 <Link
@@ -373,6 +520,12 @@ export function BudgetsView({
                             style={{ color: budget.color }}
                             aria-hidden="true"
                           />
+                        ) : isInst ? (
+                          <Layers
+                            className="h-3.5 w-3.5 shrink-0"
+                            style={{ color: budget.color }}
+                            aria-hidden="true"
+                          />
                         ) : (
                           <span
                             className="h-2 w-2 rounded-full shrink-0"
@@ -386,17 +539,19 @@ export function BudgetsView({
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        {monthDone ? (
+                        {monthDone || instAllDone ? (
                           <CheckCircle2
                             className="h-3.5 w-3.5 text-income"
-                            aria-label="Mes cumplido"
+                            aria-label={
+                              instAllDone ? "Todo pago" : "Mes cumplido"
+                            }
                           />
                         ) : null}
                         <ChevronRight className="h-3.5 w-3.5 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
                       </div>
                     </div>
 
-                    {/* Monto principal: Aporte mensual (o suma de suscripciones) */}
+                    {/* Monto principal: Aporte mensual (o suma de suscripciones / cuotas) */}
                     <div>
                       {budget.effectiveMonthlyAmount ? (
                         <p className="text-lg sm:text-xl font-bold tracking-tight tabular-nums text-foreground truncate">
@@ -407,7 +562,7 @@ export function BudgetsView({
                             / mes
                           </span>
                         </p>
-                      ) : isSubs ? (
+                      ) : isSubs || isInst ? (
                         <p className="text-base sm:text-lg font-bold tracking-tight tabular-nums text-muted truncate">
                           {formatCurrency(0)}
                           <span className="text-[11px] font-medium text-muted ml-1">
@@ -421,22 +576,14 @@ export function BudgetsView({
                       )}
                     </div>
 
-                    {/* Footer compacto: Acumulado o cantidad de servicios + barra sutil opcional */}
+                    {/* Footer compacto */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-1.5 text-[11px] tabular-nums">
                         <span className="text-muted truncate">
                           {footerLeftText}
                         </span>
                         {badgeText ? (
-                          <span
-                            className={`font-semibold shrink-0 ${
-                              budget.limitStatus === "exceeded"
-                                ? "text-brand-red"
-                                : budget.limitStatus === "warning"
-                                  ? "text-warning"
-                                  : "text-muted"
-                            }`}
-                          >
+                          <span className={`font-semibold shrink-0 ${badgeClass}`}>
                             {badgeText}
                           </span>
                         ) : null}
