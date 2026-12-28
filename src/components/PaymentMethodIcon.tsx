@@ -1,6 +1,7 @@
 import {
   Banknote,
   CreditCard,
+  DollarSign,
   Landmark,
   Smartphone,
   Wallet,
@@ -21,6 +22,8 @@ export function PaymentMethodIcon({
   switch (kind) {
     case "cash":
       return <Banknote className={className} />;
+    case "dollar":
+      return <DollarSign className={className} />;
     case "card":
       return <CreditCard className={className} />;
     case "wallet-app":

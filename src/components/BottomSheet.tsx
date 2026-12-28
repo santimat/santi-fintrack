@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 
 const EXIT_DURATION_MS = 230;
+const MOBILE_MAX_WIDTH = 640;
+const DRAG_START_THRESHOLD_PX = 8;
+const DISMISS_DISTANCE_PX = 95;
+const DISMISS_FLICK_DISTANCE_PX = 45;
+const DISMISS_FLICK_VELOCITY_PX_MS = 0.45;
 
 interface BottomSheetProps {
   open: boolean;
@@ -23,15 +28,50 @@ export function BottomSheet({
   children,
 }: BottomSheetProps) {
   const titleId = useId();
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const handleRef = useRef<HTMLDivElement | null>(null);
+
   const [rendered, setRendered] = useState(open);
+  const [hasEntered, setHasEntered] = useState(false);
+  const [dragY, setDragY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dismissedBySwipe, setDismissedBySwipe] = useState(false);
+
+  const touchStateRef = useRef<{
+    active: boolean;
+    startedInHandle: boolean;
+    dragging: boolean;
+    startX: number;
+    startY: number;
+    startTime: number;
+    currentY: number;
+  }>({
+    active: false,
+    startedInHandle: false,
+    dragging: false,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    currentY: 0,
+  });
 
   if (open && !rendered) {
     setRendered(true);
+    setHasEntered(false);
+    setDragY(0);
+    setIsDragging(false);
+    setDismissedBySwipe(false);
   }
 
   useEffect(() => {
     if (open || !rendered) return;
-    const timer = window.setTimeout(() => setRendered(false), EXIT_DURATION_MS);
+    const timer = window.setTimeout(() => {
+      setRendered(false);
+      setHasEntered(false);
+      setDragY(0);
+      setIsDragging(false);
+      setDismissedBySwipe(false);
+    }, EXIT_DURATION_MS);
     return () => window.clearTimeout(timer);
   }, [open, rendered]);
 
@@ -54,16 +94,170 @@ export function BottomSheet({
     };
   }, [open, disabled, onClose]);
 
+  const finishSwipe = useCallback(() => {
+    const state = touchStateRef.current;
+    if (!state.active) return;
+
+    const wasDragging = state.dragging;
+    const deltaY = state.currentY;
+    const elapsedMs = Math.max(1, performance.now() - state.startTime);
+    const velocity = deltaY / elapsedMs;
+
+    state.active = false;
+    state.dragging = false;
+    state.currentY = 0;
+
+    if (!wasDragging) return;
+
+    setIsDragging(false);
+
+    const shouldClose =
+      !disabled &&
+      (deltaY >= DISMISS_DISTANCE_PX ||
+        (deltaY >= DISMISS_FLICK_DISTANCE_PX &&
+          velocity >= DISMISS_FLICK_VELOCITY_PX_MS));
+
+    if (shouldClose) {
+      setDismissedBySwipe(true);
+      onClose();
+    } else {
+      setDragY(0);
+    }
+  }, [disabled, onClose]);
+
+  useEffect(() => {
+    if (!rendered || !open) return;
+    const sheetEl = sheetRef.current;
+    if (!sheetEl) return;
+
+    function onTouchStart(e: TouchEvent) {
+      if (disabled || e.touches.length !== 1) return;
+      if (window.innerWidth >= MOBILE_MAX_WIDTH) return;
+
+      const touch = e.touches[0];
+      const target = e.target as Node | null;
+      const startedInHandle = Boolean(
+        handleRef.current && target && handleRef.current.contains(target)
+      );
+
+      if (!startedInHandle && sheetEl && sheetEl.scrollTop > 0) {
+        touchStateRef.current.active = false;
+        return;
+      }
+
+      touchStateRef.current = {
+        active: true,
+        startedInHandle,
+        dragging: false,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startTime: performance.now(),
+        currentY: 0,
+      };
+    }
+
+    function onTouchMove(e: TouchEvent) {
+      const state = touchStateRef.current;
+      if (!state.active || e.touches.length !== 1) return;
+
+      const touch = e.touches[0];
+      const deltaX = touch.clientX - state.startX;
+      const deltaY = touch.clientY - state.startY;
+
+      if (!state.dragging) {
+        // Si el usuario desliza hacia arriba o en horizontal, dejamos el scroll normal
+        if (deltaY < 0 || Math.abs(deltaX) > Math.abs(deltaY)) {
+          if (!state.startedInHandle) {
+            state.active = false;
+          }
+          return;
+        }
+
+        if (deltaY < DRAG_START_THRESHOLD_PX) return;
+
+        if (!state.startedInHandle && sheetEl && sheetEl.scrollTop > 0) {
+          state.active = false;
+          return;
+        }
+
+        state.dragging = true;
+        setHasEntered(true);
+        setIsDragging(true);
+      }
+
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+
+      const nextY = Math.max(0, deltaY);
+      state.currentY = nextY;
+      setDragY(nextY);
+    }
+
+    function onTouchEnd() {
+      finishSwipe();
+    }
+
+    sheetEl.addEventListener("touchstart", onTouchStart, { passive: true });
+    sheetEl.addEventListener("touchmove", onTouchMove, { passive: false });
+    sheetEl.addEventListener("touchend", onTouchEnd, { passive: true });
+    sheetEl.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      sheetEl.removeEventListener("touchstart", onTouchStart);
+      sheetEl.removeEventListener("touchmove", onTouchMove);
+      sheetEl.removeEventListener("touchend", onTouchEnd);
+      sheetEl.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [rendered, open, disabled, finishSwipe]);
+
   if (!rendered) return null;
 
   const isClosing = !open;
 
+  const sheetAnimationClass = isClosing
+    ? dismissedBySwipe
+      ? ""
+      : "animate-sheet-modal-out"
+    : hasEntered
+      ? ""
+      : "animate-sheet-modal";
+
+  const sheetStyle: React.CSSProperties | undefined =
+    dismissedBySwipe && isClosing
+      ? {
+          transform: "translateY(100%)",
+          transition: `transform ${EXIT_DURATION_MS}ms cubic-bezier(0.4, 0, 1, 1)`,
+        }
+      : isDragging
+        ? {
+            transform: `translateY(${dragY}px)`,
+            transition: "none",
+          }
+        : dragY > 0 || hasEntered
+          ? {
+              transform: `translateY(${dragY}px)`,
+              transition: "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+            }
+          : undefined;
+
+  const backdropStyle: React.CSSProperties | undefined =
+    isDragging && dragY > 0
+      ? {
+          opacity: Math.max(0.2, 1 - dragY / 360),
+          transition: "none",
+        }
+      : undefined;
+
   return (
     <div
+      style={backdropStyle}
       className={`${
         isClosing
           ? "animate-backdrop-fade-out pointer-events-none"
-          : "animate-backdrop-fade"
+          : isDragging
+            ? ""
+            : "animate-backdrop-fade"
       } fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] sm:p-4`}
       role="dialog"
       aria-modal="true"
@@ -75,36 +269,42 @@ export function BottomSheet({
       }}
     >
       <div
-        className={`${
-          isClosing ? "animate-sheet-modal-out" : "animate-sheet-modal"
-        } w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-surface border border-border px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:pt-5 sm:pb-6 shadow-2xl max-h-[calc(100dvh-var(--pwa-top-inset)-1.5rem)] overflow-y-auto`}
+        ref={sheetRef}
+        style={sheetStyle}
+        onAnimationEnd={() => {
+          if (open) setHasEntered(true);
+        }}
+        className={`${sheetAnimationClass} w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-surface border border-border px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:pt-5 sm:pb-6 shadow-2xl max-h-[calc(100dvh-var(--pwa-top-inset)-1.5rem)] overflow-y-auto overscroll-y-contain`}
       >
-        {/* Handle visual móvil */}
-        <div className="sm:hidden flex justify-center pb-3" aria-hidden="true">
-          <span className="h-1 w-10 rounded-full bg-border" />
-        </div>
-
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2
-              id={titleId}
-              className="text-lg font-bold tracking-tight text-foreground"
-            >
-              {title}
-            </h2>
-            {description ? (
-              <p className="text-xs text-muted mt-0.5">{description}</p>
-            ) : null}
+        {/* Zona superior arrastrable (handle + header) en móvil */}
+        <div ref={handleRef} className="touch-none sm:touch-auto">
+          {/* Handle visual móvil */}
+          <div className="sm:hidden flex justify-center pb-3" aria-hidden="true">
+            <span className="h-1 w-10 rounded-full bg-border" />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={disabled || isClosing}
-            aria-label="Cerrar"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
-          >
-            <X className="h-4 w-4" />
-          </button>
+
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2
+                id={titleId}
+                className="text-lg font-bold tracking-tight text-foreground"
+              >
+                {title}
+              </h2>
+              {description ? (
+                <p className="text-xs text-muted mt-0.5">{description}</p>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={disabled || isClosing}
+              aria-label="Cerrar"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="mt-5">{children}</div>

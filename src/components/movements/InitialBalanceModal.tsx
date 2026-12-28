@@ -14,7 +14,7 @@ import { normalizeTagKey } from "@/lib/incomes";
 import type { InitialBalance } from "@/lib/initial-balances";
 import {
   mergePaymentMethodSuggestions,
-  SUGGESTED_INCOME_PAYMENT_METHODS,
+  SUGGESTED_INITIAL_BALANCE_PAYMENT_METHODS,
 } from "@/lib/payment-methods";
 
 const INITIAL_STATE: InitialBalanceActionState = {
@@ -62,14 +62,17 @@ export function InitialBalanceModal({
     }
   }, [state, onClose]);
 
-  const paymentSuggestions = useMemo(
-    () =>
-      mergePaymentMethodSuggestions(
-        SUGGESTED_INCOME_PAYMENT_METHODS,
-        existingPaymentMethods
-      ),
-    [existingPaymentMethods]
-  );
+  const paymentSuggestions = useMemo(() => {
+    const extras = [
+      ...existingPaymentMethods,
+      ...(editingBalance?.payment_method ? [editingBalance.payment_method] : []),
+      ...(defaultPaymentMethod ? [defaultPaymentMethod] : []),
+    ];
+    return mergePaymentMethodSuggestions(
+      SUGGESTED_INITIAL_BALANCE_PAYMENT_METHODS,
+      extras
+    );
+  }, [existingPaymentMethods, editingBalance, defaultPaymentMethod]);
 
   const normalizedPaymentMethod = normalizeTagKey(paymentMethod);
 
@@ -106,33 +109,14 @@ export function InitialBalanceModal({
           </div>
         ) : null}
 
-        {/* Medio / Cuenta */}
+        {/* Medio / Cuenta (selección cerrada para mantener consistencia) */}
         <div className="space-y-2">
-          <label
-            htmlFor="initial-balance-method"
-            className="block text-xs font-medium text-foreground"
-          >
+          <input type="hidden" name="payment_method" value={paymentMethod} />
+          <span className="block text-xs font-medium text-foreground">
             Medio de pago / Cuenta
-          </label>
-          <div className="relative">
-            <PaymentMethodIcon
-              method={paymentMethod}
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted"
-            />
-            <input
-              id="initial-balance-method"
-              name="payment_method"
-              type="text"
-              required
-              autoComplete="off"
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value)}
-              placeholder="Ej: Mercado Pago, Efectivo, Banco..."
-              className="w-full h-11 pl-10 pr-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
-            />
-          </div>
+          </span>
 
-          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-0.5">
+          <div className="grid grid-cols-2 gap-2">
             {paymentSuggestions.map((method) => {
               const selected =
                 normalizeTagKey(method) === normalizedPaymentMethod;
@@ -140,22 +124,31 @@ export function InitialBalanceModal({
                 <button
                   key={method}
                   type="button"
-                  onClick={() => setPaymentMethod(selected ? "" : method)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                  onClick={() => setPaymentMethod(method)}
+                  aria-pressed={selected}
+                  className={`inline-flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer text-left min-w-0 ${
                     selected
-                      ? "bg-foreground text-background"
-                      : "bg-pill text-foreground hover:bg-border"
+                      ? "bg-foreground text-background border-foreground shadow-xs"
+                      : "bg-background text-foreground border-border hover:bg-pill"
                   }`}
                 >
                   <PaymentMethodIcon
                     method={method}
-                    className="h-3 w-3 shrink-0"
+                    className={`h-4 w-4 shrink-0 ${
+                      selected ? "text-background" : "text-muted"
+                    }`}
                   />
-                  <span>{method}</span>
+                  <span className="truncate">{method}</span>
                 </button>
               );
             })}
           </div>
+
+          {!paymentMethod ? (
+            <p className="text-[11px] text-muted">
+              Elegí un medio de pago para asignarle su saldo inicial.
+            </p>
+          ) : null}
 
           {existingMatch ? (
             <div className="flex items-start gap-2 rounded-xl bg-pill/80 border border-border px-3 py-2 text-xs text-muted">
@@ -240,7 +233,7 @@ export function InitialBalanceModal({
             </button>
             <button
               type="submit"
-              disabled={isPending}
+              disabled={isPending || !paymentMethod}
               className="h-11 px-5 rounded-xl bg-foreground text-background text-sm font-medium flex items-center justify-center gap-2 hover:bg-ink-soft active:scale-[0.99] transition-all disabled:opacity-60 cursor-pointer"
             >
               {isPending ? (

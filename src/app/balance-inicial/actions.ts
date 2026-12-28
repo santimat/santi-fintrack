@@ -18,7 +18,7 @@ function validateInitialBalanceFields(formData: FormData) {
 
   if (!rawPaymentMethod) {
     return {
-      error: "Elegí o escribí un medio de pago (ej: Efectivo, Mercado Pago).",
+      error: "Elegí un medio de pago (ej: Efectivo, Mercado Pago, Dólares).",
     } as const;
   }
 

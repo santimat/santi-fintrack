@@ -3,12 +3,22 @@ import { normalizeTagKey, type Income } from "@/lib/incomes";
 
 export const SUGGESTED_INCOME_PAYMENT_METHODS = [
   "Mercado Pago",
+  "Mercado Pago Reservas",
   "Efectivo",
   "Transferencia / Banco",
 ] as const;
 
+export const SUGGESTED_INITIAL_BALANCE_PAYMENT_METHODS = [
+  "Mercado Pago",
+  "Reservas (MP)",
+  "Efectivo",
+  "Transferencia / Banco",
+  "Dólares",
+] as const;
+
 export const SUGGESTED_EXPENSE_PAYMENT_METHODS = [
   "Mercado Pago",
+  "Mercado Pago Reservas",
   "Efectivo",
   "Transferencia / Banco",
   "Tarjeta de débito",
@@ -23,6 +33,7 @@ export const UNSPECIFIED_PAYMENT_METHOD_LABEL = "Sin especificar";
 export type PaymentMethodIconKind =
   | "wallet-app"
   | "cash"
+  | "dollar"
   | "bank"
   | "card"
   | "default";
@@ -40,6 +51,14 @@ export function getPaymentMethodIconKind(
 ): PaymentMethodIconKind {
   const normalized = normalizeTagKey(paymentMethod ?? "");
   if (!normalized) return "default";
+
+  if (
+    normalized.includes("dólar") ||
+    normalized.includes("dolar") ||
+    normalized.includes("usd")
+  ) {
+    return "dollar";
+  }
 
   if (
     normalized.includes("efectivo") ||
