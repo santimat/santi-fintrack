@@ -10,6 +10,10 @@ import {
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import {
+  buildTransactionOriginsMap,
+  fetchTransactionOriginSources,
+} from "@/lib/transaction-origins";
+import {
   mapReserveRow,
   mapTransactionRow,
   mapWalletRow,
@@ -44,7 +48,7 @@ async function WalletDetailContent({ id }: { id: string }) {
   }
 
   const supabase = await createClient();
-  const [walletsRes, reservesRes, txsRes] = await Promise.all([
+  const [walletsRes, reservesRes, txsRes, originSources] = await Promise.all([
     supabase
       .from("wallets")
       .select(
@@ -64,6 +68,7 @@ async function WalletDetailContent({ id }: { id: string }) {
       )
       .order("transaction_date", { ascending: false })
       .order("created_at", { ascending: false }),
+    fetchTransactionOriginSources(supabase),
   ]);
 
   const wallets = (walletsRes.data ?? []).map((r) =>
@@ -74,6 +79,14 @@ async function WalletDetailContent({ id }: { id: string }) {
     notFound();
   }
 
+  const mappedTransactions = (txsRes.data ?? []).map((r) =>
+    mapTransactionRow(r as Record<string, unknown>)
+  );
+  const originsByTxId = buildTransactionOriginsMap(
+    mappedTransactions,
+    originSources
+  );
+
   return (
     <WalletDetailView
       walletId={id}
@@ -81,9 +94,8 @@ async function WalletDetailContent({ id }: { id: string }) {
       reserves={(reservesRes.data ?? []).map((r) =>
         mapReserveRow(r as Record<string, unknown>)
       )}
-      transactions={(txsRes.data ?? []).map((r) =>
-        mapTransactionRow(r as Record<string, unknown>)
-      )}
+      transactions={mappedTransactions}
+      originsByTxId={originsByTxId}
       currentMonthKey={currentMonthKey}
       todayIso={todayIso}
     />

@@ -25,6 +25,7 @@ interface TransactionRowProps {
   /** Opcional: para destacar el signo respecto a una billetera o reserva específica */
   perspectiveWalletId?: string;
   perspectiveReserveId?: string;
+  onSelect?: (tx: Transaction) => void;
   onEdit?: (tx: Transaction) => void;
   onDelete?: (tx: Transaction) => void;
 }
@@ -39,6 +40,7 @@ export function TransactionRow({
   reservesById,
   perspectiveWalletId,
   perspectiveReserveId,
+  onSelect,
   onEdit,
   onDelete,
 }: TransactionRowProps) {
@@ -99,7 +101,24 @@ export function TransactionRow({
   }
 
   return (
-    <div className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-background/50 transition-colors">
+    <div
+      role={onSelect ? "button" : undefined}
+      tabIndex={onSelect ? 0 : undefined}
+      onClick={onSelect ? () => onSelect(tx) : undefined}
+      onKeyDown={
+        onSelect
+          ? (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onSelect(tx);
+              }
+            }
+          : undefined
+      }
+      className={`flex items-center justify-between gap-3 px-4 py-3 hover:bg-background/50 transition-colors ${
+        onSelect ? "cursor-pointer focus-visible:outline-none focus-visible:bg-background/70" : ""
+      }`}
+    >
       <div className="flex items-start gap-3 min-w-0 flex-1">
         <span
           className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${iconBg}`}
@@ -181,7 +200,10 @@ export function TransactionRow({
             {onEdit && tx.type !== "adjustment" ? (
               <button
                 type="button"
-                onClick={() => onEdit(tx)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit(tx);
+                }}
                 aria-label="Editar transacción"
                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer"
               >
@@ -191,7 +213,10 @@ export function TransactionRow({
             {onDelete ? (
               <button
                 type="button"
-                onClick={() => onDelete(tx)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDelete(tx);
+                }}
                 aria-label="Eliminar transacción"
                 className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-brand-red-soft hover:text-brand-red transition-colors cursor-pointer"
               >

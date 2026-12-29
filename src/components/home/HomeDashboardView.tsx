@@ -25,6 +25,7 @@ import { useHeaderAction } from "@/components/HeaderActionContext";
 import { HorizontalCardCarousel } from "@/components/HorizontalCardCarousel";
 import { ConfirmScheduledIncomeModal } from "@/components/scheduled-incomes/ConfirmScheduledIncomeModal";
 import { WalletIcon } from "@/components/WalletIcon";
+import { TransactionDetailModal } from "@/components/transactions/TransactionDetailModal";
 import {
   TransactionFormModal,
   type TransactionFormPrefill,
@@ -48,6 +49,7 @@ import {
   type ScheduledIncomeDueItem,
   type ScheduledIncomeOccurrence,
 } from "@/lib/scheduled-incomes";
+import type { TransactionOrigin } from "@/lib/transaction-origins";
 import {
   getMonthLabel,
   groupTransactionsByMonth,
@@ -72,6 +74,7 @@ interface HomeDashboardViewProps {
   installmentPayments: InstallmentPayment[];
   scheduledIncomes: ScheduledIncome[];
   scheduledIncomeOccurrences: ScheduledIncomeOccurrence[];
+  originsByTxId: Record<string, TransactionOrigin>;
   currentMonthKey: string;
   todayIso: string;
   usdRate: number | null;
@@ -85,6 +88,7 @@ export function HomeDashboardView({
   installmentPayments,
   scheduledIncomes,
   scheduledIncomeOccurrences,
+  originsByTxId,
   currentMonthKey,
   todayIso,
   usdRate,
@@ -98,6 +102,7 @@ export function HomeDashboardView({
   const [txDefaultDate, setTxDefaultDate] = useState(todayIso);
   const [txPrefill, setTxPrefill] = useState<TransactionFormPrefill>({});
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null);
 
   const [walletModalOpen, setWalletModalOpen] = useState(false);
@@ -108,6 +113,11 @@ export function HomeDashboardView({
   const [confirmSiModalKey, setConfirmSiModalKey] = useState(0);
   const [skippingScheduledIncome, setSkippingScheduledIncome] =
     useState<ScheduledIncomeDueItem | null>(null);
+
+  const activeScheduledIncomesCount = useMemo(
+    () => scheduledIncomes.filter((s) => s.active).length,
+    [scheduledIncomes]
+  );
 
   const pendingScheduledIncomes = useMemo(
     () =>
@@ -367,8 +377,8 @@ export function HomeDashboardView({
             <CalendarClock className="h-3.5 w-3.5 text-brand-green shrink-0" />
             <span className="truncate">
               Ingresos programados
-              {scheduledIncomes.length > 0
-                ? ` (${scheduledIncomes.length} ${scheduledIncomes.length === 1 ? "activo" : "activos"})`
+              {activeScheduledIncomesCount > 0
+                ? ` (${activeScheduledIncomesCount} ${activeScheduledIncomesCount === 1 ? "activo" : "activos"})`
                 : " · Becas, sueldos y cobros esperados"}
             </span>
           </span>
@@ -774,6 +784,7 @@ export function HomeDashboardView({
                       transaction={tx}
                       walletsById={ledger.walletsById}
                       reservesById={ledger.reservesById}
+                      onSelect={setSelectedTx}
                       onEdit={(item) => {
                         setEditingTx(item);
                         setTxPrefill({});
@@ -789,6 +800,21 @@ export function HomeDashboardView({
           </div>
         )}
       </section>
+
+      <TransactionDetailModal
+        transaction={selectedTx}
+        walletsById={ledger.walletsById}
+        reservesById={ledger.reservesById}
+        origin={selectedTx ? originsByTxId[selectedTx.id] ?? null : null}
+        onClose={() => setSelectedTx(null)}
+        onEdit={(item) => {
+          setEditingTx(item);
+          setTxPrefill({});
+          setTxModalKey((k) => k + 1);
+          setTxModalOpen(true);
+        }}
+        onDelete={setTxToDelete}
+      />
 
       <TransactionFormModal
         key={`tx-${txModalKey}`}

@@ -25,6 +25,7 @@ import {
   useHeaderBack,
 } from "@/components/HeaderActionContext";
 import { WalletIcon } from "@/components/WalletIcon";
+import { TransactionDetailModal } from "@/components/transactions/TransactionDetailModal";
 import {
   TransactionFormModal,
   type TransactionFormPrefill,
@@ -37,6 +38,7 @@ import {
   groupTransactionsByMonth,
   summarizeTransactionsByCategory,
 } from "@/lib/transactions";
+import type { TransactionOrigin } from "@/lib/transaction-origins";
 import {
   computeLedgerState,
   type Reserve,
@@ -49,6 +51,7 @@ interface WalletDetailViewProps {
   wallets: Wallet[];
   reserves: Reserve[];
   transactions: Transaction[];
+  originsByTxId: Record<string, TransactionOrigin>;
   currentMonthKey: string;
   todayIso: string;
 }
@@ -58,6 +61,7 @@ export function WalletDetailView({
   wallets,
   reserves,
   transactions,
+  originsByTxId,
   currentMonthKey,
   todayIso,
 }: WalletDetailViewProps) {
@@ -70,6 +74,7 @@ export function WalletDetailView({
   const [defaultDate, setDefaultDate] = useState(todayIso);
   const [txPrefill, setTxPrefill] = useState<TransactionFormPrefill>({});
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null);
 
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -487,6 +492,7 @@ export function WalletDetailView({
                       walletsById={ledger.walletsById}
                       reservesById={ledger.reservesById}
                       perspectiveWalletId={walletId}
+                      onSelect={setSelectedTx}
                       onEdit={(item) => {
                         setEditingTx(item);
                         setTxPrefill({});
@@ -502,6 +508,22 @@ export function WalletDetailView({
           </div>
         )}
       </section>
+
+      <TransactionDetailModal
+        transaction={selectedTx}
+        walletsById={ledger.walletsById}
+        reservesById={ledger.reservesById}
+        origin={selectedTx ? originsByTxId[selectedTx.id] ?? null : null}
+        perspectiveWalletId={walletId}
+        onClose={() => setSelectedTx(null)}
+        onEdit={(item) => {
+          setEditingTx(item);
+          setTxPrefill({});
+          setTxModalKey((k) => k + 1);
+          setTxModalOpen(true);
+        }}
+        onDelete={setTxToDelete}
+      />
 
       <TransactionFormModal
         key={`tx-${txModalKey}`}

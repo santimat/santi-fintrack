@@ -14,6 +14,7 @@ import {
   mapScheduledIncomeOccurrenceRow,
   mapScheduledIncomeRow,
 } from "@/lib/scheduled-incomes";
+import { buildTransactionOriginsMap } from "@/lib/transaction-origins";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -49,6 +50,7 @@ async function HomeLoader() {
         installmentPayments={[]}
         scheduledIncomes={[]}
         scheduledIncomeOccurrences={[]}
+        originsByTxId={{}}
         currentMonthKey={currentMonthKey}
         todayIso={todayIso}
         usdRate={null}
@@ -64,6 +66,7 @@ async function HomeLoader() {
     txsRes,
     installmentsRes,
     paymentsRes,
+    subsRes,
     scheduledIncomesRes,
     scheduledIncomeOccsRes,
     dollarRates,
@@ -95,12 +98,12 @@ async function HomeLoader() {
     supabase
       .from("installment_payments")
       .select("id, installment_id, installment_number, paid_at, transaction_id, created_at"),
+    supabase.from("subscriptions").select("id, name"),
     supabase
       .from("scheduled_incomes")
       .select(
         "id, name, category, amount, currency, wallet_id, reserve_id, start_date, frequency_unit, frequency_interval, total_occurrences, active, reminder_enabled, note, created_at, updated_at"
-      )
-      .eq("active", true),
+      ),
     supabase
       .from("scheduled_income_occurrences")
       .select(
@@ -112,23 +115,43 @@ async function HomeLoader() {
   const usdRate =
     dollarRates.dolarTarjeta?.venta ?? dollarRates.dolarBlue?.venta ?? null;
 
+  const mappedTransactions = (txsRes.data ?? []).map((r) =>
+    mapTransactionRow(r as Record<string, unknown>)
+  );
+  const mappedInstallments = (installmentsRes.data ?? []).map((r) =>
+    mapInstallmentRow(r as Record<string, unknown>)
+  );
+  const mappedInstallmentPayments = (paymentsRes.data ?? []).map((r) =>
+    mapInstallmentPaymentRow(r as Record<string, unknown>)
+  );
+  const mappedScheduledIncomes = (scheduledIncomesRes.data ?? []).map((r) =>
+    mapScheduledIncomeRow(r as Record<string, unknown>)
+  );
+  const mappedScheduledIncomeOccs = (scheduledIncomeOccsRes.data ?? []).map(
+    (r) => mapScheduledIncomeOccurrenceRow(r as Record<string, unknown>)
+  );
+
+  const originsByTxId = buildTransactionOriginsMap(mappedTransactions, {
+    subscriptions: (subsRes.data ?? []).map((r) => ({
+      id: String(r.id),
+      name: String(r.name ?? ""),
+    })),
+    installments: mappedInstallments,
+    installmentPayments: mappedInstallmentPayments,
+    scheduledIncomes: mappedScheduledIncomes,
+    scheduledIncomeOccurrences: mappedScheduledIncomeOccs,
+  });
+
   return (
     <HomeDashboardView
       wallets={(walletsRes.data ?? []).map((r) => mapWalletRow(r as Record<string, unknown>))}
       reserves={(reservesRes.data ?? []).map((r) => mapReserveRow(r as Record<string, unknown>))}
-      transactions={(txsRes.data ?? []).map((r) => mapTransactionRow(r as Record<string, unknown>))}
-      installments={(installmentsRes.data ?? []).map((r) =>
-        mapInstallmentRow(r as Record<string, unknown>)
-      )}
-      installmentPayments={(paymentsRes.data ?? []).map((r) =>
-        mapInstallmentPaymentRow(r as Record<string, unknown>)
-      )}
-      scheduledIncomes={(scheduledIncomesRes.data ?? []).map((r) =>
-        mapScheduledIncomeRow(r as Record<string, unknown>)
-      )}
-      scheduledIncomeOccurrences={(scheduledIncomeOccsRes.data ?? []).map((r) =>
-        mapScheduledIncomeOccurrenceRow(r as Record<string, unknown>)
-      )}
+      transactions={mappedTransactions}
+      installments={mappedInstallments}
+      installmentPayments={mappedInstallmentPayments}
+      scheduledIncomes={mappedScheduledIncomes}
+      scheduledIncomeOccurrences={mappedScheduledIncomeOccs}
+      originsByTxId={originsByTxId}
       currentMonthKey={currentMonthKey}
       todayIso={todayIso}
       usdRate={usdRate}
