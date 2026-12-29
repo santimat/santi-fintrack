@@ -515,7 +515,7 @@ export function ReserveDetailView({
       </section>
 
       <TransactionFormModal
-        key={txModalKey}
+        key={`tx-${txModalKey}`}
         open={txModalOpen}
         defaultDate={defaultDate}
         wallets={ledger.wallets}
@@ -529,7 +529,7 @@ export function ReserveDetailView({
       />
 
       <ReserveFormModal
-        key={editModalKey}
+        key={`edit-${editModalKey}`}
         open={editModalOpen}
         wallets={ledger.wallets}
         editingReserve={reserve}

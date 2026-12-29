@@ -71,3 +71,13 @@ _Avoid_: Saldo negativo, Pasivo
 **Suscripción**:
 Servicio recurrente con monto y día de cobro (o período de prueba) gestionado de forma independiente a las **Reservas**.
 _Avoid_: Budget de suscripciones, Servicio fijo
+
+### Ingresos programados
+
+**Ingreso Programado**:
+Entrada de dinero esperada (como una beca o un sueldo), única o recurrente con frecuencia configurable, con monto y fecha estimados que no altera ningún saldo hasta confirmar cada cobro.
+_Avoid_: Beca fija, Ingreso automático
+
+**Cobro Pendiente**:
+Instancia de un **Ingreso Programado** cuya fecha estimada ya llegó y espera confirmación del usuario para asentarse como un **Ingreso** real en una **Billetera**.
+_Avoid_: Ingreso pendiente, Transacción pendiente

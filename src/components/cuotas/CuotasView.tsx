@@ -493,7 +493,7 @@ export function CuotasView({
       )}
 
       <InstallmentFormModal
-        key={formKey}
+        key={`form-${formKey}`}
         open={formOpen}
         wallets={wallets}
         reserves={reserves}
@@ -506,7 +506,7 @@ export function CuotasView({
       />
 
       <InstallmentLimitModal
-        key={limitKey}
+        key={`limit-${limitKey}`}
         open={limitOpen}
         settings={settings}
         currentMonthlyArs={summary.totalMonthlyEstimatedArs}

@@ -504,7 +504,7 @@ export function WalletDetailView({
       </section>
 
       <TransactionFormModal
-        key={txModalKey}
+        key={`tx-${txModalKey}`}
         open={txModalOpen}
         defaultDate={defaultDate}
         wallets={ledger.wallets}
@@ -518,14 +518,14 @@ export function WalletDetailView({
       />
 
       <WalletFormModal
-        key={editModalKey}
+        key={`edit-${editModalKey}`}
         open={editModalOpen}
         editingWallet={wallet}
         onClose={() => setEditModalOpen(false)}
       />
 
       <AdjustBalanceModal
-        key={adjustModalKey}
+        key={`adjust-${adjustModalKey}`}
         open={adjustModalOpen}
         wallet={wallet}
         defaultDate={defaultDate}

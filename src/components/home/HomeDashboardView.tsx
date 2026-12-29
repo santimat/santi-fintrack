@@ -7,17 +7,23 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  CalendarClock,
+  CheckCircle2,
   ChevronRight,
+  Clock,
   Layers,
   Plus,
   RefreshCw,
+  SkipForward,
   Upload,
   Wallet as WalletLucide,
 } from "lucide-react";
+import { skipScheduledIncomeOccurrence } from "@/app/ingresos-programados/actions";
 import { deleteTransaction } from "@/app/transacciones/actions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useHeaderAction } from "@/components/HeaderActionContext";
 import { HorizontalCardCarousel } from "@/components/HorizontalCardCarousel";
+import { ConfirmScheduledIncomeModal } from "@/components/scheduled-incomes/ConfirmScheduledIncomeModal";
 import { WalletIcon } from "@/components/WalletIcon";
 import {
   TransactionFormModal,
@@ -25,12 +31,23 @@ import {
 } from "@/components/transactions/TransactionFormModal";
 import { TransactionRow } from "@/components/transactions/TransactionRow";
 import { WalletFormModal } from "@/components/wallets/WalletFormModal";
-import { formatCurrency, formatUsd, getTodayIsoDate } from "@/lib/format";
+import {
+  formatCurrency,
+  formatDate,
+  formatUsd,
+  getTodayIsoDate,
+} from "@/lib/format";
 import {
   summarizeInstallments,
   type Installment,
   type InstallmentPayment,
 } from "@/lib/installments";
+import {
+  collectPendingScheduledIncomes,
+  type ScheduledIncome,
+  type ScheduledIncomeDueItem,
+  type ScheduledIncomeOccurrence,
+} from "@/lib/scheduled-incomes";
 import {
   getMonthLabel,
   groupTransactionsByMonth,
@@ -53,6 +70,8 @@ interface HomeDashboardViewProps {
   transactions: Transaction[];
   installments: Installment[];
   installmentPayments: InstallmentPayment[];
+  scheduledIncomes: ScheduledIncome[];
+  scheduledIncomeOccurrences: ScheduledIncomeOccurrence[];
   currentMonthKey: string;
   todayIso: string;
   usdRate: number | null;
@@ -64,6 +83,8 @@ export function HomeDashboardView({
   transactions,
   installments,
   installmentPayments,
+  scheduledIncomes,
+  scheduledIncomeOccurrences,
   currentMonthKey,
   todayIso,
   usdRate,
@@ -81,6 +102,22 @@ export function HomeDashboardView({
 
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletModalKey, setWalletModalKey] = useState(0);
+
+  const [confirmingScheduledIncome, setConfirmingScheduledIncome] =
+    useState<ScheduledIncomeDueItem | null>(null);
+  const [confirmSiModalKey, setConfirmSiModalKey] = useState(0);
+  const [skippingScheduledIncome, setSkippingScheduledIncome] =
+    useState<ScheduledIncomeDueItem | null>(null);
+
+  const pendingScheduledIncomes = useMemo(
+    () =>
+      collectPendingScheduledIncomes(
+        scheduledIncomes,
+        scheduledIncomeOccurrences,
+        todayIso
+      ),
+    [scheduledIncomes, scheduledIncomeOccurrences, todayIso]
+  );
 
   const ledger = useMemo(
     () => computeLedgerState(wallets, reserves, transactions, currentMonthKey),
@@ -321,7 +358,126 @@ export function HomeDashboardView({
             </span>
           </Link>
         ) : null}
+
+        <Link
+          href="/ingresos-programados"
+          className="px-4 sm:px-5 py-2.5 border-t border-border/80 bg-background/50 flex items-center justify-between gap-2 text-xs hover:bg-pill/40 transition-colors"
+        >
+          <span className="flex items-center gap-2 text-muted min-w-0">
+            <CalendarClock className="h-3.5 w-3.5 text-brand-green shrink-0" />
+            <span className="truncate">
+              Ingresos programados
+              {scheduledIncomes.length > 0
+                ? ` (${scheduledIncomes.length} ${scheduledIncomes.length === 1 ? "activo" : "activos"})`
+                : " · Becas, sueldos y cobros esperados"}
+            </span>
+          </span>
+          <span className="flex items-center gap-1 font-semibold text-foreground shrink-0">
+            {pendingScheduledIncomes.length > 0 ? (
+              <span className="px-2 py-0.5 rounded-md bg-warning-soft text-warning text-[11px]">
+                {pendingScheduledIncomes.length}{" "}
+                {pendingScheduledIncomes.length === 1 ? "pendiente" : "pendientes"}
+              </span>
+            ) : (
+              <span className="text-muted font-medium">Gestionar</span>
+            )}
+            <ChevronRight className="h-3.5 w-3.5 text-muted" />
+          </span>
+        </Link>
       </section>
+
+      {/* Cobros pendientes de confirmar (Ingresos Programados) */}
+      {pendingScheduledIncomes.length > 0 ? (
+        <section
+          aria-label="Cobros pendientes de confirmar"
+          className="rounded-2xl bg-surface border border-warning/35 p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Clock className="h-4 w-4 text-warning shrink-0" />
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-foreground truncate">
+                  Cobros pendientes de confirmar ({pendingScheduledIncomes.length})
+                </h2>
+                <p className="text-[11px] text-muted">
+                  No se suman a tus saldos hasta que confirmes que ingresó el dinero.
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/ingresos-programados"
+              className="text-xs font-semibold text-muted hover:text-foreground shrink-0 inline-flex items-center gap-0.5"
+            >
+              <span>Ver todos</span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          <div className="space-y-2">
+            {pendingScheduledIncomes.map((item) => {
+              const inc = item.scheduledIncome;
+              const overdueDays = Math.abs(item.daysUntilExpected);
+              const formattedAmt =
+                inc.currency === "USD"
+                  ? formatUsd(inc.amount)
+                  : formatCurrency(inc.amount);
+
+              return (
+                <div
+                  key={`home-pending-si-${inc.id}-${item.occurrenceIndex}`}
+                  className="rounded-xl bg-background border border-border/80 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-sm font-semibold text-foreground truncate">
+                        {inc.name}
+                      </p>
+                      <span className="px-1.5 py-0.5 rounded bg-warning-soft text-warning text-[10px] font-semibold">
+                        {overdueDays === 0
+                          ? "Estimado hoy"
+                          : `Hace ${overdueDays}d`}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted truncate">
+                      {item.periodLabel} · Estimado {formatDate(item.expectedDate)}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                    <span className="text-sm font-bold text-brand-green tabular-nums">
+                      +{formattedAmt}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSkippingScheduledIncome(item)}
+                        disabled={isPending}
+                        title="Omitir este cobro"
+                        className="h-8 px-2 rounded-lg border border-border bg-surface text-xs font-medium text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <SkipForward className="h-3.5 w-3.5" />
+                        <span className="sr-only sm:not-sr-only">Omitir</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmingScheduledIncome(item);
+                          setConfirmSiModalKey((k) => k + 1);
+                        }}
+                        disabled={isPending}
+                        className="h-8 px-2.5 rounded-lg bg-brand-green text-white text-xs font-semibold inline-flex items-center gap-1 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Confirmar</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {/* Alertas de límite de gasto en reservas */}
       {alertedReserves.length > 0 ? (
@@ -635,7 +791,7 @@ export function HomeDashboardView({
       </section>
 
       <TransactionFormModal
-        key={txModalKey}
+        key={`tx-${txModalKey}`}
         open={txModalOpen}
         defaultDate={txDefaultDate}
         wallets={ledger.wallets}
@@ -649,9 +805,43 @@ export function HomeDashboardView({
       />
 
       <WalletFormModal
-        key={walletModalKey}
+        key={`wallet-${walletModalKey}`}
         open={walletModalOpen}
         onClose={() => setWalletModalOpen(false)}
+      />
+
+      <ConfirmScheduledIncomeModal
+        key={`confirm-si-${confirmSiModalKey}`}
+        item={confirmingScheduledIncome}
+        todayIso={todayIso}
+        wallets={wallets}
+        reserves={reserves}
+        onClose={() => setConfirmingScheduledIncome(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(skippingScheduledIncome)}
+        title="Omitir este cobro"
+        description={
+          skippingScheduledIncome
+            ? `Se descartará el cobro de "${skippingScheduledIncome.scheduledIncome.name}" (${skippingScheduledIncome.periodLabel}) sin crear ningún ingreso. Los cobros futuros no se verán afectados.`
+            : ""
+        }
+        confirmLabel="Omitir cobro"
+        variant="default"
+        loading={isPending}
+        onConfirm={() => {
+          if (!skippingScheduledIncome) return;
+          startTransition(async () => {
+            await skipScheduledIncomeOccurrence({
+              scheduledIncomeId: skippingScheduledIncome.scheduledIncome.id,
+              occurrenceIndex: skippingScheduledIncome.occurrenceIndex,
+              expectedDate: skippingScheduledIncome.expectedDate,
+            });
+            setSkippingScheduledIncome(null);
+          });
+        }}
+        onCancel={() => setSkippingScheduledIncome(null)}
       />
 
       <ConfirmDialog

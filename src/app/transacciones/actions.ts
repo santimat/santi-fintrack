@@ -23,6 +23,7 @@ function revalidateAllMoneyPaths() {
   revalidatePath("/billeteras", "layout");
   revalidatePath("/reservas", "layout");
   revalidatePath("/ingresos", "layout");
+  revalidatePath("/ingresos-programados");
   revalidatePath("/cuotas");
   revalidatePath("/suscripciones");
   revalidatePath("/dolar");

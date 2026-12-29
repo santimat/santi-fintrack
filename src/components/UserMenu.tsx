@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ChevronUp, LogOut, Settings, Upload } from "lucide-react";
+import { CalendarClock, ChevronUp, LogOut, Settings, Upload } from "lucide-react";
 import type { AuthUserProfile } from "@/app/auth/me/route";
 
 interface UserMenuProps {
@@ -133,6 +133,15 @@ export function UserMenu({ user, variant }: UserMenuProps) {
           ) : null}
 
           <div className="p-1.5 space-y-0.5">
+            <Link
+              href="/ingresos-programados"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-foreground hover:bg-pill/70 transition-colors"
+            >
+              <CalendarClock className="h-4 w-4 text-muted shrink-0" />
+              <span>Ingresos programados</span>
+            </Link>
             <Link
               href="/importar"
               role="menuitem"

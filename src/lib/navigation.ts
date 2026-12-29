@@ -23,7 +23,14 @@ export const NAV_ITEMS: NavItem[] = [
     shortLabel: "Inicio",
     description: "Billeteras, saldos y transacciones",
     icon: ArrowLeftRight,
-    extraPrefixes: ["/ingresos", "/gastos", "/importar", "/billeteras", "/medios"],
+    extraPrefixes: [
+      "/ingresos",
+      "/ingresos-programados",
+      "/gastos",
+      "/importar",
+      "/billeteras",
+      "/medios",
+    ],
   },
   {
     href: "/reservas",

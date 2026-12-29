@@ -15,6 +15,12 @@ import {
 } from "@/lib/installments";
 import { computeSubscriptionBillingStatus } from "@/lib/subscriptions";
 import {
+  computeScheduledIncomeState,
+  mapScheduledIncomeOccurrenceRow,
+  mapScheduledIncomeRow,
+  type ScheduledIncomeOccurrence,
+} from "@/lib/scheduled-incomes";
+import {
   createAdminClient,
   isSupabaseAdminConfigured,
 } from "@/lib/supabase/admin";
@@ -536,4 +542,144 @@ export async function runDueSubscriptionBillingReminders(): Promise<{
   }
 
   return { checked: subRows.length, notified, skipped: false };
+}
+
+export async function runDueScheduledIncomeReminders(): Promise<{
+  checked: number;
+  notified: number;
+  skipped: boolean;
+  reason?: string;
+}> {
+  if (!isSupabaseAdminConfigured()) {
+    return {
+      checked: 0,
+      notified: 0,
+      skipped: true,
+      reason: "SUPABASE_SERVICE_ROLE_KEY no está configurada.",
+    };
+  }
+  if (!ensureVapidConfigured()) {
+    return {
+      checked: 0,
+      notified: 0,
+      skipped: true,
+      reason: "Las claves VAPID no están configuradas.",
+    };
+  }
+
+  const supabase = createAdminClient();
+  const todayIso = getTodayArgentinaIsoDate();
+
+  const { data: incomeRows, error: incomesError } = await supabase
+    .from("scheduled_incomes")
+    .select(
+      "id, user_id, name, category, amount, currency, wallet_id, reserve_id, start_date, frequency_unit, frequency_interval, total_occurrences, active, reminder_enabled, note, created_at, updated_at"
+    )
+    .eq("active", true)
+    .eq("reminder_enabled", true);
+
+  if (incomesError || !incomeRows || incomeRows.length === 0) {
+    return { checked: 0, notified: 0, skipped: false };
+  }
+
+  const incomeIds = incomeRows.map((r) => r.id);
+  const userIds = Array.from(new Set(incomeRows.map((r) => r.user_id)));
+
+  const [occsRes, subsRes, logsRes] = await Promise.all([
+    supabase
+      .from("scheduled_income_occurrences")
+      .select(
+        "id, scheduled_income_id, occurrence_index, expected_date, status, transaction_id, resolved_at, created_at"
+      )
+      .in("scheduled_income_id", incomeIds),
+    supabase
+      .from("push_subscriptions")
+      .select("id, user_id, endpoint, p256dh, auth")
+      .in("user_id", userIds),
+    supabase
+      .from("scheduled_income_reminder_logs")
+      .select("scheduled_income_id, expected_date")
+      .in("scheduled_income_id", incomeIds)
+      .eq("expected_date", todayIso),
+  ]);
+
+  const occsByIncome = new Map<string, ScheduledIncomeOccurrence[]>();
+  for (const row of occsRes.data ?? []) {
+    const occ = mapScheduledIncomeOccurrenceRow(row as Record<string, unknown>);
+    const list = occsByIncome.get(occ.scheduled_income_id) ?? [];
+    list.push(occ);
+    occsByIncome.set(occ.scheduled_income_id, list);
+  }
+
+  const subsByUser = new Map<string, PushSubscriptionRecord[]>();
+  for (const row of subsRes.data ?? []) {
+    const list = subsByUser.get(row.user_id) ?? [];
+    list.push(row as PushSubscriptionRecord);
+    subsByUser.set(row.user_id, list);
+  }
+
+  const sentLogKeys = new Set(
+    (logsRes.data ?? []).map(
+      (l) => `${l.scheduled_income_id}:${String(l.expected_date).slice(0, 10)}`
+    )
+  );
+
+  let notified = 0;
+  const expiredSubIds: string[] = [];
+
+  for (const row of incomeRows) {
+    const userSubs = subsByUser.get(row.user_id) ?? [];
+    if (userSubs.length === 0) continue;
+
+    const income = mapScheduledIncomeRow(row as Record<string, unknown>);
+    const state = computeScheduledIncomeState(
+      income,
+      occsByIncome.get(income.id) ?? [],
+      todayIso
+    );
+
+    const dueToday = state.pending.find((p) => p.expectedDate === todayIso);
+    if (!dueToday) continue;
+
+    const logKey = `${income.id}:${dueToday.expectedDate}`;
+    if (sentLogKeys.has(logKey)) continue;
+
+    const formattedAmount =
+      income.currency === "USD"
+        ? formatUsd(income.amount)
+        : formatCurrency(income.amount);
+
+    const res = await sendWebPushToSubscriptions(userSubs, {
+      title: `Cobro estimado hoy · ${income.name}`,
+      body: `Monto estimado ${formattedAmount} (${dueToday.periodLabel}). Entrá a confirmar cuando ingrese el dinero.`,
+      url: "/ingresos-programados",
+      tag: `scheduled-income-${income.id}-${dueToday.expectedDate}`,
+    });
+
+    if (res.expiredSubscriptionIds.length > 0) {
+      expiredSubIds.push(...res.expiredSubscriptionIds);
+    }
+
+    if (res.sentCount > 0) {
+      notified += 1;
+      sentLogKeys.add(logKey);
+      await supabase.from("scheduled_income_reminder_logs").upsert(
+        {
+          user_id: row.user_id,
+          scheduled_income_id: income.id,
+          expected_date: dueToday.expectedDate,
+        },
+        { onConflict: "scheduled_income_id,expected_date" }
+      );
+    }
+  }
+
+  if (expiredSubIds.length > 0) {
+    await supabase
+      .from("push_subscriptions")
+      .delete()
+      .in("id", Array.from(new Set(expiredSubIds)));
+  }
+
+  return { checked: incomeRows.length, notified, skipped: false };
 }

@@ -10,6 +10,10 @@ import {
   mapInstallmentPaymentRow,
   mapInstallmentRow,
 } from "@/lib/installments";
+import {
+  mapScheduledIncomeOccurrenceRow,
+  mapScheduledIncomeRow,
+} from "@/lib/scheduled-incomes";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -43,6 +47,8 @@ async function HomeLoader() {
         transactions={[]}
         installments={[]}
         installmentPayments={[]}
+        scheduledIncomes={[]}
+        scheduledIncomeOccurrences={[]}
         currentMonthKey={currentMonthKey}
         todayIso={todayIso}
         usdRate={null}
@@ -58,6 +64,8 @@ async function HomeLoader() {
     txsRes,
     installmentsRes,
     paymentsRes,
+    scheduledIncomesRes,
+    scheduledIncomeOccsRes,
     dollarRates,
   ] = await Promise.all([
     supabase
@@ -87,6 +95,17 @@ async function HomeLoader() {
     supabase
       .from("installment_payments")
       .select("id, installment_id, installment_number, paid_at, transaction_id, created_at"),
+    supabase
+      .from("scheduled_incomes")
+      .select(
+        "id, name, category, amount, currency, wallet_id, reserve_id, start_date, frequency_unit, frequency_interval, total_occurrences, active, reminder_enabled, note, created_at, updated_at"
+      )
+      .eq("active", true),
+    supabase
+      .from("scheduled_income_occurrences")
+      .select(
+        "id, scheduled_income_id, occurrence_index, expected_date, status, transaction_id, resolved_at, created_at"
+      ),
     fetchBudgetDollarRates(),
   ]);
 
@@ -103,6 +122,12 @@ async function HomeLoader() {
       )}
       installmentPayments={(paymentsRes.data ?? []).map((r) =>
         mapInstallmentPaymentRow(r as Record<string, unknown>)
+      )}
+      scheduledIncomes={(scheduledIncomesRes.data ?? []).map((r) =>
+        mapScheduledIncomeRow(r as Record<string, unknown>)
+      )}
+      scheduledIncomeOccurrences={(scheduledIncomeOccsRes.data ?? []).map((r) =>
+        mapScheduledIncomeOccurrenceRow(r as Record<string, unknown>)
       )}
       currentMonthKey={currentMonthKey}
       todayIso={todayIso}
