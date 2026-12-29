@@ -13,6 +13,11 @@ import {
   type Currency,
   type WalletKind,
 } from "@/lib/wallets";
+import {
+  parseWalletYieldMode,
+  YIELD_PROVIDERS_BY_ID,
+  type WalletYieldMode,
+} from "@/lib/yields";
 
 export interface WalletActionState {
   status: "idle" | "success" | "error";
@@ -34,6 +39,57 @@ function parseNonNegativeNumber(raw: FormDataEntryValue | null): {
     return { value: 0, invalid: true };
   }
   return { value: Math.round(num * 100) / 100, invalid: false };
+}
+
+function parseYieldConfig(formData: FormData):
+  | { error: string; data?: undefined }
+  | {
+      error: null;
+      data: {
+        yield_mode: WalletYieldMode;
+        yield_provider: string | null;
+        yield_tna: number | null;
+      };
+    } {
+  const yieldMode = parseWalletYieldMode(String(formData.get("yield_mode") ?? "none"));
+  if (yieldMode === "none") {
+    return {
+      error: null,
+      data: { yield_mode: "none", yield_provider: null, yield_tna: null },
+    };
+  }
+
+  if (yieldMode === "synced") {
+    const provider = String(formData.get("yield_provider") ?? "").trim();
+    if (!provider || !YIELD_PROVIDERS_BY_ID.has(provider)) {
+      return {
+        error: "Elegí una billetera o fondo sincronizado válido para la TNA.",
+      };
+    }
+    return {
+      error: null,
+      data: { yield_mode: "synced", yield_provider: provider, yield_tna: null },
+    };
+  }
+
+  const rawTna = String(formData.get("yield_tna") ?? "")
+    .trim()
+    .replace(",", ".");
+  const tna = Number(rawTna);
+  if (!rawTna || !Number.isFinite(tna) || tna <= 0 || tna > 1000) {
+    return {
+      error: "Ingresá una TNA manual válida entre 0,01% y 1000%.",
+    };
+  }
+
+  return {
+    error: null,
+    data: {
+      yield_mode: "manual",
+      yield_provider: null,
+      yield_tna: Math.round(tna * 100) / 100,
+    },
+  };
 }
 
 function revalidateAllMoneyPaths() {
@@ -74,6 +130,11 @@ export async function createWallet(
     return { status: "error", message: "El saldo inicial en USD debe ser mayor o igual a 0." };
   }
 
+  const yieldParsed = parseYieldConfig(formData);
+  if (yieldParsed.error) {
+    return { status: "error", message: yieldParsed.error };
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -90,6 +151,7 @@ export async function createWallet(
     color,
     initial_balance_ars: arsParsed.value,
     initial_balance_usd: usdParsed.value,
+    ...yieldParsed.data,
     note: note || null,
   });
 
@@ -133,6 +195,11 @@ export async function updateWallet(
     return { status: "error", message: "El saldo inicial en USD debe ser mayor o igual a 0." };
   }
 
+  const yieldParsed = parseYieldConfig(formData);
+  if (yieldParsed.error) {
+    return { status: "error", message: yieldParsed.error };
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -150,6 +217,7 @@ export async function updateWallet(
       color,
       initial_balance_ars: arsParsed.value,
       initial_balance_usd: usdParsed.value,
+      ...yieldParsed.data,
       note: note || null,
       updated_at: new Date().toISOString(),
     })

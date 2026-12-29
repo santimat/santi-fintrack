@@ -28,6 +28,9 @@ export interface Wallet {
   color: string;
   initial_balance_ars: number;
   initial_balance_usd: number;
+  yield_mode: "none" | "synced" | "manual";
+  yield_provider: string | null;
+  yield_tna: number | null;
   archived: boolean;
   note: string | null;
   created_at: string;

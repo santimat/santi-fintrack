@@ -14,11 +14,19 @@ create table if not exists public.wallets (
   color text not null default '#2E2A28',
   initial_balance_ars numeric(14, 2) not null default 0 check (initial_balance_ars >= 0),
   initial_balance_usd numeric(14, 2) not null default 0 check (initial_balance_usd >= 0),
+  yield_mode text not null default 'none' check (yield_mode in ('none', 'synced', 'manual')),
+  yield_provider text check (yield_provider is null or char_length(trim(yield_provider)) > 0),
+  yield_tna numeric(6, 2) check (yield_tna is null or (yield_tna > 0 and yield_tna <= 1000)),
   archived boolean not null default false,
   note text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint wallets_user_name_unique unique (user_id, name_key)
+  constraint wallets_user_name_unique unique (user_id, name_key),
+  constraint wallets_yield_config_check check (
+    (yield_mode = 'none' and yield_provider is null and yield_tna is null)
+    or (yield_mode = 'synced' and yield_provider is not null)
+    or (yield_mode = 'manual' and yield_tna is not null and yield_tna > 0)
+  )
 );
 
 create index if not exists wallets_user_archived_idx

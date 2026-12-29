@@ -36,6 +36,10 @@ _Avoid_: Balance inicial
 Operación explícita que corrige el saldo de una **Billetera** para hacerlo coincidir con el saldo real sin registrar un **Ingreso** ni un **Gasto** ficticio.
 _Avoid_: Corrección manual, Reconciliación
 
+**Rendimiento**:
+Ganancia generada por el **Saldo Total** en ARS de una **Billetera** remunerada según su TNA (sincronizada o manual), estimada día a día desde el ledger y asentada como un **Ingreso** real al confirmar el cierre del período.
+_Avoid_: Interés automático, Ganancia diaria fija
+
 ### Transacciones
 
 **Transacción**:

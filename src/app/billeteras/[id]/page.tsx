@@ -13,6 +13,7 @@ import {
   buildTransactionOriginsMap,
   fetchTransactionOriginSources,
 } from "@/lib/transaction-origins";
+import { fetchWalletYieldRates } from "@/lib/yields-server";
 import {
   mapReserveRow,
   mapTransactionRow,
@@ -48,28 +49,30 @@ async function WalletDetailContent({ id }: { id: string }) {
   }
 
   const supabase = await createClient();
-  const [walletsRes, reservesRes, txsRes, originSources] = await Promise.all([
-    supabase
-      .from("wallets")
-      .select(
-        "id, name, kind, color, initial_balance_ars, initial_balance_usd, archived, note, created_at, updated_at"
-      )
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("reserves")
-      .select(
-        "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, default_wallet_id, note, created_at"
-      )
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("transactions")
-      .select(
-        "id, type, name, category, currency, amount, to_currency, to_amount, exchange_rate, from_wallet_id, from_reserve_id, reserve_amount, to_wallet_id, to_reserve_id, subscription_id, transaction_date, note, created_at"
-      )
-      .order("transaction_date", { ascending: false })
-      .order("created_at", { ascending: false }),
-    fetchTransactionOriginSources(supabase),
-  ]);
+  const [walletsRes, reservesRes, txsRes, originSources, yieldRates] =
+    await Promise.all([
+      supabase
+        .from("wallets")
+        .select(
+          "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, archived, note, created_at, updated_at"
+        )
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("reserves")
+        .select(
+          "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, default_wallet_id, note, created_at"
+        )
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("transactions")
+        .select(
+          "id, type, name, category, currency, amount, to_currency, to_amount, exchange_rate, from_wallet_id, from_reserve_id, reserve_amount, to_wallet_id, to_reserve_id, subscription_id, transaction_date, note, created_at"
+        )
+        .order("transaction_date", { ascending: false })
+        .order("created_at", { ascending: false }),
+      fetchTransactionOriginSources(supabase),
+      fetchWalletYieldRates(),
+    ]);
 
   const wallets = (walletsRes.data ?? []).map((r) =>
     mapWalletRow(r as Record<string, unknown>)
@@ -96,6 +99,7 @@ async function WalletDetailContent({ id }: { id: string }) {
       )}
       transactions={mappedTransactions}
       originsByTxId={originsByTxId}
+      yieldRates={yieldRates}
       currentMonthKey={currentMonthKey}
       todayIso={todayIso}
     />

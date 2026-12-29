@@ -15,6 +15,7 @@ import {
   mapScheduledIncomeRow,
 } from "@/lib/scheduled-incomes";
 import { buildTransactionOriginsMap } from "@/lib/transaction-origins";
+import { fetchWalletYieldRates } from "@/lib/yields-server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -51,6 +52,7 @@ async function HomeLoader() {
         scheduledIncomes={[]}
         scheduledIncomeOccurrences={[]}
         originsByTxId={{}}
+        yieldRates={{}}
         currentMonthKey={currentMonthKey}
         todayIso={todayIso}
         usdRate={null}
@@ -70,11 +72,12 @@ async function HomeLoader() {
     scheduledIncomesRes,
     scheduledIncomeOccsRes,
     dollarRates,
+    yieldRates,
   ] = await Promise.all([
     supabase
       .from("wallets")
       .select(
-        "id, name, kind, color, initial_balance_ars, initial_balance_usd, archived, note, created_at, updated_at"
+        "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, archived, note, created_at, updated_at"
       )
       .order("created_at", { ascending: true }),
     supabase
@@ -110,6 +113,7 @@ async function HomeLoader() {
         "id, scheduled_income_id, occurrence_index, expected_date, status, transaction_id, resolved_at, created_at"
       ),
     fetchBudgetDollarRates(),
+    fetchWalletYieldRates(),
   ]);
 
   const usdRate =
@@ -152,6 +156,7 @@ async function HomeLoader() {
       scheduledIncomes={mappedScheduledIncomes}
       scheduledIncomeOccurrences={mappedScheduledIncomeOccs}
       originsByTxId={originsByTxId}
+      yieldRates={yieldRates}
       currentMonthKey={currentMonthKey}
       todayIso={todayIso}
       usdRate={usdRate}

@@ -15,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   SkipForward,
+  TrendingUp,
   Upload,
   Wallet as WalletLucide,
 } from "lucide-react";
@@ -51,6 +52,10 @@ import {
 } from "@/lib/scheduled-incomes";
 import type { TransactionOrigin } from "@/lib/transaction-origins";
 import {
+  computeWalletMonthlyYield,
+  type YieldProviderRate,
+} from "@/lib/yields";
+import {
   getMonthLabel,
   groupTransactionsByMonth,
   sumExternalFlow,
@@ -75,6 +80,7 @@ interface HomeDashboardViewProps {
   scheduledIncomes: ScheduledIncome[];
   scheduledIncomeOccurrences: ScheduledIncomeOccurrence[];
   originsByTxId: Record<string, TransactionOrigin>;
+  yieldRates: Record<string, YieldProviderRate>;
   currentMonthKey: string;
   todayIso: string;
   usdRate: number | null;
@@ -89,6 +95,7 @@ export function HomeDashboardView({
   scheduledIncomes,
   scheduledIncomeOccurrences,
   originsByTxId,
+  yieldRates,
   currentMonthKey,
   todayIso,
   usdRate,
@@ -653,6 +660,38 @@ export function HomeDashboardView({
                       </span>
                     </div>
                   </div>
+
+                  {(() => {
+                    const y = computeWalletMonthlyYield(
+                      w,
+                      transactions,
+                      yieldRates,
+                      todayIso
+                    );
+                    if (!y) return null;
+                    return (
+                      <Link
+                        href={`/billeteras/${w.id}`}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-income-soft/70 border border-income/20 px-2.5 py-1.5 text-[11px] hover:bg-income-soft transition-colors"
+                      >
+                        <span className="inline-flex items-center gap-1 font-semibold text-income truncate">
+                          <TrendingUp className="h-3 w-3 shrink-0" />
+                          <span>
+                            {y.tna !== null
+                              ? `${y.tna.toFixed(1)}% TNA`
+                              : y.providerLabel}
+                          </span>
+                        </span>
+                        {y.tna !== null ? (
+                          <span className="font-semibold text-foreground tabular-nums shrink-0">
+                            ~{formatCurrency(y.projectedFullMonthArs)}/mes
+                          </span>
+                        ) : (
+                          <span className="text-muted shrink-0">Sin tasa</span>
+                        )}
+                      </Link>
+                    );
+                  })()}
                 </div>
 
                 {/* Acciones rápidas en la card */}
@@ -833,6 +872,7 @@ export function HomeDashboardView({
       <WalletFormModal
         key={`wallet-${walletModalKey}`}
         open={walletModalOpen}
+        yieldRates={yieldRates}
         onClose={() => setWalletModalOpen(false)}
       />
 

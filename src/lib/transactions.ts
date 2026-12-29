@@ -361,6 +361,15 @@ export function mapWalletRow(row: Record<string, unknown>): Wallet {
     color: String(row.color ?? "#2E2A28"),
     initial_balance_ars: Number(row.initial_balance_ars) || 0,
     initial_balance_usd: Number(row.initial_balance_usd) || 0,
+    yield_mode:
+      row.yield_mode === "synced" || row.yield_mode === "manual"
+        ? row.yield_mode
+        : "none",
+    yield_provider: row.yield_provider ? String(row.yield_provider) : null,
+    yield_tna:
+      row.yield_tna !== null && row.yield_tna !== undefined
+        ? Number(row.yield_tna)
+        : null,
     archived: Boolean(row.archived),
     note: row.note ? String(row.note) : null,
     created_at: String(row.created_at),

@@ -13,6 +13,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Trash2,
+  TrendingUp,
 } from "lucide-react";
 import {
   deleteWallet,
@@ -33,8 +34,9 @@ import {
 import { TransactionRow } from "@/components/transactions/TransactionRow";
 import { AdjustBalanceModal } from "@/components/wallets/AdjustBalanceModal";
 import { WalletFormModal } from "@/components/wallets/WalletFormModal";
-import { formatCurrency, formatUsd, getTodayIsoDate } from "@/lib/format";
+import { formatCurrency, formatDate, formatUsd, getTodayIsoDate } from "@/lib/format";
 import {
+  getMonthLabel,
   groupTransactionsByMonth,
   summarizeTransactionsByCategory,
 } from "@/lib/transactions";
@@ -45,6 +47,10 @@ import {
   type Transaction,
   type Wallet,
 } from "@/lib/wallets";
+import {
+  computeWalletMonthlyYield,
+  type YieldProviderRate,
+} from "@/lib/yields";
 
 interface WalletDetailViewProps {
   walletId: string;
@@ -52,6 +58,7 @@ interface WalletDetailViewProps {
   reserves: Reserve[];
   transactions: Transaction[];
   originsByTxId: Record<string, TransactionOrigin>;
+  yieldRates: Record<string, YieldProviderRate>;
   currentMonthKey: string;
   todayIso: string;
 }
@@ -62,6 +69,7 @@ export function WalletDetailView({
   reserves,
   transactions,
   originsByTxId,
+  yieldRates,
   currentMonthKey,
   todayIso,
 }: WalletDetailViewProps) {
@@ -89,6 +97,14 @@ export function WalletDetailView({
   );
 
   const wallet = ledger.walletsById.get(walletId);
+
+  const yieldSummary = useMemo(
+    () =>
+      wallet
+        ? computeWalletMonthlyYield(wallet, transactions, yieldRates, todayIso)
+        : null,
+    [wallet, transactions, yieldRates, todayIso]
+  );
 
   const walletTransactions = useMemo(
     () =>
@@ -379,6 +395,155 @@ export function WalletDetailView({
         </div>
       </section>
 
+      {/* Bloque de Rendimientos (TNA sincronizada o manual) */}
+      {yieldSummary ? (
+        <section
+          aria-label="Rendimientos de la billetera"
+          className="rounded-2xl bg-surface border border-border p-4 sm:p-5 space-y-3.5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                  <TrendingUp className="h-4 w-4 text-income shrink-0" />
+                  <span>Rendimientos</span>
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-income-soft text-income text-[11px] font-semibold tabular-nums">
+                  {yieldSummary.tna !== null
+                    ? `${yieldSummary.tna.toFixed(2)}% TNA`
+                    : "Tasa no disponible"}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-pill text-muted text-[11px] font-medium">
+                  {yieldSummary.providerLabel}
+                </span>
+              </div>
+              <p className="text-[11px] text-muted mt-1">
+                Calculado día a día sobre el Saldo Total en ARS
+                {yieldSummary.capArs
+                  ? ` (tope ${formatCurrency(yieldSummary.capArs)})`
+                  : ""}
+                {yieldSummary.updatedAt
+                  ? ` · Actualizado ${formatDate(yieldSummary.updatedAt)}`
+                  : ""}
+                .
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setEditModalKey((k) => k + 1);
+                setEditModalOpen(true);
+              }}
+              className="h-8 px-2.5 rounded-lg border border-border bg-background text-xs font-medium text-muted hover:text-foreground hover:bg-pill transition-colors cursor-pointer shrink-0"
+            >
+              Configurar
+            </button>
+          </div>
+
+          {yieldSummary.rateUnavailable ? (
+            <p className="rounded-xl bg-warning-soft border border-warning/25 px-3 py-2 text-xs text-warning">
+              No pudimos obtener la tasa vigente de {yieldSummary.providerLabel}{" "}
+              en este momento. Podés reintentar más tarde o cargar una TNA
+              manual desde Configurar.
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="rounded-xl bg-background border border-border/80 px-3.5 py-2.5">
+                  <p className="text-[11px] text-muted">Estimado hoy</p>
+                  <p className="text-base font-bold text-income tabular-nums mt-0.5">
+                    +{formatCurrency(yieldSummary.todayEstimatedArs)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-background border border-border/80 px-3.5 py-2.5">
+                  <p className="text-[11px] text-muted">
+                    Acumulado sin asentar
+                    {yieldSummary.unsettledDaysCount > 0
+                      ? ` (${yieldSummary.unsettledDaysCount}d)`
+                      : ""}
+                  </p>
+                  <p className="text-base font-bold text-income tabular-nums mt-0.5">
+                    +{formatCurrency(yieldSummary.unsettledMonthArs)}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-background border border-border/80 px-3.5 py-2.5">
+                  <p className="text-[11px] text-muted">
+                    Proyección {getMonthLabel(currentMonthKey)}
+                  </p>
+                  <p className="text-base font-bold text-foreground tabular-nums mt-0.5">
+                    ~{formatCurrency(yieldSummary.projectedFullMonthArs)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <p className="text-xs text-muted">
+                  {yieldSummary.recordedThisMonthArs > 0 ? (
+                    <>
+                      Ya asentaste{" "}
+                      <span className="font-semibold text-foreground tabular-nums">
+                        {formatCurrency(yieldSummary.recordedThisMonthArs)}
+                      </span>{" "}
+                      este mes
+                      {yieldSummary.lastRecordedYieldDate
+                        ? ` (último: ${formatDate(yieldSummary.lastRecordedYieldDate)})`
+                        : ""}
+                      .
+                    </>
+                  ) : (
+                    "Solo impacta tus saldos cuando registrás el ingreso real."
+                  )}
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    openQuickTx({
+                      type: "income",
+                      currency: "ARS",
+                      toWalletId: walletId,
+                      name: `Rendimiento ${getMonthLabel(currentMonthKey)}`,
+                      category: "Rendimientos",
+                      amount:
+                        yieldSummary.unsettledMonthArs > 0
+                          ? yieldSummary.unsettledMonthArs
+                          : undefined,
+                    })
+                  }
+                  className="h-9 px-3.5 rounded-xl bg-brand-green text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+                >
+                  <ArrowDownLeft className="h-3.5 w-3.5" />
+                  <span>Registrar rendimiento</span>
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      ) : !wallet.archived ? (
+        <section className="rounded-2xl bg-surface/60 border border-dashed border-border px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs text-muted">
+            <TrendingUp className="h-4 w-4 text-muted shrink-0" />
+            <span>
+              ¿Esta billetera genera rendimientos diarios (como Mercado Pago o
+              Ualá)?
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setEditModalKey((k) => k + 1);
+              setEditModalOpen(true);
+            }}
+            className="h-8 px-3 rounded-lg bg-pill text-foreground text-xs font-semibold hover:bg-border transition-colors cursor-pointer shrink-0"
+          >
+            Activar TNA
+          </button>
+        </section>
+      ) : null}
+
       {/* Reservas alojadas dentro de esta billetera */}
       <section className="rounded-2xl bg-surface border border-border p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -543,6 +708,7 @@ export function WalletDetailView({
         key={`edit-${editModalKey}`}
         open={editModalOpen}
         editingWallet={wallet}
+        yieldRates={yieldRates}
         onClose={() => setEditModalOpen(false)}
       />
 

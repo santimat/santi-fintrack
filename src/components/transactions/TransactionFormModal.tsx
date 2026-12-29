@@ -49,6 +49,8 @@ const INITIAL_STATE: TransactionActionState = {
 export interface TransactionFormPrefill {
   type?: FormTransactionType;
   currency?: Currency;
+  name?: string;
+  category?: string;
   fromWalletId?: string;
   fromReserveId?: string;
   toWalletId?: string;
@@ -118,8 +120,12 @@ export function TransactionFormModal({
   );
 
   const [type, setType] = useState<FormTransactionType>(initialType);
-  const [name, setName] = useState(editingTransaction?.name ?? "");
-  const [category, setCategory] = useState(editingTransaction?.category ?? "");
+  const [name, setName] = useState(
+    editingTransaction?.name ?? prefill?.name ?? ""
+  );
+  const [category, setCategory] = useState(
+    editingTransaction?.category ?? prefill?.category ?? ""
+  );
   const [currency, setCurrency] = useState<Currency>(
     editingTransaction?.currency ?? prefill?.currency ?? "ARS"
   );

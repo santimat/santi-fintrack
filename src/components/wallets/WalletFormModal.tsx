@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2, TrendingUp } from "lucide-react";
 import {
   createWallet,
   updateWallet,
@@ -17,6 +17,11 @@ import {
   type Wallet,
   type WalletKind,
 } from "@/lib/wallets";
+import {
+  YIELD_PROVIDERS,
+  type WalletYieldMode,
+  type YieldProviderRate,
+} from "@/lib/yields";
 
 const INITIAL_STATE: WalletActionState = {
   status: "idle",
@@ -26,12 +31,14 @@ const INITIAL_STATE: WalletActionState = {
 interface WalletFormModalProps {
   open: boolean;
   editingWallet?: Wallet | null;
+  yieldRates?: Record<string, YieldProviderRate>;
   onClose: () => void;
 }
 
 export function WalletFormModal({
   open,
   editingWallet = null,
+  yieldRates = {},
   onClose,
 }: WalletFormModalProps) {
   const isEditing = Boolean(editingWallet);
@@ -54,6 +61,15 @@ export function WalletFormModal({
       : ""
   );
   const [note, setNote] = useState(editingWallet?.note ?? "");
+  const [yieldMode, setYieldMode] = useState<WalletYieldMode>(
+    editingWallet?.yield_mode ?? "none"
+  );
+  const [yieldProvider, setYieldProvider] = useState(
+    editingWallet?.yield_provider ?? "mercado_pago"
+  );
+  const [yieldTna, setYieldTna] = useState(
+    editingWallet?.yield_tna ? String(editingWallet.yield_tna) : ""
+  );
 
   useEffect(() => {
     if (state.status === "success") {
@@ -75,6 +91,12 @@ export function WalletFormModal({
         ) : null}
         <input type="hidden" name="kind" value={kind} />
         <input type="hidden" name="color" value={color} />
+        <input type="hidden" name="yield_mode" value={yieldMode} />
+        <input
+          type="hidden"
+          name="yield_provider"
+          value={yieldMode === "synced" ? yieldProvider : ""}
+        />
 
         {state.status === "error" && state.message ? (
           <div
@@ -176,6 +198,110 @@ export function WalletFormModal({
               placeholder="0"
             />
           </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-background/60 p-3.5 space-y-3">
+          <div className="flex items-center gap-2">
+            <TrendingUp className="h-4 w-4 text-brand-green shrink-0" />
+            <div>
+              <p className="text-xs font-semibold text-foreground">
+                Rendimiento anual (TNA)
+              </p>
+              <p className="text-[11px] text-muted">
+                Estima rendimientos diarios sobre el Saldo Total en ARS.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-pill">
+            {(
+              [
+                { value: "none", label: "Sin TNA" },
+                { value: "synced", label: "Sincronizado" },
+                { value: "manual", label: "Manual" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setYieldMode(opt.value)}
+                className={`h-8 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  yieldMode === opt.value
+                    ? "bg-foreground text-background"
+                    : "text-muted hover:text-foreground"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {yieldMode === "synced" ? (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="wallet-yield-provider"
+                className="block text-[11px] font-medium text-muted"
+              >
+                Billetera / Fondo (ArgentinaDatos)
+              </label>
+              <select
+                id="wallet-yield-provider"
+                value={yieldProvider}
+                onChange={(e) => setYieldProvider(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-background border border-border text-sm text-foreground focus:outline-none focus:border-foreground"
+              >
+                {YIELD_PROVIDERS.map((p) => {
+                  const rate = yieldRates[p.id];
+                  return (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                      {rate ? ` · ${rate.tna.toFixed(2)}% TNA` : ""}
+                    </option>
+                  );
+                })}
+              </select>
+              {yieldRates[yieldProvider] ? (
+                <p className="text-[11px] text-muted">
+                  TNA actual:{" "}
+                  <span className="font-semibold text-brand-green tabular-nums">
+                    {yieldRates[yieldProvider].tna.toFixed(2)}%
+                  </span>
+                  {yieldRates[yieldProvider].capArs
+                    ? ` · Tope remunerado: $${yieldRates[yieldProvider].capArs.toLocaleString("es-AR")}`
+                    : ""}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {yieldMode === "manual" ? (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="wallet-yield-tna"
+                className="block text-[11px] font-medium text-muted"
+              >
+                Tasa Nominal Anual (% TNA)
+              </label>
+              <div className="relative">
+                <input
+                  id="wallet-yield-tna"
+                  name="yield_tna"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  max="1000"
+                  required
+                  value={yieldTna}
+                  onChange={(e) => setYieldTna(e.target.value)}
+                  placeholder="Ej: 28.5"
+                  className="w-full h-10 pl-3 pr-8 rounded-xl bg-background border border-border text-sm text-foreground tabular-nums placeholder:text-muted/60 focus:outline-none focus:border-foreground"
+                />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted">
+                  %
+                </span>
+              </div>
+            </div>
+          ) : null}
         </div>
 
         <div className="space-y-1.5">
