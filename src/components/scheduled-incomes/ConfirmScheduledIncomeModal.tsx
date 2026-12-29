@@ -6,7 +6,7 @@ import { confirmScheduledIncomeOccurrence } from "@/app/ingresos-programados/act
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatePicker } from "@/components/DatePicker";
-import { WalletIcon } from "@/components/WalletIcon";
+import { SelectField } from "@/components/SelectField";
 import {
   formatArsFromNumber,
   formatDate,
@@ -166,71 +166,55 @@ export function ConfirmScheduledIncomeModal({
         </div>
 
         <div className="space-y-1.5">
-          <span className="block text-xs font-medium text-foreground">
+          <label
+            htmlFor="confirm-si-wallet"
+            className="block text-xs font-medium text-foreground"
+          >
             ¿A qué billetera ingresó?
-          </span>
+          </label>
           {activeWallets.length === 0 ? (
             <p className="text-xs text-brand-red">
               Primero creá una billetera desde Inicio para poder asentar este ingreso.
             </p>
           ) : (
-            <div className="grid grid-cols-2 gap-1.5">
-              {activeWallets.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  onClick={() => setWalletId(w.id)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border cursor-pointer transition-colors ${
-                    walletId === w.id
-                      ? "bg-foreground text-background border-foreground"
-                      : "bg-background text-foreground border-border hover:bg-pill"
-                  }`}
-                >
-                  <WalletIcon kind={w.kind} className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{w.name}</span>
-                </button>
-              ))}
-            </div>
+            <SelectField
+              id="confirm-si-wallet"
+              value={walletId}
+              onChange={setWalletId}
+              ariaLabel="Billetera de destino"
+              options={activeWallets.map((w) => ({
+                value: w.id,
+                label: w.name,
+                color: w.color,
+                walletKind: w.kind,
+              }))}
+            />
           )}
         </div>
 
         {reserves.length > 0 ? (
           <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-foreground">
+            <label
+              htmlFor="confirm-si-reserve"
+              className="block text-xs font-medium text-foreground"
+            >
               Destino dentro de la billetera{" "}
               <span className="text-muted font-normal">(opcional)</span>
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setReserveId("")}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
-                  reserveId === ""
-                    ? "bg-foreground text-background border-foreground"
-                    : "bg-background text-foreground border-border hover:bg-pill"
-                }`}
-              >
-                Saldo disponible
-              </button>
-              {reserves.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => setReserveId(r.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
-                    reserveId === r.id
-                      ? "bg-foreground text-background border-foreground"
-                      : "bg-background text-foreground border-border hover:bg-pill"
-                  }`}
-                >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: r.color }}
-                  />
-                  <span>{r.name}</span>
-                </button>
-              ))}
-            </div>
+            </label>
+            <SelectField
+              id="confirm-si-reserve"
+              value={reserveId}
+              onChange={setReserveId}
+              ariaLabel="Destino dentro de la billetera"
+              options={[
+                { value: "", label: "Saldo disponible" },
+                ...reserves.map((r) => ({
+                  value: r.id,
+                  label: r.name,
+                  color: r.color,
+                })),
+              ]}
+            />
           </div>
         ) : null}
 

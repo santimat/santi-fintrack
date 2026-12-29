@@ -23,6 +23,7 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { DatePicker } from "@/components/DatePicker";
 import { useHeaderAction } from "@/components/HeaderActionContext";
+import { SelectField } from "@/components/SelectField";
 import { WalletIcon } from "@/components/WalletIcon";
 import { InstallmentFormModal } from "@/components/cuotas/InstallmentFormModal";
 import { InstallmentLimitModal } from "@/components/cuotas/InstallmentLimitModal";
@@ -568,65 +569,49 @@ export function CuotasView({
           {payMode === "wallet" ? (
             <>
               <div className="space-y-1.5">
-                <span className="block text-xs font-medium text-foreground">
+                <label
+                  htmlFor="cuota-pay-wallet"
+                  className="block text-xs font-medium text-foreground"
+                >
                   ¿De qué billetera sale la plata?
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {ledger.activeWallets.map((w) => (
-                    <button
-                      key={w.id}
-                      type="button"
-                      onClick={() => setPayWalletId(w.id)}
-                      className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border cursor-pointer ${
-                        payWalletId === w.id
-                          ? "bg-foreground text-background border-foreground"
-                          : "bg-background text-foreground border-border hover:bg-pill"
-                      }`}
-                    >
-                      <WalletIcon kind={w.kind} className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{w.name}</span>
-                    </button>
-                  ))}
-                </div>
+                </label>
+                <SelectField
+                  id="cuota-pay-wallet"
+                  value={payWalletId}
+                  onChange={setPayWalletId}
+                  ariaLabel="Billetera de pago"
+                  options={ledger.activeWallets.map((w) => ({
+                    value: w.id,
+                    label: w.name,
+                    color: w.color,
+                    walletKind: w.kind,
+                  }))}
+                />
               </div>
 
               {reserves.length > 0 ? (
                 <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-foreground">
+                  <label
+                    htmlFor="cuota-pay-reserve"
+                    className="block text-xs font-medium text-foreground"
+                  >
                     ¿Sale de alguna reserva?{" "}
                     <span className="text-muted font-normal">(opcional)</span>
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setPayReserveId("")}
-                      className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
-                        payReserveId === ""
-                          ? "bg-foreground text-background border-foreground"
-                          : "bg-background text-foreground border-border hover:bg-pill"
-                      }`}
-                    >
-                      Disponible
-                    </button>
-                    {reserves.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => setPayReserveId(r.id)}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
-                          payReserveId === r.id
-                            ? "bg-foreground text-background border-foreground"
-                            : "bg-background text-foreground border-border hover:bg-pill"
-                        }`}
-                      >
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: r.color }}
-                        />
-                        <span>{r.name}</span>
-                      </button>
-                    ))}
-                  </div>
+                  </label>
+                  <SelectField
+                    id="cuota-pay-reserve"
+                    value={payReserveId}
+                    onChange={setPayReserveId}
+                    ariaLabel="Reserva de pago"
+                    options={[
+                      { value: "", label: "Disponible" },
+                      ...reserves.map((r) => ({
+                        value: r.id,
+                        label: r.name,
+                        color: r.color,
+                      })),
+                    ]}
+                  />
                 </div>
               ) : null}
             </>

@@ -8,9 +8,9 @@ import {
   type WalletActionState,
 } from "@/app/billeteras/actions";
 import { BottomSheet } from "@/components/BottomSheet";
+import { ColorPicker } from "@/components/ColorPicker";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { WalletIcon } from "@/components/WalletIcon";
-import { BUDGET_TAG_COLORS } from "@/lib/constants";
 import { formatArsFromNumber } from "@/lib/format";
 import {
   WALLET_KIND_OPTIONS,
@@ -149,26 +149,7 @@ export function WalletFormModal({
           </div>
         </div>
 
-        <div className="space-y-2">
-          <span className="block text-xs font-medium text-foreground">Color</span>
-          <div className="flex flex-wrap gap-2">
-            {BUDGET_TAG_COLORS.map((c) => {
-              const selected = color === c.hex;
-              return (
-                <button
-                  key={c.hex}
-                  type="button"
-                  onClick={() => setColor(c.hex)}
-                  aria-label={c.label}
-                  className={`h-7 w-7 rounded-full transition-transform cursor-pointer ${
-                    selected ? "ring-2 ring-offset-2 ring-foreground scale-110" : "hover:scale-105"
-                  }`}
-                  style={{ backgroundColor: c.hex }}
-                />
-              );
-            })}
-          </div>
-        </div>
+        <ColorPicker value={color} onChange={setColor} />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="space-y-1.5">

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { BUDGET_TAG_COLORS } from "@/lib/constants";
+import { BUDGET_TAG_COLORS, normalizeHexColor } from "@/lib/constants";
 import { getTodayArgentinaIsoDate } from "@/lib/format";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -16,7 +16,6 @@ export interface ReserveActionState {
   message: string | null;
 }
 
-const VALID_COLORS = new Set<string>(BUDGET_TAG_COLORS.map((c) => c.hex));
 const VALID_LIMIT_PERIODS = new Set<ReserveLimitPeriod>(["monthly", "total"]);
 
 function parseAlertPct(raw: FormDataEntryValue | null): number {
@@ -59,7 +58,7 @@ export async function createReserve(
 
   const name = String(formData.get("name") ?? "").trim();
   const rawColor = String(formData.get("color") ?? "").trim();
-  const color = VALID_COLORS.has(rawColor) ? rawColor : BUDGET_TAG_COLORS[3].hex;
+  const color = normalizeHexColor(rawColor, BUDGET_TAG_COLORS[3].hex);
   const monthlyCurrency: Currency = parseCurrency(String(formData.get("monthly_currency") ?? "ARS"));
   const goalCurrency: Currency = parseCurrency(String(formData.get("goal_currency") ?? "ARS"));
   const defaultWalletId = String(formData.get("default_wallet_id") ?? "").trim() || null;
@@ -169,7 +168,7 @@ export async function updateReserve(
   const id = String(formData.get("id") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
   const rawColor = String(formData.get("color") ?? "").trim();
-  const color = VALID_COLORS.has(rawColor) ? rawColor : BUDGET_TAG_COLORS[3].hex;
+  const color = normalizeHexColor(rawColor, BUDGET_TAG_COLORS[3].hex);
   const monthlyCurrency: Currency = parseCurrency(String(formData.get("monthly_currency") ?? "ARS"));
   const goalCurrency: Currency = parseCurrency(String(formData.get("goal_currency") ?? "ARS"));
   const defaultWalletId = String(formData.get("default_wallet_id") ?? "").trim() || null;

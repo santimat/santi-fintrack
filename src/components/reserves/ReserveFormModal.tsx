@@ -8,8 +8,9 @@ import {
   type ReserveActionState,
 } from "@/app/reservas/actions";
 import { BottomSheet } from "@/components/BottomSheet";
+import { ColorPicker } from "@/components/ColorPicker";
 import { CurrencyInput } from "@/components/CurrencyInput";
-import { WalletIcon } from "@/components/WalletIcon";
+import { SelectField } from "@/components/SelectField";
 import { BUDGET_TAG_COLORS } from "@/lib/constants";
 import { formatArsFromNumber, formatCurrency, formatUsd } from "@/lib/format";
 import {
@@ -143,26 +144,7 @@ export function ReserveFormModal({
           />
         </div>
 
-        <div className="space-y-2">
-          <span className="block text-xs font-medium text-foreground">Color</span>
-          <div className="flex flex-wrap gap-2">
-            {BUDGET_TAG_COLORS.map((c) => {
-              const selected = color === c.hex;
-              return (
-                <button
-                  key={c.hex}
-                  type="button"
-                  onClick={() => setColor(c.hex)}
-                  aria-label={c.label}
-                  className={`h-7 w-7 rounded-full transition-transform cursor-pointer ${
-                    selected ? "ring-2 ring-offset-2 ring-foreground scale-110" : "hover:scale-105"
-                  }`}
-                  style={{ backgroundColor: c.hex }}
-                />
-              );
-            })}
-          </div>
-        </div>
+        <ColorPicker value={color} onChange={setColor} />
 
         {/* Aporte mensual y Meta */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -264,41 +246,34 @@ export function ReserveFormModal({
 
             {initialAmount ? (
               <div className="space-y-1.5">
-                <span className="block text-[11px] font-medium text-muted">
-                  Sale del Saldo Disponible de:
-                </span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {activeWallets.map((w) => {
-                    const selected = initialWalletId === w.id;
-                    const avail = initialCurrency === "USD" ? w.availableUsd : w.availableArs;
-                    return (
-                      <button
-                        key={`init-w-${w.id}`}
-                        type="button"
-                        onClick={() => setInitialWalletId(w.id)}
-                        className={`flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer min-w-0 ${
-                          selected
-                            ? "bg-foreground text-background border-foreground"
-                            : "bg-surface text-foreground border-border hover:bg-pill"
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5 min-w-0">
-                          <WalletIcon kind={w.kind} className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{w.name}</span>
-                        </span>
-                        <span
-                          className={`text-[10px] tabular-nums shrink-0 ${
-                            selected ? "text-background/75" : "text-muted"
-                          }`}
-                        >
-                          {initialCurrency === "USD"
-                            ? formatUsd(avail)
-                            : formatCurrency(avail)}
-                        </span>
-                      </button>
-                    );
+                <label
+                  htmlFor="res-init-wallet"
+                  className="block text-[11px] font-medium text-muted"
+                >
+                  Sale del Saldo Disponible de
+                </label>
+                <SelectField
+                  id="res-init-wallet"
+                  value={initialWalletId}
+                  onChange={setInitialWalletId}
+                  ariaLabel="Billetera de origen del monto inicial"
+                  surface="surface"
+                  compact
+                  options={activeWallets.map((w) => {
+                    const avail =
+                      initialCurrency === "USD" ? w.availableUsd : w.availableArs;
+                    return {
+                      value: w.id,
+                      label: w.name,
+                      color: w.color,
+                      walletKind: w.kind,
+                      meta:
+                        initialCurrency === "USD"
+                          ? formatUsd(avail)
+                          : formatCurrency(avail),
+                    };
                   })}
-                </div>
+                />
               </div>
             ) : null}
           </div>
@@ -307,40 +282,27 @@ export function ReserveFormModal({
         {/* Billetera sugerida */}
         {activeWallets.length > 0 ? (
           <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-foreground">
+            <label
+              htmlFor="res-default-wallet"
+              className="block text-xs font-medium text-foreground"
+            >
               Billetera habitual <span className="text-muted font-normal">(opcional)</span>
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDefaultWalletId("")}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                  defaultWalletId === ""
-                    ? "bg-foreground text-background border-foreground"
-                    : "bg-background text-foreground border-border hover:bg-pill"
-                }`}
-              >
-                Ninguna
-              </button>
-              {activeWallets.map((w) => {
-                const selected = defaultWalletId === w.id;
-                return (
-                  <button
-                    key={`def-w-${w.id}`}
-                    type="button"
-                    onClick={() => setDefaultWalletId(w.id)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                      selected
-                        ? "bg-foreground text-background border-foreground"
-                        : "bg-background text-foreground border-border hover:bg-pill"
-                    }`}
-                  >
-                    <WalletIcon kind={w.kind} className="h-3.5 w-3.5 shrink-0" />
-                    <span>{w.name}</span>
-                  </button>
-                );
-              })}
-            </div>
+            </label>
+            <SelectField
+              id="res-default-wallet"
+              value={defaultWalletId}
+              onChange={setDefaultWalletId}
+              ariaLabel="Billetera habitual"
+              options={[
+                { value: "", label: "Ninguna", muted: true },
+                ...activeWallets.map((w) => ({
+                  value: w.id,
+                  label: w.name,
+                  color: w.color,
+                  walletKind: w.kind,
+                })),
+              ]}
+            />
           </div>
         ) : null}
 

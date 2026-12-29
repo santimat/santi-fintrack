@@ -21,7 +21,7 @@ import {
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { usePushNotifications } from "@/components/PushNotificationsManager";
-import { WalletIcon } from "@/components/WalletIcon";
+import { SelectField } from "@/components/SelectField";
 import {
   formatArsFromNumber,
   formatCurrency,
@@ -439,65 +439,46 @@ export function InstallmentFormModal({
         {/* Billetera habitual de pago */}
         {activeWallets.length > 0 ? (
           <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-foreground">
+            <label htmlFor="inst-wallet" className="block text-xs font-medium text-foreground">
               Billetera habitual para pagar <span className="text-muted font-normal">(opcional)</span>
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {activeWallets.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  onClick={() => setWalletId(walletId === w.id ? "" : w.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                    walletId === w.id
-                      ? "bg-foreground text-background border-foreground"
-                      : "bg-background text-foreground border-border hover:bg-pill"
-                  }`}
-                >
-                  <WalletIcon kind={w.kind} className="h-3.5 w-3.5 shrink-0" />
-                  <span>{w.name}</span>
-                </button>
-              ))}
-            </div>
+            </label>
+            <SelectField
+              id="inst-wallet"
+              value={walletId}
+              onChange={setWalletId}
+              ariaLabel="Billetera habitual para pagar"
+              options={[
+                { value: "", label: "Ninguna", muted: true },
+                ...activeWallets.map((w) => ({
+                  value: w.id,
+                  label: w.name,
+                  color: w.color,
+                  walletKind: w.kind,
+                })),
+              ]}
+            />
           </div>
         ) : null}
 
         {reserves.length > 0 ? (
           <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-foreground">
+            <label htmlFor="inst-reserve" className="block text-xs font-medium text-foreground">
               Reserva habitual <span className="text-muted font-normal">(opcional)</span>
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setReserveId("")}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                  reserveId === ""
-                    ? "bg-foreground text-background border-foreground"
-                    : "bg-background text-foreground border-border hover:bg-pill"
-                }`}
-              >
-                Sin reserva
-              </button>
-              {reserves.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => setReserveId(r.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                    reserveId === r.id
-                      ? "bg-foreground text-background border-foreground"
-                      : "bg-background text-foreground border-border hover:bg-pill"
-                  }`}
-                >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: r.color }}
-                  />
-                  <span>{r.name}</span>
-                </button>
-              ))}
-            </div>
+            </label>
+            <SelectField
+              id="inst-reserve"
+              value={reserveId}
+              onChange={setReserveId}
+              ariaLabel="Reserva habitual"
+              options={[
+                { value: "", label: "Sin reserva" },
+                ...reserves.map((r) => ({
+                  value: r.id,
+                  label: r.name,
+                  color: r.color,
+                })),
+              ]}
+            />
           </div>
         ) : null}
 

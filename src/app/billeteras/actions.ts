@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { BUDGET_TAG_COLORS } from "@/lib/constants";
+import { normalizeHexColor } from "@/lib/constants";
 import { getTodayArgentinaIsoDate } from "@/lib/format";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -23,8 +23,6 @@ export interface WalletActionState {
   status: "idle" | "success" | "error";
   message: string | null;
 }
-
-const VALID_COLORS = new Set<string>(BUDGET_TAG_COLORS.map((c) => c.hex));
 
 function parseNonNegativeNumber(raw: FormDataEntryValue | null): {
   value: number;
@@ -113,7 +111,7 @@ export async function createWallet(
   const name = String(formData.get("name") ?? "").trim();
   const kind: WalletKind = parseWalletKind(String(formData.get("kind") ?? "wallet"));
   const rawColor = String(formData.get("color") ?? "").trim();
-  const color = VALID_COLORS.has(rawColor) ? rawColor : "#2E2A28";
+  const color = normalizeHexColor(rawColor, "#2E2A28");
   const note = String(formData.get("note") ?? "").trim();
 
   if (!name) {
@@ -178,7 +176,7 @@ export async function updateWallet(
   const name = String(formData.get("name") ?? "").trim();
   const kind: WalletKind = parseWalletKind(String(formData.get("kind") ?? "wallet"));
   const rawColor = String(formData.get("color") ?? "").trim();
-  const color = VALID_COLORS.has(rawColor) ? rawColor : "#2E2A28";
+  const color = normalizeHexColor(rawColor, "#2E2A28");
   const note = String(formData.get("note") ?? "").trim();
 
   if (!id || !name) {

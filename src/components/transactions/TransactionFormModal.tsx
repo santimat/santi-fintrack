@@ -22,7 +22,7 @@ import {
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatePicker } from "@/components/DatePicker";
-import { WalletIcon } from "@/components/WalletIcon";
+import { SelectField, type SelectOption } from "@/components/SelectField";
 import {
   formatArsFromNumber,
   formatCurrency,
@@ -181,6 +181,59 @@ export function TransactionFormModal({
 
   const formatMoney = (val: number, cur: Currency) =>
     cur === "USD" ? formatUsd(val) : formatCurrency(val);
+
+  const fromWalletOptions: SelectOption[] = activeWallets.map((w) => {
+    const avail = currency === "USD" ? w.availableUsd : w.availableArs;
+    return {
+      value: w.id,
+      label: w.name,
+      color: w.color,
+      walletKind: w.kind,
+      meta: formatMoney(avail, currency),
+    };
+  });
+
+  const toDisplayCurrency: Currency = type === "exchange" ? toCurrency : currency;
+  const toWalletOptions: SelectOption[] = activeWallets.map((w) => {
+    const avail = toDisplayCurrency === "USD" ? w.availableUsd : w.availableArs;
+    return {
+      value: w.id,
+      label: w.name,
+      color: w.color,
+      walletKind: w.kind,
+      meta: formatMoney(avail, toDisplayCurrency),
+    };
+  });
+
+  const fromReserveOptions: SelectOption[] = [
+    { value: "", label: "Disponible" },
+    ...reserves
+      .filter((r) => {
+        if (type === "expense" || fromReserveId === r.id) return true;
+        const pos = positionsByKey.get(makePositionKey(fromWalletId, r.id));
+        const bal = pos ? (currency === "USD" ? pos.usd : pos.ars) : 0;
+        return bal > 0.005;
+      })
+      .map((r) => {
+        const pos = positionsByKey.get(makePositionKey(fromWalletId, r.id));
+        const bal = pos ? (currency === "USD" ? pos.usd : pos.ars) : 0;
+        return {
+          value: r.id,
+          label: r.name,
+          color: r.color,
+          meta: formatMoney(bal, currency),
+        };
+      }),
+  ];
+
+  const toReserveOptions: SelectOption[] = [
+    { value: "", label: "Disponible" },
+    ...reserves.map((r) => ({
+      value: r.id,
+      label: r.name,
+      color: r.color,
+    })),
+  ];
 
   // Position balance for selected (fromWalletId, fromReserveId, currency)
   const selectedFromReserveBalance = useMemo(() => {
@@ -528,95 +581,45 @@ export function TransactionFormModal({
 
         {/* ORIGEN (para Gasto, Transferencia y Cambio) */}
         {type === "expense" || type === "transfer" || type === "exchange" ? (
-          <div className="space-y-2 rounded-xl bg-background/60 border border-border p-3">
+          <div className="space-y-2.5 rounded-xl bg-background/60 border border-border p-3">
             <input type="hidden" name="from_wallet_id" value={fromWalletId} />
             <input type="hidden" name="from_reserve_id" value={fromReserveId} />
 
-            <span className="block text-xs font-semibold text-foreground">
-              {type === "expense" ? "¿De qué billetera sale?" : "Origen (de dónde sale)"}
-            </span>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              {activeWallets.map((w) => {
-                const selected = fromWalletId === w.id;
-                const avail = currency === "USD" ? w.availableUsd : w.availableArs;
-                return (
-                  <button
-                    key={`from-w-${w.id}`}
-                    type="button"
-                    onClick={() => setFromWalletId(w.id)}
-                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer min-w-0 ${
-                      selected
-                        ? "bg-foreground text-background border-foreground"
-                        : "bg-surface text-foreground border-border hover:bg-pill"
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <WalletIcon kind={w.kind} className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{w.name}</span>
-                    </span>
-                    <span
-                      className={`text-[10px] tabular-nums shrink-0 ${
-                        selected ? "text-background/75" : "text-muted"
-                      }`}
-                    >
-                      {formatMoney(avail, currency)}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="tx-from-wallet"
+                className="block text-xs font-semibold text-foreground"
+              >
+                {type === "expense" ? "¿De qué billetera sale?" : "Origen (de dónde sale)"}
+              </label>
+              <SelectField
+                id="tx-from-wallet"
+                value={fromWalletId}
+                onChange={setFromWalletId}
+                options={fromWalletOptions}
+                ariaLabel="Billetera de origen"
+                surface="surface"
+                compact
+              />
             </div>
 
             {reserves.length > 0 ? (
-              <div className="space-y-1.5 pt-1">
-                <span className="block text-[11px] font-medium text-muted">
-                  Bolsillo de origen:
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setFromReserveId("")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                      fromReserveId === ""
-                        ? "bg-foreground text-background border-foreground"
-                        : "bg-surface text-foreground border-border hover:bg-pill"
-                    }`}
-                  >
-                    Disponible
-                  </button>
-                  {reserves.map((r) => {
-                    const pos = positionsByKey.get(makePositionKey(fromWalletId, r.id));
-                    const bal = pos ? (currency === "USD" ? pos.usd : pos.ars) : 0;
-                    const selected = fromReserveId === r.id;
-                    // For transfer/exchange, only show reserves that have > 0 in this wallet (or currently selected)
-                    if (type !== "expense" && bal <= 0.005 && !selected) return null;
-                    return (
-                      <button
-                        key={`from-r-${r.id}`}
-                        type="button"
-                        onClick={() => setFromReserveId(r.id)}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                          selected
-                            ? "bg-foreground text-background border-foreground"
-                            : "bg-surface text-foreground border-border hover:bg-pill"
-                        }`}
-                      >
-                        <span
-                          className="h-2 w-2 rounded-full shrink-0"
-                          style={{ backgroundColor: r.color }}
-                        />
-                        <span>{r.name}</span>
-                        <span
-                          className={`text-[10px] tabular-nums ${
-                            selected ? "text-background/75" : "text-muted"
-                          }`}
-                        >
-                          · {formatMoney(bal, currency)}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="tx-from-reserve"
+                  className="block text-[11px] font-medium text-muted"
+                >
+                  Bolsillo de origen
+                </label>
+                <SelectField
+                  id="tx-from-reserve"
+                  value={fromReserveId}
+                  onChange={setFromReserveId}
+                  options={fromReserveOptions}
+                  ariaLabel="Bolsillo de origen"
+                  surface="surface"
+                  compact
+                />
               </div>
             ) : null}
 
@@ -664,85 +667,45 @@ export function TransactionFormModal({
 
         {/* DESTINO (para Ingreso, Transferencia y Cambio) */}
         {type === "income" || type === "transfer" || type === "exchange" ? (
-          <div className="space-y-2 rounded-xl bg-background/60 border border-border p-3">
+          <div className="space-y-2.5 rounded-xl bg-background/60 border border-border p-3">
             <input type="hidden" name="to_wallet_id" value={toWalletId} />
             <input type="hidden" name="to_reserve_id" value={toReserveId} />
 
-            <span className="block text-xs font-semibold text-foreground">
-              {type === "income" ? "¿A qué billetera ingresó?" : "Destino (adónde va)"}
-            </span>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              {activeWallets.map((w) => {
-                const selected = toWalletId === w.id;
-                const displayCur = type === "exchange" ? toCurrency : currency;
-                const avail = displayCur === "USD" ? w.availableUsd : w.availableArs;
-                return (
-                  <button
-                    key={`to-w-${w.id}`}
-                    type="button"
-                    onClick={() => setToWalletId(w.id)}
-                    className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer min-w-0 ${
-                      selected
-                        ? "bg-foreground text-background border-foreground"
-                        : "bg-surface text-foreground border-border hover:bg-pill"
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      <WalletIcon kind={w.kind} className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{w.name}</span>
-                    </span>
-                    <span
-                      className={`text-[10px] tabular-nums shrink-0 ${
-                        selected ? "text-background/75" : "text-muted"
-                      }`}
-                    >
-                      {formatMoney(avail, displayCur)}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="tx-to-wallet"
+                className="block text-xs font-semibold text-foreground"
+              >
+                {type === "income" ? "¿A qué billetera ingresó?" : "Destino (adónde va)"}
+              </label>
+              <SelectField
+                id="tx-to-wallet"
+                value={toWalletId}
+                onChange={setToWalletId}
+                options={toWalletOptions}
+                ariaLabel="Billetera de destino"
+                surface="surface"
+                compact
+              />
             </div>
 
             {reserves.length > 0 ? (
-              <div className="space-y-1.5 pt-1">
-                <span className="block text-[11px] font-medium text-muted">
-                  Bolsillo de destino:
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setToReserveId("")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                      toReserveId === ""
-                        ? "bg-foreground text-background border-foreground"
-                        : "bg-surface text-foreground border-border hover:bg-pill"
-                    }`}
-                  >
-                    Disponible
-                  </button>
-                  {reserves.map((r) => {
-                    const selected = toReserveId === r.id;
-                    return (
-                      <button
-                        key={`to-r-${r.id}`}
-                        type="button"
-                        onClick={() => setToReserveId(r.id)}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                          selected
-                            ? "bg-foreground text-background border-foreground"
-                            : "bg-surface text-foreground border-border hover:bg-pill"
-                        }`}
-                      >
-                        <span
-                          className="h-2 w-2 rounded-full shrink-0"
-                          style={{ backgroundColor: r.color }}
-                        />
-                        <span>{r.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="space-y-1">
+                <label
+                  htmlFor="tx-to-reserve"
+                  className="block text-[11px] font-medium text-muted"
+                >
+                  Bolsillo de destino
+                </label>
+                <SelectField
+                  id="tx-to-reserve"
+                  value={toReserveId}
+                  onChange={setToReserveId}
+                  options={toReserveOptions}
+                  ariaLabel="Bolsillo de destino"
+                  surface="surface"
+                  compact
+                />
               </div>
             ) : null}
           </div>

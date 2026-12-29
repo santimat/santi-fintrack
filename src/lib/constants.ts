@@ -13,3 +13,14 @@ export const BUDGET_TAG_COLORS = [
   { id: "plum", label: "Ciruela", hex: "#6B2D5C" },
   { id: "charcoal", label: "Carbón", hex: "#2E2A28" },
 ] as const;
+
+const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+
+export function isValidHexColor(value: string): boolean {
+  return HEX_COLOR_RE.test(value.trim());
+}
+
+export function normalizeHexColor(value: string, fallback: string): string {
+  const trimmed = value.trim();
+  return HEX_COLOR_RE.test(trimmed) ? trimmed.toUpperCase() : fallback;
+}

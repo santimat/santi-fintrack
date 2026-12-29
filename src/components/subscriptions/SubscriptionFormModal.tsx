@@ -10,7 +10,7 @@ import {
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatePicker } from "@/components/DatePicker";
-import { WalletIcon } from "@/components/WalletIcon";
+import { SelectField } from "@/components/SelectField";
 import { formatArsFromNumber } from "@/lib/format";
 import {
   formatReminderDaysLabel,
@@ -216,77 +216,47 @@ export function SubscriptionFormModal({
         {/* Billetera habitual */}
         {activeWallets.length > 0 ? (
           <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-foreground">
+            <label htmlFor="sub-wallet" className="block text-xs font-medium text-foreground">
               Billetera habitual <span className="text-muted font-normal">(opcional)</span>
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setWalletId("")}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                  walletId === ""
-                    ? "bg-foreground text-background border-foreground"
-                    : "bg-background text-foreground border-border hover:bg-pill"
-                }`}
-              >
-                Ninguna
-              </button>
-              {activeWallets.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  onClick={() => setWalletId(w.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                    walletId === w.id
-                      ? "bg-foreground text-background border-foreground"
-                      : "bg-background text-foreground border-border hover:bg-pill"
-                  }`}
-                >
-                  <WalletIcon kind={w.kind} className="h-3.5 w-3.5 shrink-0" />
-                  <span>{w.name}</span>
-                </button>
-              ))}
-            </div>
+            </label>
+            <SelectField
+              id="sub-wallet"
+              value={walletId}
+              onChange={setWalletId}
+              ariaLabel="Billetera habitual"
+              options={[
+                { value: "", label: "Ninguna", muted: true },
+                ...activeWallets.map((w) => ({
+                  value: w.id,
+                  label: w.name,
+                  color: w.color,
+                  walletKind: w.kind,
+                })),
+              ]}
+            />
           </div>
         ) : null}
 
         {/* Reserva habitual */}
         {reserves.length > 0 ? (
           <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-foreground">
+            <label htmlFor="sub-reserve" className="block text-xs font-medium text-foreground">
               Reserva habitual <span className="text-muted font-normal">(opcional)</span>
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setReserveId("")}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                  reserveId === ""
-                    ? "bg-foreground text-background border-foreground"
-                    : "bg-background text-foreground border-border hover:bg-pill"
-                }`}
-              >
-                Sin reserva (Disponible)
-              </button>
-              {reserves.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => setReserveId(r.id)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
-                    reserveId === r.id
-                      ? "bg-foreground text-background border-foreground"
-                      : "bg-background text-foreground border-border hover:bg-pill"
-                  }`}
-                >
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ backgroundColor: r.color }}
-                  />
-                  <span>{r.name}</span>
-                </button>
-              ))}
-            </div>
+            </label>
+            <SelectField
+              id="sub-reserve"
+              value={reserveId}
+              onChange={setReserveId}
+              ariaLabel="Reserva habitual"
+              options={[
+                { value: "", label: "Sin reserva (Disponible)" },
+                ...reserves.map((r) => ({
+                  value: r.id,
+                  label: r.name,
+                  color: r.color,
+                })),
+              ]}
+            />
           </div>
         ) : null}
 
