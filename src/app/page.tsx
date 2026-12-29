@@ -1,27 +1,28 @@
 import { cacheLife } from "next/cache";
 import { Suspense } from "react";
-import { HomeMovementsView } from "@/components/movements/HomeMovementsView";
+import { HomeDashboardView } from "@/components/home/HomeDashboardView";
+import { fetchBudgetDollarRates } from "@/lib/dolar";
 import {
-  computeAllBudgetsBalances,
-  parseBudgetKind,
-  type Budget,
-  type BudgetCurrency,
-  type BudgetLimitPeriod,
-  type BudgetMovement,
-  type BudgetMovementType,
-} from "@/lib/budgets";
-import type { Expense } from "@/lib/expenses";
-import { getCurrentArgentinaMonthKey } from "@/lib/format";
-import type { Income } from "@/lib/incomes";
-import type { InitialBalance } from "@/lib/initial-balances";
+  getCurrentArgentinaMonthKey,
+  getTodayArgentinaIsoDate,
+} from "@/lib/format";
+import {
+  mapInstallmentPaymentRow,
+  mapInstallmentRow,
+} from "@/lib/installments";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import {
+  mapReserveRow,
+  mapTransactionRow,
+  mapWalletRow,
+} from "@/lib/transactions";
 
 function HomeSkeleton() {
   return (
     <div className="space-y-5">
       <div className="h-40 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="h-11 w-72 rounded-xl bg-pill animate-pulse" />
+      <div className="h-36 rounded-2xl bg-surface border border-border animate-pulse" />
       <div className="h-56 rounded-2xl bg-surface border border-border animate-pulse" />
     </div>
   );
@@ -32,166 +33,80 @@ async function HomeLoader() {
   cacheLife("minutes");
 
   const currentMonthKey = getCurrentArgentinaMonthKey();
+  const todayIso = getTodayArgentinaIsoDate();
 
   if (!isSupabaseConfigured()) {
     return (
-      <HomeMovementsView
-        initialBalances={[]}
-        incomes={[]}
-        expenses={[]}
-        budgets={[]}
-        budgetMovements={[]}
+      <HomeDashboardView
+        wallets={[]}
+        reserves={[]}
+        transactions={[]}
+        installments={[]}
+        installmentPayments={[]}
         currentMonthKey={currentMonthKey}
+        todayIso={todayIso}
+        usdRate={null}
       />
     );
   }
 
   const supabase = await createClient();
 
-  const [initialBalancesRes, incomesRes, expensesRes, budgetsRes, movementsRes] =
-    await Promise.all([
-      supabase
-        .from("initial_balances")
-        .select("id, payment_method, amount, currency, note, created_at, updated_at")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("incomes")
-        .select(
-          "id, name, tag, amount, income_date, payment_method, note, created_at"
-        )
-        .order("income_date", { ascending: false })
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("expenses")
-        .select(
-          "id, name, category, amount, expense_date, budget_id, payment_method, installments_count, installment_amount, note, created_at"
-        )
-        .order("expense_date", { ascending: false })
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("budgets")
-        .select(
-          "id, name, color, kind, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, payment_method, note, created_at"
-        )
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("budget_movements")
-        .select(
-          "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, source_payment_method, affects_balance, note, created_at"
-        ),
-    ]);
+  const [
+    walletsRes,
+    reservesRes,
+    txsRes,
+    installmentsRes,
+    paymentsRes,
+    dollarRates,
+  ] = await Promise.all([
+    supabase
+      .from("wallets")
+      .select(
+        "id, name, kind, color, initial_balance_ars, initial_balance_usd, archived, note, created_at, updated_at"
+      )
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("reserves")
+      .select(
+        "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, default_wallet_id, note, created_at"
+      )
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("transactions")
+      .select(
+        "id, type, name, category, currency, amount, to_currency, to_amount, exchange_rate, from_wallet_id, from_reserve_id, reserve_amount, to_wallet_id, to_reserve_id, subscription_id, transaction_date, note, created_at"
+      )
+      .order("transaction_date", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("installments")
+      .select(
+        "id, name, installments_count, installment_amount, total_amount, currency, due_day, reminder_enabled, reminder_days_before, provider, wallet_id, reserve_id, note, created_at"
+      ),
+    supabase
+      .from("installment_payments")
+      .select("id, installment_id, installment_number, paid_at, transaction_id, created_at"),
+    fetchBudgetDollarRates(),
+  ]);
 
-  const initialBalances: InitialBalance[] = (
-    initialBalancesRes.data ?? []
-  ).map((row) => ({
-    id: row.id,
-    payment_method: row.payment_method,
-    amount: Number(row.amount),
-    currency: (row.currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
-    note: row.note ?? null,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  }));
-
-  const incomes: Income[] = (incomesRes.data ?? []).map((row) => ({
-    id: row.id,
-    name: row.name ?? null,
-    tag: row.tag ?? null,
-    amount: Number(row.amount),
-    income_date: row.income_date,
-    payment_method: row.payment_method ?? null,
-    note: row.note,
-    created_at: row.created_at,
-  }));
-
-  const expenses: Expense[] = (expensesRes.data ?? []).map((row) => ({
-    id: row.id,
-    name: row.name ?? null,
-    category: row.category ?? null,
-    amount: Number(row.amount),
-    expense_date: row.expense_date,
-    budget_id: row.budget_id,
-    payment_method: row.payment_method ?? null,
-    installments_count:
-      row.installments_count !== null ? Number(row.installments_count) : null,
-    installment_amount:
-      row.installment_amount !== null ? Number(row.installment_amount) : null,
-    note: row.note,
-    created_at: row.created_at,
-  }));
-
-  const budgets: Budget[] = (budgetsRes.data ?? []).map((row) => ({
-    id: row.id,
-    name: row.name,
-    color: row.color,
-    kind: parseBudgetKind(row.kind),
-    monthly_amount:
-      row.monthly_amount !== null ? Number(row.monthly_amount) : null,
-    monthly_currency: (row.monthly_currency === "USD"
-      ? "USD"
-      : "ARS") as BudgetCurrency,
-    goal_amount: row.goal_amount !== null ? Number(row.goal_amount) : null,
-    goal_currency: (row.goal_currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
-    spending_limit:
-      row.spending_limit !== null ? Number(row.spending_limit) : null,
-    spending_limit_period: (row.spending_limit_period === "total"
-      ? "total"
-      : "monthly") as BudgetLimitPeriod,
-    spending_limit_alert_pct:
-      row.spending_limit_alert_pct !== null
-        ? Number(row.spending_limit_alert_pct)
-        : 80,
-    payment_method: row.payment_method ?? null,
-    note: row.note,
-    created_at: row.created_at,
-  }));
-
-  const budgetMovements: BudgetMovement[] = (movementsRes.data ?? []).map(
-    (row) => ({
-      id: row.id,
-      budget_id: row.budget_id,
-      type: row.type as BudgetMovementType,
-      amount_ars: Number(row.amount_ars),
-      amount_usd: Number(row.amount_usd),
-      usd_rate: row.usd_rate !== null ? Number(row.usd_rate) : null,
-      movement_date: row.movement_date,
-      payment_method: row.payment_method ?? null,
-      source_payment_method: row.source_payment_method ?? null,
-      affects_balance: row.affects_balance !== false,
-      note: row.note,
-      created_at: row.created_at,
-    })
-  );
-
-  const spentByBudgetId: Record<string, number> = {};
-  const spentThisMonthByBudgetId: Record<string, number> = {};
-  for (const exp of expenses) {
-    if (exp.budget_id) {
-      spentByBudgetId[exp.budget_id] =
-        (spentByBudgetId[exp.budget_id] ?? 0) + exp.amount;
-      if (currentMonthKey && exp.expense_date.startsWith(currentMonthKey)) {
-        spentThisMonthByBudgetId[exp.budget_id] =
-          (spentThisMonthByBudgetId[exp.budget_id] ?? 0) + exp.amount;
-      }
-    }
-  }
-
-  const { budgetsWithBalances } = computeAllBudgetsBalances(
-    budgets,
-    budgetMovements,
-    spentByBudgetId,
-    spentThisMonthByBudgetId,
-    currentMonthKey
-  );
+  const usdRate =
+    dollarRates.dolarTarjeta?.venta ?? dollarRates.dolarBlue?.venta ?? null;
 
   return (
-    <HomeMovementsView
-      initialBalances={initialBalances}
-      incomes={incomes}
-      expenses={expenses}
-      budgets={budgetsWithBalances}
-      budgetMovements={budgetMovements}
+    <HomeDashboardView
+      wallets={(walletsRes.data ?? []).map((r) => mapWalletRow(r as Record<string, unknown>))}
+      reserves={(reservesRes.data ?? []).map((r) => mapReserveRow(r as Record<string, unknown>))}
+      transactions={(txsRes.data ?? []).map((r) => mapTransactionRow(r as Record<string, unknown>))}
+      installments={(installmentsRes.data ?? []).map((r) =>
+        mapInstallmentRow(r as Record<string, unknown>)
+      )}
+      installmentPayments={(paymentsRes.data ?? []).map((r) =>
+        mapInstallmentPaymentRow(r as Record<string, unknown>)
+      )}
       currentMonthKey={currentMonthKey}
+      todayIso={todayIso}
+      usdRate={usdRate}
     />
   );
 }

@@ -9,7 +9,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { UsdRatePoint } from "@/lib/budgets";
+import type { UsdRatePoint } from "@/lib/transactions";
 import { formatCurrency, formatDate, formatUsd } from "@/lib/format";
 
 interface UsdRateChartProps {

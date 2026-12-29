@@ -1,9 +1,5 @@
 import { sendNotification, setVapidDetails } from "web-push";
 import {
-  computeSubscriptionBillingStatus,
-  type BudgetCurrency,
-} from "@/lib/budgets";
-import {
   formatCurrency,
   formatDate,
   formatUsd,
@@ -13,13 +9,16 @@ import {
 import {
   computeInstallmentStatus,
   diffIsoDatesInDays,
-  type BudgetInstallment,
-  type BudgetInstallmentPayment,
+  mapInstallmentPaymentRow,
+  mapInstallmentRow,
+  type InstallmentPayment,
 } from "@/lib/installments";
+import { computeSubscriptionBillingStatus } from "@/lib/subscriptions";
 import {
   createAdminClient,
   isSupabaseAdminConfigured,
 } from "@/lib/supabase/admin";
+import type { Currency } from "@/lib/wallets";
 
 export interface PushSubscriptionRecord {
   id: string;
@@ -97,10 +96,7 @@ export async function sendWebPushToSubscriptions(
         await sendNotification(
           {
             endpoint: sub.endpoint,
-            keys: {
-              p256dh: sub.p256dh,
-              auth: sub.auth,
-            },
+            keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
           body
         );
@@ -128,21 +124,10 @@ export async function runDueInstallmentReminders(): Promise<{
   reason?: string;
 }> {
   if (!isSupabaseAdminConfigured()) {
-    return {
-      checked: 0,
-      notified: 0,
-      skipped: true,
-      reason: "SUPABASE_SERVICE_ROLE_KEY no está configurada.",
-    };
+    return { checked: 0, notified: 0, skipped: true, reason: "SUPABASE_SERVICE_ROLE_KEY no está configurada." };
   }
-
   if (!ensureVapidConfigured()) {
-    return {
-      checked: 0,
-      notified: 0,
-      skipped: true,
-      reason: "Las claves VAPID no están configuradas.",
-    };
+    return { checked: 0, notified: 0, skipped: true, reason: "Las claves VAPID no están configuradas." };
   }
 
   const supabase = createAdminClient();
@@ -150,9 +135,9 @@ export async function runDueInstallmentReminders(): Promise<{
   const currentMonthKey = getCurrentArgentinaMonthKey();
 
   const { data: planRows, error: plansError } = await supabase
-    .from("budget_installments")
+    .from("installments")
     .select(
-      "id, user_id, budget_id, name, installments_count, installment_amount, total_amount, currency, due_day, reminder_enabled, reminder_days_before, payment_method, note, created_at"
+      "id, user_id, name, installments_count, installment_amount, total_amount, currency, due_day, reminder_enabled, reminder_days_before, provider, wallet_id, reserve_id, note, created_at"
     )
     .eq("reminder_enabled", true)
     .not("due_day", "is", null);
@@ -166,8 +151,8 @@ export async function runDueInstallmentReminders(): Promise<{
 
   const [paymentsRes, subsRes, logsRes] = await Promise.all([
     supabase
-      .from("budget_installment_payments")
-      .select("id, installment_id, installment_number, paid_at, expense_id, created_at")
+      .from("installment_payments")
+      .select("id, installment_id, installment_number, paid_at, transaction_id, created_at")
       .in("installment_id", planIds),
     supabase
       .from("push_subscriptions")
@@ -179,16 +164,9 @@ export async function runDueInstallmentReminders(): Promise<{
       .in("installment_id", planIds),
   ]);
 
-  const paymentsByPlan = new Map<string, BudgetInstallmentPayment[]>();
+  const paymentsByPlan = new Map<string, InstallmentPayment[]>();
   for (const row of paymentsRes.data ?? []) {
-    const mapped: BudgetInstallmentPayment = {
-      id: row.id,
-      installment_id: row.installment_id,
-      installment_number: Number(row.installment_number),
-      paid_at: row.paid_at,
-      expense_id: row.expense_id ?? null,
-      created_at: row.created_at,
-    };
+    const mapped = mapInstallmentPaymentRow(row as Record<string, unknown>);
     const list = paymentsByPlan.get(mapped.installment_id);
     if (list) list.push(mapped);
     else paymentsByPlan.set(mapped.installment_id, [mapped]);
@@ -212,22 +190,7 @@ export async function runDueInstallmentReminders(): Promise<{
     const userSubs = subsByUser.get(row.user_id) ?? [];
     if (userSubs.length === 0) continue;
 
-    const plan: BudgetInstallment = {
-      id: row.id,
-      budget_id: row.budget_id,
-      name: row.name,
-      installments_count: Number(row.installments_count),
-      installment_amount: Number(row.installment_amount),
-      total_amount: Number(row.total_amount),
-      currency: (row.currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
-      due_day: row.due_day !== null ? Number(row.due_day) : null,
-      reminder_enabled: Boolean(row.reminder_enabled),
-      reminder_days_before: Number(row.reminder_days_before ?? 3),
-      payment_method: row.payment_method ?? null,
-      note: row.note ?? null,
-      created_at: row.created_at,
-    };
-
+    const plan = mapInstallmentRow(row as Record<string, unknown>);
     const status = computeInstallmentStatus(
       plan,
       paymentsByPlan.get(plan.id) ?? [],
@@ -239,13 +202,7 @@ export async function runDueInstallmentReminders(): Promise<{
       status.isCompleted ||
       !status.nextDueDate ||
       status.daysUntilDue === null ||
-      status.nextInstallmentNumber === null
-    ) {
-      continue;
-    }
-
-    // Enviar cuando falta <= reminder_days_before y todavía no venció (incluye el mismo día = 0)
-    if (
+      status.nextInstallmentNumber === null ||
       status.daysUntilDue < 0 ||
       status.daysUntilDue > plan.reminder_days_before
     ) {
@@ -253,9 +210,7 @@ export async function runDueInstallmentReminders(): Promise<{
     }
 
     const logKey = `${plan.id}:${status.nextDueDate}`;
-    if (sentLogKeys.has(logKey)) {
-      continue;
-    }
+    if (sentLogKeys.has(logKey)) continue;
 
     const formattedAmount =
       plan.currency === "USD"
@@ -270,7 +225,7 @@ export async function runDueInstallmentReminders(): Promise<{
           : `En ${status.daysUntilDue} días vence · ${plan.name}`;
 
     const body = `Cuota ${status.nextInstallmentNumber}/${plan.installments_count} · ${formattedAmount}${
-      plan.payment_method ? ` (${plan.payment_method})` : ""
+      plan.provider ? ` (${plan.provider})` : ""
     }`;
 
     const res = await sendWebPushToSubscriptions(userSubs, {
@@ -315,30 +270,19 @@ export async function runDueSubscriptionTrialReminders(): Promise<{
   reason?: string;
 }> {
   if (!isSupabaseAdminConfigured()) {
-    return {
-      checked: 0,
-      notified: 0,
-      skipped: true,
-      reason: "SUPABASE_SERVICE_ROLE_KEY no está configurada.",
-    };
+    return { checked: 0, notified: 0, skipped: true, reason: "SUPABASE_SERVICE_ROLE_KEY no está configurada." };
   }
-
   if (!ensureVapidConfigured()) {
-    return {
-      checked: 0,
-      notified: 0,
-      skipped: true,
-      reason: "Las claves VAPID no están configuradas.",
-    };
+    return { checked: 0, notified: 0, skipped: true, reason: "Las claves VAPID no están configuradas." };
   }
 
   const supabase = createAdminClient();
   const todayIso = getTodayArgentinaIsoDate();
 
   const { data: trialRows, error: trialsError } = await supabase
-    .from("budget_subscriptions")
+    .from("subscriptions")
     .select(
-      "id, user_id, budget_id, name, amount, currency, payment_method, trial_ends_at, trial_reminder_days_before"
+      "id, user_id, name, amount, currency, trial_ends_at, trial_reminder_days_before"
     )
     .eq("active", true)
     .eq("is_trial", true)
@@ -384,17 +328,12 @@ export async function runDueSubscriptionTrialReminders(): Promise<{
     const daysUntilEnd = diffIsoDatesInDays(todayIso, row.trial_ends_at);
     const daysBefore = Number(row.trial_reminder_days_before ?? 3);
 
-    // Enviar cuando falta <= trial_reminder_days_before y todavía no pasó la fecha (incluye el mismo día = 0)
-    if (daysUntilEnd < 0 || daysUntilEnd > daysBefore) {
-      continue;
-    }
+    if (daysUntilEnd < 0 || daysUntilEnd > daysBefore) continue;
 
     const logKey = `${row.id}:${row.trial_ends_at}`;
-    if (sentLogKeys.has(logKey)) {
-      continue;
-    }
+    if (sentLogKeys.has(logKey)) continue;
 
-    const currency: BudgetCurrency = row.currency === "USD" ? "USD" : "ARS";
+    const currency: Currency = row.currency === "USD" ? "USD" : "ARS";
     const formattedAmount =
       currency === "USD"
         ? formatUsd(Number(row.amount))
@@ -407,14 +346,12 @@ export async function runDueSubscriptionTrialReminders(): Promise<{
           ? `Mañana termina la prueba de ${row.name}`
           : `En ${daysUntilEnd} días termina la prueba de ${row.name}`;
 
-    const body = `Recordá desactivarla antes del ${formatDate(row.trial_ends_at)} para evitar el cobro de ${formattedAmount}${
-      row.payment_method ? ` (${row.payment_method})` : ""
-    }.`;
+    const body = `Recordá desactivarla antes del ${formatDate(row.trial_ends_at)} para evitar el cobro de ${formattedAmount}.`;
 
     const res = await sendWebPushToSubscriptions(userSubs, {
       title,
       body,
-      url: `/reservas/${row.budget_id}`,
+      url: "/suscripciones",
       tag: `trial-${row.id}-${row.trial_ends_at}`,
     });
 
@@ -453,21 +390,10 @@ export async function runDueSubscriptionBillingReminders(): Promise<{
   reason?: string;
 }> {
   if (!isSupabaseAdminConfigured()) {
-    return {
-      checked: 0,
-      notified: 0,
-      skipped: true,
-      reason: "SUPABASE_SERVICE_ROLE_KEY no está configurada.",
-    };
+    return { checked: 0, notified: 0, skipped: true, reason: "SUPABASE_SERVICE_ROLE_KEY no está configurada." };
   }
-
   if (!ensureVapidConfigured()) {
-    return {
-      checked: 0,
-      notified: 0,
-      skipped: true,
-      reason: "Las claves VAPID no están configuradas.",
-    };
+    return { checked: 0, notified: 0, skipped: true, reason: "Las claves VAPID no están configuradas." };
   }
 
   const supabase = createAdminClient();
@@ -475,9 +401,9 @@ export async function runDueSubscriptionBillingReminders(): Promise<{
   const currentMonthKey = getCurrentArgentinaMonthKey();
 
   const { data: subRows, error: subsError } = await supabase
-    .from("budget_subscriptions")
+    .from("subscriptions")
     .select(
-      "id, user_id, budget_id, name, amount, currency, billing_day, billing_reminder_enabled, billing_reminder_days_before, payment_method, active, is_trial"
+      "id, user_id, name, amount, currency, billing_day, billing_reminder_enabled, billing_reminder_days_before, active, is_trial"
     )
     .eq("active", true)
     .eq("is_trial", false)
@@ -491,12 +417,13 @@ export async function runDueSubscriptionBillingReminders(): Promise<{
   const subIds = subRows.map((row) => row.id);
   const userIds = Array.from(new Set(subRows.map((row) => row.user_id)));
 
-  const [paidExpensesRes, pushSubsRes, logsRes] = await Promise.all([
+  const [paidTxsRes, pushSubsRes, logsRes] = await Promise.all([
     supabase
-      .from("expenses")
-      .select("subscription_id, expense_date")
+      .from("transactions")
+      .select("subscription_id, transaction_date")
+      .eq("type", "expense")
       .in("subscription_id", subIds)
-      .gte("expense_date", `${currentMonthKey}-01`),
+      .gte("transaction_date", `${currentMonthKey}-01`),
     supabase
       .from("push_subscriptions")
       .select("id, user_id, endpoint, p256dh, auth")
@@ -508,13 +435,13 @@ export async function runDueSubscriptionBillingReminders(): Promise<{
   ]);
 
   const paidThisMonthSubIds = new Set<string>();
-  for (const exp of paidExpensesRes.data ?? []) {
+  for (const tx of paidTxsRes.data ?? []) {
     if (
-      exp.subscription_id &&
-      exp.expense_date &&
-      exp.expense_date.startsWith(currentMonthKey)
+      tx.subscription_id &&
+      tx.transaction_date &&
+      tx.transaction_date.startsWith(currentMonthKey)
     ) {
-      paidThisMonthSubIds.add(exp.subscription_id);
+      paidThisMonthSubIds.add(tx.subscription_id);
     }
   }
 
@@ -559,11 +486,9 @@ export async function runDueSubscriptionBillingReminders(): Promise<{
     }
 
     const logKey = `${row.id}:${status.nextBillingDate}`;
-    if (sentLogKeys.has(logKey)) {
-      continue;
-    }
+    if (sentLogKeys.has(logKey)) continue;
 
-    const currency: BudgetCurrency = row.currency === "USD" ? "USD" : "ARS";
+    const currency: Currency = row.currency === "USD" ? "USD" : "ARS";
     const formattedAmount =
       currency === "USD"
         ? formatUsd(Number(row.amount))
@@ -576,14 +501,12 @@ export async function runDueSubscriptionBillingReminders(): Promise<{
           ? `Mañana se cobra · ${row.name}`
           : `En ${status.daysUntilBilling} días se cobra · ${row.name}`;
 
-    const body = `${formattedAmount}${
-      row.payment_method ? ` (${row.payment_method})` : ""
-    } · cobro el ${formatDate(status.nextBillingDate)}.`;
+    const body = `${formattedAmount} · cobro el ${formatDate(status.nextBillingDate)}.`;
 
     const res = await sendWebPushToSubscriptions(userSubs, {
       title,
       body,
-      url: `/reservas/${row.budget_id}`,
+      url: "/suscripciones",
       tag: `sub-billing-${row.id}-${status.nextBillingDate}`,
     });
 

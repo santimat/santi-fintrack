@@ -1,41 +1,43 @@
-import type { BudgetCurrency } from "@/lib/budgets";
+import type { Currency } from "@/lib/wallets";
 
 export const QUICK_REMINDER_DAYS_OPTIONS = [0, 1, 2, 3, 5, 7] as const;
+export const QUICK_INSTALLMENT_OPTIONS = [2, 3, 6, 9, 12, 18, 24] as const;
 
 export interface InstallmentSettings {
   monthly_limit: number | null;
   alert_pct: number;
 }
 
-export interface BudgetInstallment {
+export interface Installment {
   id: string;
-  budget_id: string | null;
   name: string;
   installments_count: number;
   installment_amount: number;
   total_amount: number;
-  currency: BudgetCurrency;
+  currency: Currency;
   due_day: number | null;
   reminder_enabled: boolean;
   reminder_days_before: number;
-  payment_method: string | null;
+  provider: string | null;
+  wallet_id: string | null;
+  reserve_id: string | null;
   note: string | null;
   created_at: string;
 }
 
-export interface BudgetInstallmentPayment {
+export interface InstallmentPayment {
   id: string;
   installment_id: string;
   installment_number: number;
   paid_at: string;
-  expense_id: string | null;
+  transaction_id: string | null;
   created_at: string;
 }
 
-export interface BudgetInstallmentComputed {
-  plan: BudgetInstallment;
-  payments: BudgetInstallmentPayment[];
-  paymentsByNumber: Record<number, BudgetInstallmentPayment>;
+export interface InstallmentComputed {
+  plan: Installment;
+  payments: InstallmentPayment[];
+  paymentsByNumber: Record<number, InstallmentPayment>;
   paidNumbers: number[];
   paidCount: number;
   remainingCount: number;
@@ -65,20 +67,11 @@ export interface InstallmentsSummary {
   totalAmountArs: number;
   totalPaidAmountArs: number;
   totalRemainingAmountArs: number;
+  remainingArsSum: number;
+  remainingUsdSum: number;
   overallProgressPct: number | null;
   upcomingCount: number;
   nextUpcomingDueDays: number | null;
-}
-
-export interface UpcomingInstallmentReminder {
-  budgetId: string;
-  budgetName: string;
-  budgetColor: string;
-  plan: BudgetInstallment;
-  nextInstallmentNumber: number;
-  nextDueDate: string;
-  daysUntilDue: number;
-  isOverdue: boolean;
 }
 
 function round2(n: number): number {
@@ -148,11 +141,6 @@ function toArgentinaIsoDate(isoOrTimestamp: string): string {
     : isoOrTimestamp.slice(0, 10);
 }
 
-/**
- * Calcula la fecha inicial de `paid_at` para cuotas cargadas como "ya pagas"
- * al momento de crear la compra. `monthsBack` permite escalonar cada cuota
- * hacia atrás mes a mes (0 = última cuota ya paga).
- */
 export function getInitialPaidDate(
   todayIso: string,
   dueDay: number | null,
@@ -174,17 +162,6 @@ export function getInitialPaidDate(
   return buildClampedIsoDate(today.year, today.month - back, dueDay);
 }
 
-/**
- * Determina el próximo vencimiento (YYYY-MM-DD) de una compra en cuotas:
- * - Si hay cuotas pagas este mes: cada pago cubre 1 mes empezando desde el mes actual
- *   (1 pago en diciembre -> próximo vencimiento enero; 2 pagos en diciembre -> febrero).
- *   Si hubo varias cuotas históricas cargadas con la misma fecha previa a la creación,
- *   cuentan como 1 mes cubierto.
- * - Si no hay pagos este mes:
- *   - Si la compra es nueva (sin pagos) y el vencimiento es anterior o igual al día de
- *     registro, la primera cuota entra para el mes siguiente.
- *   - En otro caso, corresponde al vencimiento de este mes.
- */
 export function computeNextDueDate(params: {
   dueDay: number | null;
   isCompleted: boolean;
@@ -213,9 +190,6 @@ export function computeNextDueDate(params: {
   const currentMonthKey = `${today.year}-${String(today.month).padStart(2, "0")}`;
   const createdInCurrentMonth = createdDate.startsWith(currentMonthKey);
 
-  // Si la compra se creó este mes en/después del día de vencimiento (sin cuotas históricas
-  // cargadas previamente), su primera cuota corresponde al mes siguiente (ej: enero).
-  // Por eso cada pago adelantado en este mes avanza desde el mes siguiente (febrero, marzo...).
   const startsNextMonth =
     !hasHistoricalPayments &&
     createdInCurrentMonth &&
@@ -230,16 +204,16 @@ export function computeNextDueDate(params: {
 }
 
 export function computeInstallmentStatus(
-  plan: BudgetInstallment,
-  planPayments: BudgetInstallmentPayment[],
+  plan: Installment,
+  planPayments: InstallmentPayment[],
   todayIso: string,
   currentMonthKey: string
-): BudgetInstallmentComputed {
+): InstallmentComputed {
   const totalCount = Math.max(1, Math.floor(Number(plan.installments_count) || 1));
   const perInstallment = Number(plan.installment_amount) || 0;
   const totalAmount = round2(totalCount * perInstallment);
 
-  const paymentsByNumber: Record<number, BudgetInstallmentPayment> = {};
+  const paymentsByNumber: Record<number, InstallmentPayment> = {};
   const paidNumbers: number[] = [];
 
   for (const payment of planPayments) {
@@ -270,7 +244,7 @@ export function computeInstallmentStatus(
 
   const createdDateArg = toArgentinaIsoDate(plan.created_at);
   const hasHistoricalPayments = planPayments.some(
-    (p) => p.paid_at < createdDateArg && !p.expense_id
+    (p) => p.paid_at < createdDateArg && !p.transaction_id
   );
 
   const currentOrFuturePayments = currentMonthKey
@@ -278,7 +252,7 @@ export function computeInstallmentStatus(
     : [];
 
   const historicalInCurrentMonth = currentOrFuturePayments.filter(
-    (p) => p.paid_at < createdDateArg && !p.expense_id
+    (p) => p.paid_at < createdDateArg && !p.transaction_id
   ).length;
   const regularInCurrentOrFuture =
     currentOrFuturePayments.length - historicalInCurrentMonth;
@@ -330,23 +304,20 @@ export function computeInstallmentStatus(
 }
 
 export function summarizeInstallments(
-  plans: BudgetInstallment[],
-  payments: BudgetInstallmentPayment[],
+  plans: Installment[],
+  payments: InstallmentPayment[],
   usdToArsRate: number | null,
   todayIso: string,
   currentMonthKey: string
 ): {
-  computedPlans: BudgetInstallmentComputed[];
+  computedPlans: InstallmentComputed[];
   summary: InstallmentsSummary;
 } {
-  const paymentsByPlan = new Map<string, BudgetInstallmentPayment[]>();
+  const paymentsByPlan = new Map<string, InstallmentPayment[]>();
   for (const payment of payments) {
     const list = paymentsByPlan.get(payment.installment_id);
-    if (list) {
-      list.push(payment);
-    } else {
-      paymentsByPlan.set(payment.installment_id, [payment]);
-    }
+    if (list) list.push(payment);
+    else paymentsByPlan.set(payment.installment_id, [payment]);
   }
 
   const computedPlans = plans.map((plan) =>
@@ -358,7 +329,6 @@ export function summarizeInstallments(
     )
   );
 
-  // Ordenar: activas primero (por próximo vencimiento), luego completadas
   computedPlans.sort((a, b) => {
     if (a.isCompleted !== b.isCompleted) return a.isCompleted ? 1 : -1;
     if (a.daysUntilDue !== null && b.daysUntilDue !== null) {
@@ -383,6 +353,8 @@ export function summarizeInstallments(
   let totalAmountArs = 0;
   let totalPaidAmountArs = 0;
   let totalRemainingAmountArs = 0;
+  let remainingArsSum = 0;
+  let remainingUsdSum = 0;
   let upcomingCount = 0;
   let nextUpcomingDueDays: number | null = null;
 
@@ -399,6 +371,12 @@ export function summarizeInstallments(
     totalAmountArs += toArs(item.totalAmount);
     totalPaidAmountArs += toArs(item.paidAmount);
     totalRemainingAmountArs += toArs(item.remainingAmount);
+
+    if (item.plan.currency === "USD") {
+      remainingUsdSum += item.remainingAmount;
+    } else {
+      remainingArsSum += item.remainingAmount;
+    }
 
     if (item.isCompleted) {
       completedPlansCount += 1;
@@ -445,6 +423,8 @@ export function summarizeInstallments(
       totalAmountArs: round2(totalAmountArs),
       totalPaidAmountArs: round2(totalPaidAmountArs),
       totalRemainingAmountArs: round2(totalRemainingAmountArs),
+      remainingArsSum: round2(remainingArsSum),
+      remainingUsdSum: round2(remainingUsdSum),
       overallProgressPct,
       upcomingCount,
       nextUpcomingDueDays,
@@ -464,4 +444,43 @@ export function formatDueStatusLabel(daysUntilDue: number): string {
   if (daysUntilDue === 0) return "Vence hoy";
   if (daysUntilDue === 1) return "Vence mañana";
   return `Vence en ${daysUntilDue} días`;
+}
+
+export function mapInstallmentRow(row: Record<string, unknown>): Installment {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    installments_count: Number(row.installments_count) || 1,
+    installment_amount: Number(row.installment_amount) || 0,
+    total_amount: Number(row.total_amount) || 0,
+    currency: (row.currency === "USD" ? "USD" : "ARS") as Currency,
+    due_day:
+      row.due_day !== null && row.due_day !== undefined
+        ? Number(row.due_day)
+        : null,
+    reminder_enabled: Boolean(row.reminder_enabled),
+    reminder_days_before:
+      row.reminder_days_before !== null &&
+      row.reminder_days_before !== undefined
+        ? Number(row.reminder_days_before)
+        : 3,
+    provider: row.provider ? String(row.provider) : null,
+    wallet_id: row.wallet_id ? String(row.wallet_id) : null,
+    reserve_id: row.reserve_id ? String(row.reserve_id) : null,
+    note: row.note ? String(row.note) : null,
+    created_at: String(row.created_at),
+  };
+}
+
+export function mapInstallmentPaymentRow(
+  row: Record<string, unknown>
+): InstallmentPayment {
+  return {
+    id: String(row.id),
+    installment_id: String(row.installment_id),
+    installment_number: Number(row.installment_number) || 1,
+    paid_at: String(row.paid_at),
+    transaction_id: row.transaction_id ? String(row.transaction_id) : null,
+    created_at: String(row.created_at),
+  };
 }

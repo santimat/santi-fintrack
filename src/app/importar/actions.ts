@@ -3,15 +3,19 @@
 import { revalidatePath } from "next/cache";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import type { Currency } from "@/lib/wallets";
 
-export interface ImportMovementPayloadItem {
-  kind: "income" | "expense";
+export interface ImportTransactionPayloadItem {
+  kind: "income" | "expense" | "transfer";
+  direction: "in" | "out";
   name?: string | null;
   label: string;
   amount: number;
+  currency?: Currency;
   date: string;
-  payment_method: string | null;
-  budget_id: string | null;
+  wallet_id: string;
+  reserve_id: string | null;
+  counterparty_wallet_id: string | null;
   note: string | null;
 }
 
@@ -20,35 +24,39 @@ export interface ImportBatchResult {
   message: string;
   importedIncomes: number;
   importedExpenses: number;
+  importedTransfers: number;
 }
 
-export async function importMovementsBatch(
-  items: ImportMovementPayloadItem[]
+export async function importTransactionsBatch(
+  items: ImportTransactionPayloadItem[]
 ): Promise<ImportBatchResult> {
   if (!isSupabaseConfigured()) {
     return {
       status: "error",
-      message: "Supabase no está configurado en .env.local.",
+      message: "Supabase no está configurado.",
       importedIncomes: 0,
       importedExpenses: 0,
+      importedTransfers: 0,
     };
   }
 
   if (!Array.isArray(items) || items.length === 0) {
     return {
       status: "error",
-      message: "Seleccioná al menos un movimiento para importar.",
+      message: "Seleccioná al menos una transacción para importar.",
       importedIncomes: 0,
       importedExpenses: 0,
+      importedTransfers: 0,
     };
   }
 
   if (items.length > 500) {
     return {
       status: "error",
-      message: "Podés importar hasta 500 movimientos por lote.",
+      message: "Podés importar hasta 500 transacciones por lote.",
       importedIncomes: 0,
       importedExpenses: 0,
+      importedTransfers: 0,
     };
   }
 
@@ -63,138 +71,158 @@ export async function importMovementsBatch(
       message: "Tu sesión venció. Volvé a iniciar sesión.",
       importedIncomes: 0,
       importedExpenses: 0,
+      importedTransfers: 0,
     };
   }
 
-  const incomesToInsert: Array<{
-    user_id: string;
-    name: string | null;
-    tag: string | null;
-    amount: number;
-    income_date: string;
-    payment_method: string | null;
-    note: string | null;
-  }> = [];
-
-  const expensesToInsert: Array<{
-    user_id: string;
-    name: string | null;
-    category: string | null;
-    amount: number;
-    expense_date: string;
-    budget_id: string | null;
-    payment_method: string | null;
-    installments_count: null;
-    installment_amount: null;
-    note: string | null;
-  }> = [];
+  const rows: Array<Record<string, unknown>> = [];
+  let importedIncomes = 0;
+  let importedExpenses = 0;
+  let importedTransfers = 0;
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     const cleanName = String(item.name ?? "").trim() || null;
     const cleanLabel = String(item.label ?? "").trim() || null;
-    const displayRef = cleanName ?? cleanLabel ?? `#${i + 1}`;
     const amount = Math.round(Number(item.amount) * 100) / 100;
+    const currency: Currency = item.currency === "USD" ? "USD" : "ARS";
     const date = String(item.date ?? "").trim();
-    const paymentMethod = String(item.payment_method ?? "").trim() || null;
+    const walletId = String(item.wallet_id ?? "").trim();
+    const reserveId = String(item.reserve_id ?? "").trim() || null;
+    const counterpartyWalletId =
+      String(item.counterparty_wallet_id ?? "").trim() || null;
     const note = String(item.note ?? "").trim() || null;
 
-    if (!cleanName && !cleanLabel) {
+    if (!walletId) {
       return {
         status: "error",
-        message: `Falta un nombre o etiqueta en el movimiento #${i + 1}.`,
+        message: "Elegí la billetera del extracto antes de importar.",
         importedIncomes: 0,
         importedExpenses: 0,
+        importedTransfers: 0,
       };
     }
 
     if (!Number.isFinite(amount) || amount <= 0) {
       return {
         status: "error",
-        message: `Monto inválido en "${displayRef}".`,
+        message: `Monto inválido en la fila #${i + 1}.`,
         importedIncomes: 0,
         importedExpenses: 0,
+        importedTransfers: 0,
       };
     }
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
       return {
         status: "error",
-        message: `Fecha inválida en "${displayRef}".`,
+        message: `Fecha inválida en la fila #${i + 1}.`,
         importedIncomes: 0,
         importedExpenses: 0,
+        importedTransfers: 0,
       };
     }
 
     if (item.kind === "income") {
-      incomesToInsert.push({
+      if (!cleanName && !cleanLabel) {
+        return {
+          status: "error",
+          message: `Falta nombre o etiqueta en el ingreso #${i + 1}.`,
+          importedIncomes: 0,
+          importedExpenses: 0,
+          importedTransfers: 0,
+        };
+      }
+      importedIncomes += 1;
+      rows.push({
         user_id: user.id,
+        type: "income",
         name: cleanName,
-        tag: cleanLabel,
+        category: cleanLabel,
+        currency,
         amount,
-        income_date: date,
-        payment_method: paymentMethod,
+        to_wallet_id: walletId,
+        to_reserve_id: reserveId,
+        transaction_date: date,
         note,
       });
     } else if (item.kind === "expense") {
-      expensesToInsert.push({
+      if (!cleanName && !cleanLabel) {
+        return {
+          status: "error",
+          message: `Falta nombre o categoría en el gasto #${i + 1}.`,
+          importedIncomes: 0,
+          importedExpenses: 0,
+          importedTransfers: 0,
+        };
+      }
+      importedExpenses += 1;
+      rows.push({
         user_id: user.id,
+        type: "expense",
         name: cleanName,
         category: cleanLabel,
+        currency,
         amount,
-        expense_date: date,
-        budget_id: String(item.budget_id ?? "").trim() || null,
-        payment_method: paymentMethod,
-        installments_count: null,
-        installment_amount: null,
+        from_wallet_id: walletId,
+        from_reserve_id: reserveId,
+        reserve_amount: reserveId ? amount : null,
+        transaction_date: date,
         note,
       });
-    } else {
-      return {
-        status: "error",
-        message: "Tipo de movimiento inválido.",
-        importedIncomes: 0,
-        importedExpenses: 0,
-      };
+    } else if (item.kind === "transfer") {
+      const otherWallet = counterpartyWalletId || walletId;
+      if (otherWallet === walletId && !reserveId) {
+        return {
+          status: "error",
+          message: `En la transferencia #${i + 1}, elegí otra billetera o una reserva destino/origen.`,
+          importedIncomes: 0,
+          importedExpenses: 0,
+          importedTransfers: 0,
+        };
+      }
+
+      importedTransfers += 1;
+      const isOut = item.direction === "out";
+      rows.push({
+        user_id: user.id,
+        type: "transfer",
+        name: cleanName || "Transferencia",
+        category: null,
+        currency,
+        amount,
+        from_wallet_id: isOut ? walletId : otherWallet,
+        from_reserve_id: isOut ? null : reserveId,
+        to_wallet_id: isOut ? otherWallet : walletId,
+        to_reserve_id: isOut ? reserveId : null,
+        transaction_date: date,
+        note,
+      });
     }
   }
 
-  if (incomesToInsert.length > 0) {
-    const { error } = await supabase.from("incomes").insert(incomesToInsert);
-    if (error) {
-      return {
-        status: "error",
-        message: "No se pudieron guardar los ingresos importados.",
-        importedIncomes: 0,
-        importedExpenses: 0,
-      };
-    }
-  }
-
-  if (expensesToInsert.length > 0) {
-    const { error } = await supabase.from("expenses").insert(expensesToInsert);
-    if (error) {
-      return {
-        status: "error",
-        message:
-          incomesToInsert.length > 0
-            ? `Se guardaron ${incomesToInsert.length} ingresos, pero hubo un error al guardar los gastos.`
-            : "No se pudieron guardar los gastos importados.",
-        importedIncomes: incomesToInsert.length,
-        importedExpenses: 0,
-      };
-    }
+  const { error } = await supabase.from("transactions").insert(rows);
+  if (error) {
+    return {
+      status: "error",
+      message: "No se pudieron guardar las transacciones importadas.",
+      importedIncomes: 0,
+      importedExpenses: 0,
+      importedTransfers: 0,
+    };
   }
 
   revalidatePath("/");
-  revalidatePath("/ingresos", "layout");
+  revalidatePath("/billeteras", "layout");
   revalidatePath("/reservas", "layout");
+  revalidatePath("/ingresos", "layout");
 
-  const total = incomesToInsert.length + expensesToInsert.length;
+  const total = rows.length;
   return {
     status: "success",
-    message: `Se importaron ${total} ${total === 1 ? "movimiento" : "movimientos"} correctamente.`,
-    importedIncomes: incomesToInsert.length,
-    importedExpenses: expensesToInsert.length,
+    message: `Se importaron ${total} ${total === 1 ? "transacción" : "transacciones"} correctamente.`,
+    importedIncomes,
+    importedExpenses,
+    importedTransfers,
   };
 }

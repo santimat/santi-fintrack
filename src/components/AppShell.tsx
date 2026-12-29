@@ -248,12 +248,12 @@ function AppShellInner({ children }: AppShellProps) {
       </div>
 
       {/* Mobile Floating Pill Navigation (Apple-style) */}
-      <div className="md:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none flex justify-center px-4 pb-[var(--pwa-nav-bottom-offset)]">
+      <div className="md:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none flex justify-center px-3 pb-[var(--pwa-nav-bottom-offset)]">
         <nav
           aria-label="Navegación inferior"
-          className="pointer-events-auto w-full max-w-sm rounded-full bg-surface/85 backdrop-blur-xl border border-border/90 shadow-[0_10px_32px_rgba(0,0,0,0.12)] ring-1 ring-black/5 p-1.5"
+          className="pointer-events-auto w-full max-w-md rounded-full bg-surface/85 backdrop-blur-xl border border-border/90 shadow-[0_10px_32px_rgba(0,0,0,0.12)] ring-1 ring-black/5 p-1.5"
         >
-          <div className="grid grid-cols-4 gap-1">
+          <div className="grid grid-cols-5 gap-0.5">
             {NAV_ITEMS.map((item) => {
               const active = isRouteActive(pathname, item);
               const Icon = item.icon;

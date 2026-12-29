@@ -2,20 +2,23 @@ import type { Metadata } from "next";
 import { cacheLife } from "next/cache";
 import { Suspense } from "react";
 import { CuotasView } from "@/components/cuotas/CuotasView";
-import type { BudgetCurrency } from "@/lib/budgets";
 import { fetchBudgetDollarRates } from "@/lib/dolar";
 import {
   getCurrentArgentinaMonthKey,
   getTodayArgentinaIsoDate,
 } from "@/lib/format";
-import type {
-  BudgetInstallment,
-  BudgetInstallmentPayment,
-  InstallmentSettings,
+import {
+  mapInstallmentPaymentRow,
+  mapInstallmentRow,
+  type InstallmentSettings,
 } from "@/lib/installments";
-import { collectUsedPaymentMethods } from "@/lib/payment-methods";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import {
+  mapReserveRow,
+  mapTransactionRow,
+  mapWalletRow,
+} from "@/lib/transactions";
 
 export const metadata: Metadata = {
   title: "Cuotas",
@@ -25,7 +28,6 @@ function CuotasSkeleton() {
   return (
     <div className="space-y-5">
       <div className="h-32 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="h-11 w-72 rounded-xl bg-pill animate-pulse" />
       <div className="h-52 rounded-2xl bg-surface border border-border animate-pulse" />
     </div>
   );
@@ -44,7 +46,9 @@ async function CuotasLoader() {
         installments={[]}
         installmentPayments={[]}
         settings={{ monthly_limit: null, alert_pct: 80 }}
-        existingPaymentMethods={[]}
+        wallets={[]}
+        reserves={[]}
+        transactions={[]}
         currentMonthKey={currentMonthKey}
         todayIso={todayIso}
         usdRate={null}
@@ -59,31 +63,46 @@ async function CuotasLoader() {
     installmentsRes,
     paymentsRes,
     settingsRes,
-    initialBalancesRes,
-    incomesRes,
-    expensesRes,
+    walletsRes,
+    reservesRes,
+    txsRes,
     dollarRates,
   ] = await Promise.all([
     supabase
-      .from("budget_installments")
+      .from("installments")
       .select(
-        "id, budget_id, name, installments_count, installment_amount, total_amount, currency, due_day, reminder_enabled, reminder_days_before, payment_method, note, created_at"
+        "id, name, installments_count, installment_amount, total_amount, currency, due_day, reminder_enabled, reminder_days_before, provider, wallet_id, reserve_id, note, created_at"
       )
       .order("due_day", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false }),
     supabase
-      .from("budget_installment_payments")
+      .from("installment_payments")
       .select(
-        "id, installment_id, installment_number, paid_at, expense_id, created_at"
+        "id, installment_id, installment_number, paid_at, transaction_id, created_at"
       )
       .order("installment_number", { ascending: true }),
     supabase
       .from("installment_settings")
       .select("monthly_limit, alert_pct")
       .maybeSingle(),
-    supabase.from("initial_balances").select("payment_method"),
-    supabase.from("incomes").select("payment_method"),
-    supabase.from("expenses").select("payment_method"),
+    supabase
+      .from("wallets")
+      .select(
+        "id, name, kind, color, initial_balance_ars, initial_balance_usd, archived, note, created_at, updated_at"
+      )
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("reserves")
+      .select(
+        "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, default_wallet_id, note, created_at"
+      )
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("transactions")
+      .select(
+        "id, type, name, category, currency, amount, to_currency, to_amount, exchange_rate, from_wallet_id, from_reserve_id, reserve_amount, to_wallet_id, to_reserve_id, subscription_id, transaction_date, note, created_at"
+      )
+      .order("transaction_date", { ascending: false }),
     fetchBudgetDollarRates(),
   ]);
 
@@ -94,51 +113,6 @@ async function CuotasLoader() {
     : dolarBlue
       ? "Dólar Blue"
       : null;
-
-  const installments: BudgetInstallment[] = (installmentsRes.data ?? []).map(
-    (row) => ({
-      id: row.id,
-      budget_id: row.budget_id ?? null,
-      name: row.name,
-      installments_count: Number(row.installments_count),
-      installment_amount: Number(row.installment_amount),
-      total_amount: Number(row.total_amount),
-      currency: (row.currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
-      due_day: row.due_day !== null ? Number(row.due_day) : null,
-      reminder_enabled: Boolean(row.reminder_enabled),
-      reminder_days_before:
-        row.reminder_days_before !== null
-          ? Number(row.reminder_days_before)
-          : 3,
-      payment_method: row.payment_method ?? null,
-      note: row.note ?? null,
-      created_at: row.created_at,
-    })
-  );
-
-  const installmentPayments: BudgetInstallmentPayment[] = (
-    paymentsRes.data ?? []
-  ).map((row) => ({
-    id: row.id,
-    installment_id: row.installment_id,
-    installment_number: Number(row.installment_number),
-    paid_at: row.paid_at,
-    expense_id: row.expense_id ?? null,
-    created_at: row.created_at,
-  }));
-
-  const existingPaymentMethods = collectUsedPaymentMethods(
-    installments,
-    (initialBalancesRes.data ?? []).map((r) => ({
-      payment_method: r.payment_method ?? null,
-    })),
-    (incomesRes.data ?? []).map((r) => ({
-      payment_method: r.payment_method ?? null,
-    })),
-    (expensesRes.data ?? []).map((r) => ({
-      payment_method: r.payment_method ?? null,
-    }))
-  );
 
   const settings: InstallmentSettings = {
     monthly_limit:
@@ -155,10 +129,22 @@ async function CuotasLoader() {
 
   return (
     <CuotasView
-      installments={installments}
-      installmentPayments={installmentPayments}
+      installments={(installmentsRes.data ?? []).map((r) =>
+        mapInstallmentRow(r as Record<string, unknown>)
+      )}
+      installmentPayments={(paymentsRes.data ?? []).map((r) =>
+        mapInstallmentPaymentRow(r as Record<string, unknown>)
+      )}
       settings={settings}
-      existingPaymentMethods={existingPaymentMethods}
+      wallets={(walletsRes.data ?? []).map((r) =>
+        mapWalletRow(r as Record<string, unknown>)
+      )}
+      reserves={(reservesRes.data ?? []).map((r) =>
+        mapReserveRow(r as Record<string, unknown>)
+      )}
+      transactions={(txsRes.data ?? []).map((r) =>
+        mapTransactionRow(r as Record<string, unknown>)
+      )}
       currentMonthKey={currentMonthKey}
       todayIso={todayIso}
       usdRate={usdRate}

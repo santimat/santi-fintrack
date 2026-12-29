@@ -1,63 +1,60 @@
--- FinTrack: Esquema de Base de Datos con Row Level Security (RLS)
+-- FinTrack v2: Esquema de Base de Datos con Row Level Security (RLS)
+-- Modelo unificado: Billeteras multimoneda (ARS/USD), Reservas puras multi-billetera,
+-- Ledger de Transacciones, Suscripciones independientes y Compras en Cuotas.
 
 -- ============================================================
--- 1. INGRESOS
+-- 1. BILLETERAS (Wallets multimoneda ARS / USD)
 -- ============================================================
-create table if not exists public.incomes (
+create table if not exists public.wallets (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  name text check (name is null or char_length(trim(name)) > 0),
-  tag text check (tag is null or char_length(trim(tag)) > 0),
-  amount numeric(14, 2) not null check (amount > 0),
-  income_date date not null default current_date,
-  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
+  name text not null check (char_length(trim(name)) > 0),
+  name_key text generated always as (lower(trim(name))) stored,
+  kind text not null default 'wallet' check (kind in ('wallet', 'bank', 'cash', 'other')),
+  color text not null default '#2E2A28',
+  initial_balance_ars numeric(14, 2) not null default 0 check (initial_balance_ars >= 0),
+  initial_balance_usd numeric(14, 2) not null default 0 check (initial_balance_usd >= 0),
+  archived boolean not null default false,
   note text,
   created_at timestamptz not null default now(),
-  constraint incomes_name_or_tag_check check (
-    (name is not null and char_length(trim(name)) > 0)
-    or (tag is not null and char_length(trim(tag)) > 0)
-  )
+  updated_at timestamptz not null default now(),
+  constraint wallets_user_name_unique unique (user_id, name_key)
 );
 
-create index if not exists incomes_user_date_idx
-  on public.incomes (user_id, income_date desc, created_at desc);
+create index if not exists wallets_user_archived_idx
+  on public.wallets (user_id, archived, created_at desc);
 
-alter table public.incomes enable row level security;
+alter table public.wallets enable row level security;
 
-drop policy if exists "Users can view their own incomes" on public.incomes;
-create policy "Users can view their own incomes"
-  on public.incomes for select
-  to authenticated
+drop policy if exists "Users can view their own wallets" on public.wallets;
+create policy "Users can view their own wallets"
+  on public.wallets for select to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists "Users can insert their own incomes" on public.incomes;
-create policy "Users can insert their own incomes"
-  on public.incomes for insert
-  to authenticated
+drop policy if exists "Users can insert their own wallets" on public.wallets;
+create policy "Users can insert their own wallets"
+  on public.wallets for insert to authenticated
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "Users can update their own incomes" on public.incomes;
-create policy "Users can update their own incomes"
-  on public.incomes for update
-  to authenticated
+drop policy if exists "Users can update their own wallets" on public.wallets;
+create policy "Users can update their own wallets"
+  on public.wallets for update to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists "Users can delete their own incomes" on public.incomes;
-create policy "Users can delete their own incomes"
-  on public.incomes for delete
-  to authenticated
+drop policy if exists "Users can delete their own wallets" on public.wallets;
+create policy "Users can delete their own wallets"
+  on public.wallets for delete to authenticated
   using ((select auth.uid()) = user_id);
 
 -- ============================================================
--- 2. BUDGETS (Reservas / Fondos en ARS y USD)
+-- 2. RESERVAS (Bolsillos de dinero real multi-billetera)
 -- ============================================================
-create table if not exists public.budgets (
+create table if not exists public.reserves (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null check (char_length(trim(name)) > 0),
   color text not null default '#234E6B',
-  kind text not null default 'savings' check (kind in ('savings', 'subscriptions', 'installments')),
   monthly_amount numeric(14, 2) check (monthly_amount is null or monthly_amount > 0),
   monthly_currency text not null default 'ARS' check (monthly_currency in ('ARS', 'USD')),
   goal_amount numeric(14, 2) check (goal_amount is null or goal_amount > 0),
@@ -65,139 +62,67 @@ create table if not exists public.budgets (
   spending_limit numeric(14, 2) check (spending_limit is null or spending_limit > 0),
   spending_limit_period text not null default 'monthly' check (spending_limit_period in ('monthly', 'total')),
   spending_limit_alert_pct smallint not null default 80 check (spending_limit_alert_pct >= 50 and spending_limit_alert_pct <= 99),
-  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
+  default_wallet_id uuid references public.wallets(id) on delete set null,
   note text,
   created_at timestamptz not null default now()
 );
 
-create index if not exists budgets_user_created_idx
-  on public.budgets (user_id, created_at desc);
+create index if not exists reserves_user_created_idx
+  on public.reserves (user_id, created_at desc);
 
--- Migración idempotente del constraint de tipo y medio de pago para bases existentes
-alter table public.budgets drop constraint if exists budgets_kind_check;
-alter table public.budgets
-  add constraint budgets_kind_check
-  check (kind in ('savings', 'subscriptions', 'installments'));
+create index if not exists reserves_default_wallet_idx
+  on public.reserves (default_wallet_id)
+  where default_wallet_id is not null;
 
-alter table public.budgets
-  add column if not exists payment_method text;
-alter table public.budgets drop constraint if exists budgets_payment_method_check;
-alter table public.budgets
-  add constraint budgets_payment_method_check
-  check (payment_method is null or char_length(trim(payment_method)) > 0);
+alter table public.reserves enable row level security;
 
-alter table public.budgets enable row level security;
-
-drop policy if exists "Users can view their own budgets" on public.budgets;
-create policy "Users can view their own budgets"
-  on public.budgets for select
-  to authenticated
+drop policy if exists "Users can view their own reserves" on public.reserves;
+create policy "Users can view their own reserves"
+  on public.reserves for select to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists "Users can insert their own budgets" on public.budgets;
-create policy "Users can insert their own budgets"
-  on public.budgets for insert
-  to authenticated
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can update their own budgets" on public.budgets;
-create policy "Users can update their own budgets"
-  on public.budgets for update
-  to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can delete their own budgets" on public.budgets;
-create policy "Users can delete their own budgets"
-  on public.budgets for delete
-  to authenticated
-  using ((select auth.uid()) = user_id);
-
-create table if not exists public.budget_movements (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  budget_id uuid not null references public.budgets(id) on delete cascade,
-  type text not null check (type in ('add_ars', 'withdraw_ars', 'buy_usd', 'withdraw_usd')),
-  amount_ars numeric(14, 2) not null default 0 check (amount_ars >= 0),
-  amount_usd numeric(14, 2) not null default 0 check (amount_usd >= 0),
-  usd_rate numeric(14, 2) check (usd_rate is null or usd_rate > 0),
-  movement_date date not null default current_date,
-  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
-  source_payment_method text check (source_payment_method is null or char_length(trim(source_payment_method)) > 0),
-  affects_balance boolean not null default true,
-  note text,
-  created_at timestamptz not null default now()
-);
-
--- Migración idempotente: medio de origen e impacto en balance en movimientos de reservas
-alter table public.budget_movements
-  add column if not exists source_payment_method text;
-alter table public.budget_movements drop constraint if exists budget_movements_source_payment_method_check;
-alter table public.budget_movements
-  add constraint budget_movements_source_payment_method_check
-  check (source_payment_method is null or char_length(trim(source_payment_method)) > 0);
-alter table public.budget_movements
-  add column if not exists affects_balance boolean not null default true;
-
-create index if not exists budget_movements_user_budget_date_idx
-  on public.budget_movements (user_id, budget_id, movement_date desc, created_at desc);
-
-create index if not exists budget_movements_budget_idx
-  on public.budget_movements (budget_id);
-
-alter table public.budget_movements enable row level security;
-
-drop policy if exists "Users can view their own budget movements" on public.budget_movements;
-create policy "Users can view their own budget movements"
-  on public.budget_movements for select
-  to authenticated
-  using ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can insert their own budget movements" on public.budget_movements;
-create policy "Users can insert their own budget movements"
-  on public.budget_movements for insert
-  to authenticated
+drop policy if exists "Users can insert their own reserves" on public.reserves;
+create policy "Users can insert their own reserves"
+  on public.reserves for insert to authenticated
   with check (
     (select auth.uid()) = user_id
-    and exists (
-      select 1 from public.budgets b
-      where b.id = budget_id and b.user_id = (select auth.uid())
+    and (
+      default_wallet_id is null
+      or exists (select 1 from public.wallets w where w.id = default_wallet_id and w.user_id = (select auth.uid()))
     )
   );
 
-drop policy if exists "Users can update their own budget movements" on public.budget_movements;
-create policy "Users can update their own budget movements"
-  on public.budget_movements for update
-  to authenticated
+drop policy if exists "Users can update their own reserves" on public.reserves;
+create policy "Users can update their own reserves"
+  on public.reserves for update to authenticated
   using ((select auth.uid()) = user_id)
   with check (
     (select auth.uid()) = user_id
-    and exists (
-      select 1 from public.budgets b
-      where b.id = budget_id and b.user_id = (select auth.uid())
+    and (
+      default_wallet_id is null
+      or exists (select 1 from public.wallets w where w.id = default_wallet_id and w.user_id = (select auth.uid()))
     )
   );
 
-drop policy if exists "Users can delete their own budget movements" on public.budget_movements;
-create policy "Users can delete their own budget movements"
-  on public.budget_movements for delete
-  to authenticated
+drop policy if exists "Users can delete their own reserves" on public.reserves;
+create policy "Users can delete their own reserves"
+  on public.reserves for delete to authenticated
   using ((select auth.uid()) = user_id);
 
 -- ============================================================
--- 2b. SUSCRIPCIONES POR BUDGET
+-- 3. SUSCRIPCIONES (Independientes de Reservas)
 -- ============================================================
-create table if not exists public.budget_subscriptions (
+create table if not exists public.subscriptions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  budget_id uuid not null references public.budgets(id) on delete cascade,
   name text not null check (char_length(trim(name)) > 0),
   amount numeric(14, 2) not null check (amount > 0),
   currency text not null default 'ARS' check (currency in ('ARS', 'USD')),
   billing_day smallint check (billing_day is null or (billing_day >= 1 and billing_day <= 31)),
   billing_reminder_enabled boolean not null default false,
   billing_reminder_days_before smallint not null default 3 check (billing_reminder_days_before >= 0 and billing_reminder_days_before <= 30),
-  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
+  wallet_id uuid references public.wallets(id) on delete set null,
+  reserve_id uuid references public.reserves(id) on delete set null,
   active boolean not null default true,
   is_trial boolean not null default false,
   trial_started_at date,
@@ -206,218 +131,174 @@ create table if not exists public.budget_subscriptions (
   trial_reminder_days_before smallint not null default 3 check (trial_reminder_days_before >= 0 and trial_reminder_days_before <= 30),
   note text,
   created_at timestamptz not null default now(),
-  constraint budget_subscriptions_billing_reminder_check check (
+  constraint subscriptions_billing_reminder_check check (
     (not billing_reminder_enabled) or (billing_day is not null)
   ),
-  constraint budget_subscriptions_trial_ends_at_check check (
+  constraint subscriptions_trial_ends_at_check check (
     (not is_trial) or (trial_ends_at is not null)
   ),
-  constraint budget_subscriptions_trial_dates_check check (
+  constraint subscriptions_trial_dates_check check (
     (trial_started_at is null) or (trial_ends_at is null) or (trial_ends_at >= trial_started_at)
   ),
-  constraint budget_subscriptions_trial_reminder_check check (
+  constraint subscriptions_trial_reminder_check check (
     (not trial_reminder_enabled) or (is_trial and trial_ends_at is not null)
   )
 );
 
--- Migración idempotente: columnas e índices para avisos de cobro y pruebas en suscripciones
-alter table public.budget_subscriptions
-  add column if not exists billing_reminder_enabled boolean not null default false;
-alter table public.budget_subscriptions
-  add column if not exists billing_reminder_days_before smallint not null default 3;
-alter table public.budget_subscriptions drop constraint if exists budget_subscriptions_billing_days_check;
-alter table public.budget_subscriptions
-  add constraint budget_subscriptions_billing_days_check
-  check (billing_reminder_days_before >= 0 and billing_reminder_days_before <= 30);
-alter table public.budget_subscriptions drop constraint if exists budget_subscriptions_billing_reminder_check;
-alter table public.budget_subscriptions
-  add constraint budget_subscriptions_billing_reminder_check
-  check ((not billing_reminder_enabled) or (billing_day is not null));
+create index if not exists subscriptions_user_billing_idx
+  on public.subscriptions (user_id, billing_day asc nulls last, created_at desc);
 
-alter table public.budget_subscriptions
-  add column if not exists is_trial boolean not null default false;
-alter table public.budget_subscriptions
-  add column if not exists trial_started_at date;
-alter table public.budget_subscriptions
-  add column if not exists trial_ends_at date;
-alter table public.budget_subscriptions
-  add column if not exists trial_reminder_enabled boolean not null default false;
-alter table public.budget_subscriptions
-  add column if not exists trial_reminder_days_before smallint not null default 3;
-
-alter table public.budget_subscriptions drop constraint if exists budget_subscriptions_trial_days_check;
-alter table public.budget_subscriptions
-  add constraint budget_subscriptions_trial_days_check
-  check (trial_reminder_days_before >= 0 and trial_reminder_days_before <= 30);
-
-alter table public.budget_subscriptions drop constraint if exists budget_subscriptions_trial_ends_at_check;
-alter table public.budget_subscriptions
-  add constraint budget_subscriptions_trial_ends_at_check
-  check ((not is_trial) or (trial_ends_at is not null));
-
-alter table public.budget_subscriptions drop constraint if exists budget_subscriptions_trial_dates_check;
-alter table public.budget_subscriptions
-  add constraint budget_subscriptions_trial_dates_check
-  check ((trial_started_at is null) or (trial_ends_at is null) or (trial_ends_at >= trial_started_at));
-
-alter table public.budget_subscriptions drop constraint if exists budget_subscriptions_trial_reminder_check;
-alter table public.budget_subscriptions
-  add constraint budget_subscriptions_trial_reminder_check
-  check ((not trial_reminder_enabled) or (is_trial and trial_ends_at is not null));
-
-create index if not exists budget_subscriptions_user_budget_idx
-  on public.budget_subscriptions (user_id, budget_id, billing_day asc nulls last, created_at desc);
-
-create index if not exists budget_subscriptions_billing_reminders_idx
-  on public.budget_subscriptions (billing_day, billing_reminder_days_before)
+create index if not exists subscriptions_billing_reminders_idx
+  on public.subscriptions (billing_day, billing_reminder_days_before)
   where active = true and is_trial = false and billing_reminder_enabled = true and billing_day is not null;
 
-create index if not exists budget_subscriptions_trial_reminders_idx
-  on public.budget_subscriptions (trial_ends_at, trial_reminder_days_before)
+create index if not exists subscriptions_trial_reminders_idx
+  on public.subscriptions (trial_ends_at, trial_reminder_days_before)
   where active = true and is_trial = true and trial_reminder_enabled = true and trial_ends_at is not null;
 
-alter table public.budget_subscriptions enable row level security;
+alter table public.subscriptions enable row level security;
 
-drop policy if exists "Users can view their own budget subscriptions" on public.budget_subscriptions;
-create policy "Users can view their own budget subscriptions"
-  on public.budget_subscriptions for select
-  to authenticated
+drop policy if exists "Users can view their own subscriptions" on public.subscriptions;
+create policy "Users can view their own subscriptions"
+  on public.subscriptions for select to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists "Users can insert their own budget subscriptions" on public.budget_subscriptions;
-create policy "Users can insert their own budget subscriptions"
-  on public.budget_subscriptions for insert
-  to authenticated
+drop policy if exists "Users can insert their own subscriptions" on public.subscriptions;
+create policy "Users can insert their own subscriptions"
+  on public.subscriptions for insert to authenticated
   with check (
     (select auth.uid()) = user_id
-    and exists (
-      select 1 from public.budgets b
-      where b.id = budget_id and b.user_id = (select auth.uid())
-    )
+    and (wallet_id is null or exists (select 1 from public.wallets w where w.id = wallet_id and w.user_id = (select auth.uid())))
+    and (reserve_id is null or exists (select 1 from public.reserves r where r.id = reserve_id and r.user_id = (select auth.uid())))
   );
 
-drop policy if exists "Users can update their own budget subscriptions" on public.budget_subscriptions;
-create policy "Users can update their own budget subscriptions"
-  on public.budget_subscriptions for update
-  to authenticated
+drop policy if exists "Users can update their own subscriptions" on public.subscriptions;
+create policy "Users can update their own subscriptions"
+  on public.subscriptions for update to authenticated
   using ((select auth.uid()) = user_id)
   with check (
     (select auth.uid()) = user_id
-    and exists (
-      select 1 from public.budgets b
-      where b.id = budget_id and b.user_id = (select auth.uid())
-    )
+    and (wallet_id is null or exists (select 1 from public.wallets w where w.id = wallet_id and w.user_id = (select auth.uid())))
+    and (reserve_id is null or exists (select 1 from public.reserves r where r.id = reserve_id and r.user_id = (select auth.uid())))
   );
 
-drop policy if exists "Users can delete their own budget subscriptions" on public.budget_subscriptions;
-create policy "Users can delete their own budget subscriptions"
-  on public.budget_subscriptions for delete
-  to authenticated
+drop policy if exists "Users can delete their own subscriptions" on public.subscriptions;
+create policy "Users can delete their own subscriptions"
+  on public.subscriptions for delete to authenticated
   using ((select auth.uid()) = user_id);
 
 -- ============================================================
--- 3. GASTOS (vinculados opcionalmente a un Budget / Suscripción)
+-- 4. TRANSACCIONES (Ledger unificado)
 -- ============================================================
-create table if not exists public.expenses (
+create table if not exists public.transactions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
+  type text not null check (type in ('income', 'expense', 'transfer', 'exchange', 'adjustment')),
   name text check (name is null or char_length(trim(name)) > 0),
   category text check (category is null or char_length(trim(category)) > 0),
+  currency text not null default 'ARS' check (currency in ('ARS', 'USD')),
   amount numeric(14, 2) not null check (amount > 0),
-  expense_date date not null default current_date,
-  budget_id uuid references public.budgets(id) on delete set null,
-  subscription_id uuid references public.budget_subscriptions(id) on delete set null,
-  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
-  installments_count smallint check (installments_count is null or installments_count >= 2),
-  installment_amount numeric(14, 2) check (installment_amount is null or installment_amount > 0),
+  to_currency text check (to_currency is null or to_currency in ('ARS', 'USD')),
+  to_amount numeric(14, 2) check (to_amount is null or to_amount > 0),
+  exchange_rate numeric(14, 4) check (exchange_rate is null or exchange_rate > 0),
+  from_wallet_id uuid references public.wallets(id) on delete restrict,
+  from_reserve_id uuid references public.reserves(id) on delete set null,
+  reserve_amount numeric(14, 2) check (reserve_amount is null or reserve_amount >= 0),
+  to_wallet_id uuid references public.wallets(id) on delete restrict,
+  to_reserve_id uuid references public.reserves(id) on delete set null,
+  subscription_id uuid references public.subscriptions(id) on delete set null,
+  transaction_date date not null default current_date,
   note text,
   created_at timestamptz not null default now(),
-  constraint expenses_name_or_category_check check (
-    (name is not null and char_length(trim(name)) > 0)
-    or (category is not null and char_length(trim(category)) > 0)
+  constraint transactions_shape_check check (
+    (type = 'income' and to_wallet_id is not null and from_wallet_id is null)
+    or (type = 'expense' and from_wallet_id is not null and to_wallet_id is null)
+    or (type = 'transfer' and from_wallet_id is not null and to_wallet_id is not null)
+    or (
+      type = 'exchange'
+      and from_wallet_id is not null
+      and to_wallet_id is not null
+      and to_currency is not null
+      and to_amount is not null
+      and to_currency <> currency
+    )
+    or (
+      type = 'adjustment'
+      and (
+        (from_wallet_id is not null and to_wallet_id is null)
+        or (to_wallet_id is not null and from_wallet_id is null)
+      )
+    )
   ),
-  constraint expenses_installments_pair_check check (
-    (installments_count is null and installment_amount is null)
-    or (installments_count is not null and installment_amount is not null)
+  constraint transactions_reserve_amount_lte_amount_check check (
+    reserve_amount is null or reserve_amount <= amount
   )
 );
 
-create index if not exists expenses_user_date_idx
-  on public.expenses (user_id, expense_date desc, created_at desc);
+create index if not exists transactions_user_date_idx
+  on public.transactions (user_id, transaction_date desc, created_at desc);
 
-create index if not exists expenses_budget_idx
-  on public.expenses (budget_id);
+create index if not exists transactions_user_type_date_idx
+  on public.transactions (user_id, type, transaction_date desc);
 
-create index if not exists expenses_subscription_idx
-  on public.expenses (subscription_id)
-  where subscription_id is not null;
+create index if not exists transactions_from_wallet_idx
+  on public.transactions (from_wallet_id) where from_wallet_id is not null;
 
-alter table public.expenses enable row level security;
+create index if not exists transactions_to_wallet_idx
+  on public.transactions (to_wallet_id) where to_wallet_id is not null;
 
-drop policy if exists "Users can view their own expenses" on public.expenses;
-create policy "Users can view their own expenses"
-  on public.expenses for select
-  to authenticated
+create index if not exists transactions_from_reserve_idx
+  on public.transactions (from_reserve_id) where from_reserve_id is not null;
+
+create index if not exists transactions_to_reserve_idx
+  on public.transactions (to_reserve_id) where to_reserve_id is not null;
+
+create index if not exists transactions_subscription_idx
+  on public.transactions (subscription_id) where subscription_id is not null;
+
+alter table public.transactions enable row level security;
+
+drop policy if exists "Users can view their own transactions" on public.transactions;
+create policy "Users can view their own transactions"
+  on public.transactions for select to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists "Users can insert their own expenses" on public.expenses;
-create policy "Users can insert their own expenses"
-  on public.expenses for insert
-  to authenticated
+drop policy if exists "Users can insert their own transactions" on public.transactions;
+create policy "Users can insert their own transactions"
+  on public.transactions for insert to authenticated
   with check (
     (select auth.uid()) = user_id
-    and (
-      budget_id is null
-      or exists (
-        select 1 from public.budgets b
-        where b.id = budget_id and b.user_id = (select auth.uid())
-      )
-    )
-    and (
-      subscription_id is null
-      or exists (
-        select 1 from public.budget_subscriptions s
-        where s.id = subscription_id and s.user_id = (select auth.uid())
-      )
-    )
+    and (from_wallet_id is null or exists (select 1 from public.wallets w where w.id = from_wallet_id and w.user_id = (select auth.uid())))
+    and (to_wallet_id is null or exists (select 1 from public.wallets w where w.id = to_wallet_id and w.user_id = (select auth.uid())))
+    and (from_reserve_id is null or exists (select 1 from public.reserves r where r.id = from_reserve_id and r.user_id = (select auth.uid())))
+    and (to_reserve_id is null or exists (select 1 from public.reserves r where r.id = to_reserve_id and r.user_id = (select auth.uid())))
+    and (subscription_id is null or exists (select 1 from public.subscriptions s where s.id = subscription_id and s.user_id = (select auth.uid())))
   );
 
-drop policy if exists "Users can update their own expenses" on public.expenses;
-create policy "Users can update their own expenses"
-  on public.expenses for update
-  to authenticated
+drop policy if exists "Users can update their own transactions" on public.transactions;
+create policy "Users can update their own transactions"
+  on public.transactions for update to authenticated
   using ((select auth.uid()) = user_id)
   with check (
     (select auth.uid()) = user_id
-    and (
-      budget_id is null
-      or exists (
-        select 1 from public.budgets b
-        where b.id = budget_id and b.user_id = (select auth.uid())
-      )
-    )
-    and (
-      subscription_id is null
-      or exists (
-        select 1 from public.budget_subscriptions s
-        where s.id = subscription_id and s.user_id = (select auth.uid())
-      )
-    )
+    and (from_wallet_id is null or exists (select 1 from public.wallets w where w.id = from_wallet_id and w.user_id = (select auth.uid())))
+    and (to_wallet_id is null or exists (select 1 from public.wallets w where w.id = to_wallet_id and w.user_id = (select auth.uid())))
+    and (from_reserve_id is null or exists (select 1 from public.reserves r where r.id = from_reserve_id and r.user_id = (select auth.uid())))
+    and (to_reserve_id is null or exists (select 1 from public.reserves r where r.id = to_reserve_id and r.user_id = (select auth.uid())))
+    and (subscription_id is null or exists (select 1 from public.subscriptions s where s.id = subscription_id and s.user_id = (select auth.uid())))
   );
 
-drop policy if exists "Users can delete their own expenses" on public.expenses;
-create policy "Users can delete their own expenses"
-  on public.expenses for delete
-  to authenticated
+drop policy if exists "Users can delete their own transactions" on public.transactions;
+create policy "Users can delete their own transactions"
+  on public.transactions for delete to authenticated
   using ((select auth.uid()) = user_id);
 
 -- ============================================================
--- 4. COMPRAS EN CUOTAS (Independiente de Budgets)
+-- 5. COMPRAS EN CUOTAS Y PAGOS (Deuda separada)
 -- ============================================================
-create table if not exists public.budget_installments (
+create table if not exists public.installments (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  budget_id uuid references public.budgets(id) on delete set null,
   name text not null check (char_length(trim(name)) > 0),
   installments_count smallint not null check (installments_count >= 1 and installments_count <= 120),
   installment_amount numeric(14, 2) not null check (installment_amount > 0),
@@ -426,332 +307,104 @@ create table if not exists public.budget_installments (
   due_day smallint check (due_day is null or (due_day >= 1 and due_day <= 31)),
   reminder_enabled boolean not null default false,
   reminder_days_before smallint not null default 3 check (reminder_days_before >= 0 and reminder_days_before <= 30),
-  payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
+  provider text check (provider is null or char_length(trim(provider)) > 0),
+  wallet_id uuid references public.wallets(id) on delete set null,
+  reserve_id uuid references public.reserves(id) on delete set null,
   note text,
   created_at timestamptz not null default now(),
-  constraint budget_installments_reminder_due_day_check check (
+  constraint installments_reminder_due_day_check check (
     (not reminder_enabled) or (due_day is not null)
   )
 );
 
--- Migración idempotente: desacoplar budget_id (nullable + on delete set null)
-alter table public.budget_installments alter column budget_id drop not null;
-alter table public.budget_installments drop constraint if exists budget_installments_budget_id_fkey;
-alter table public.budget_installments
-  add constraint budget_installments_budget_id_fkey
-  foreign key (budget_id) references public.budgets(id) on delete set null;
+create index if not exists installments_user_due_idx
+  on public.installments (user_id, due_day asc nulls last, created_at desc);
 
-create index if not exists budget_installments_user_due_idx
-  on public.budget_installments (user_id, due_day asc nulls last, created_at desc);
-
-create index if not exists budget_installments_user_budget_idx
-  on public.budget_installments (user_id, budget_id, due_day asc nulls last, created_at desc);
-
-create index if not exists budget_installments_budget_idx
-  on public.budget_installments (budget_id);
-
-create index if not exists budget_installments_reminders_idx
-  on public.budget_installments (due_day, reminder_days_before)
+create index if not exists installments_reminders_idx
+  on public.installments (due_day, reminder_days_before)
   where reminder_enabled = true and due_day is not null;
 
-alter table public.budget_installments enable row level security;
+alter table public.installments enable row level security;
 
-drop policy if exists "Users can view their own budget installments" on public.budget_installments;
-create policy "Users can view their own budget installments"
-  on public.budget_installments for select
-  to authenticated
+drop policy if exists "Users can view their own installments" on public.installments;
+create policy "Users can view their own installments"
+  on public.installments for select to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists "Users can insert their own budget installments" on public.budget_installments;
-create policy "Users can insert their own budget installments"
-  on public.budget_installments for insert
-  to authenticated
+drop policy if exists "Users can insert their own installments" on public.installments;
+create policy "Users can insert their own installments"
+  on public.installments for insert to authenticated
   with check (
     (select auth.uid()) = user_id
-    and (
-      budget_id is null
-      or exists (
-        select 1 from public.budgets b
-        where b.id = budget_id and b.user_id = (select auth.uid())
-      )
-    )
+    and (wallet_id is null or exists (select 1 from public.wallets w where w.id = wallet_id and w.user_id = (select auth.uid())))
+    and (reserve_id is null or exists (select 1 from public.reserves r where r.id = reserve_id and r.user_id = (select auth.uid())))
   );
 
-drop policy if exists "Users can update their own budget installments" on public.budget_installments;
-create policy "Users can update their own budget installments"
-  on public.budget_installments for update
-  to authenticated
+drop policy if exists "Users can update their own installments" on public.installments;
+create policy "Users can update their own installments"
+  on public.installments for update to authenticated
   using ((select auth.uid()) = user_id)
   with check (
     (select auth.uid()) = user_id
-    and (
-      budget_id is null
-      or exists (
-        select 1 from public.budgets b
-        where b.id = budget_id and b.user_id = (select auth.uid())
-      )
-    )
+    and (wallet_id is null or exists (select 1 from public.wallets w where w.id = wallet_id and w.user_id = (select auth.uid())))
+    and (reserve_id is null or exists (select 1 from public.reserves r where r.id = reserve_id and r.user_id = (select auth.uid())))
   );
 
-drop policy if exists "Users can delete their own budget installments" on public.budget_installments;
-create policy "Users can delete their own budget installments"
-  on public.budget_installments for delete
-  to authenticated
+drop policy if exists "Users can delete their own installments" on public.installments;
+create policy "Users can delete their own installments"
+  on public.installments for delete to authenticated
   using ((select auth.uid()) = user_id);
 
--- Cuotas individuales pagas por cada compra en cuotas
-create table if not exists public.budget_installment_payments (
+create table if not exists public.installment_payments (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
-  installment_id uuid not null references public.budget_installments(id) on delete cascade,
+  installment_id uuid not null references public.installments(id) on delete cascade,
   installment_number smallint not null check (installment_number >= 1 and installment_number <= 120),
   paid_at date not null default current_date,
-  expense_id uuid references public.expenses(id) on delete set null,
+  transaction_id uuid references public.transactions(id) on delete set null,
   created_at timestamptz not null default now(),
-  constraint budget_installment_payments_unique unique (installment_id, installment_number)
+  constraint installment_payments_unique unique (installment_id, installment_number)
 );
 
-create index if not exists budget_installment_payments_user_inst_idx
-  on public.budget_installment_payments (user_id, installment_id, installment_number asc);
+create index if not exists installment_payments_user_inst_idx
+  on public.installment_payments (user_id, installment_id, installment_number asc);
 
-create index if not exists budget_installment_payments_inst_idx
-  on public.budget_installment_payments (installment_id);
+create index if not exists installment_payments_tx_idx
+  on public.installment_payments (transaction_id) where transaction_id is not null;
 
-create index if not exists budget_installment_payments_expense_idx
-  on public.budget_installment_payments (expense_id)
-  where expense_id is not null;
+alter table public.installment_payments enable row level security;
 
-alter table public.budget_installment_payments enable row level security;
-
-drop policy if exists "Users can view their own installment payments" on public.budget_installment_payments;
-create policy "Users can view their own installment payments"
-  on public.budget_installment_payments for select
-  to authenticated
+drop policy if exists "Users can view their own installment payments v2" on public.installment_payments;
+create policy "Users can view their own installment payments v2"
+  on public.installment_payments for select to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists "Users can insert their own installment payments" on public.budget_installment_payments;
-create policy "Users can insert their own installment payments"
-  on public.budget_installment_payments for insert
-  to authenticated
+drop policy if exists "Users can insert their own installment payments v2" on public.installment_payments;
+create policy "Users can insert their own installment payments v2"
+  on public.installment_payments for insert to authenticated
   with check (
     (select auth.uid()) = user_id
-    and exists (
-      select 1 from public.budget_installments bi
-      where bi.id = installment_id and bi.user_id = (select auth.uid())
-    )
-    and (
-      expense_id is null
-      or exists (
-        select 1 from public.expenses e
-        where e.id = expense_id and e.user_id = (select auth.uid())
-      )
-    )
+    and exists (select 1 from public.installments i where i.id = installment_id and i.user_id = (select auth.uid()))
+    and (transaction_id is null or exists (select 1 from public.transactions t where t.id = transaction_id and t.user_id = (select auth.uid())))
   );
 
-drop policy if exists "Users can update their own installment payments" on public.budget_installment_payments;
-create policy "Users can update their own installment payments"
-  on public.budget_installment_payments for update
-  to authenticated
+drop policy if exists "Users can update their own installment payments v2" on public.installment_payments;
+create policy "Users can update their own installment payments v2"
+  on public.installment_payments for update to authenticated
   using ((select auth.uid()) = user_id)
   with check (
     (select auth.uid()) = user_id
-    and exists (
-      select 1 from public.budget_installments bi
-      where bi.id = installment_id and bi.user_id = (select auth.uid())
-    )
-    and (
-      expense_id is null
-      or exists (
-        select 1 from public.expenses e
-        where e.id = expense_id and e.user_id = (select auth.uid())
-      )
-    )
+    and exists (select 1 from public.installments i where i.id = installment_id and i.user_id = (select auth.uid()))
+    and (transaction_id is null or exists (select 1 from public.transactions t where t.id = transaction_id and t.user_id = (select auth.uid())))
   );
 
-drop policy if exists "Users can delete their own installment payments" on public.budget_installment_payments;
-create policy "Users can delete their own installment payments"
-  on public.budget_installment_payments for delete
-  to authenticated
+drop policy if exists "Users can delete their own installment payments v2" on public.installment_payments;
+create policy "Users can delete their own installment payments v2"
+  on public.installment_payments for delete to authenticated
   using ((select auth.uid()) = user_id);
 
 -- ============================================================
--- 5. NOTIFICACIONES WEB PUSH (Recordatorios en el celular)
--- ============================================================
-create table if not exists public.push_subscriptions (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  endpoint text not null,
-  p256dh text not null,
-  auth text not null,
-  user_agent text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint push_subscriptions_user_endpoint_unique unique (user_id, endpoint)
-);
-
-create index if not exists push_subscriptions_user_idx
-  on public.push_subscriptions (user_id);
-
-alter table public.push_subscriptions enable row level security;
-
-drop policy if exists "Users can view their own push subscriptions" on public.push_subscriptions;
-create policy "Users can view their own push subscriptions"
-  on public.push_subscriptions for select
-  to authenticated
-  using ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can insert their own push subscriptions" on public.push_subscriptions;
-create policy "Users can insert their own push subscriptions"
-  on public.push_subscriptions for insert
-  to authenticated
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can update their own push subscriptions" on public.push_subscriptions;
-create policy "Users can update their own push subscriptions"
-  on public.push_subscriptions for update
-  to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can delete their own push subscriptions" on public.push_subscriptions;
-create policy "Users can delete their own push subscriptions"
-  on public.push_subscriptions for delete
-  to authenticated
-  using ((select auth.uid()) = user_id);
-
--- Registro de recordatorios enviados (evita notificaciones duplicadas por vencimiento)
-create table if not exists public.installment_reminder_logs (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  installment_id uuid not null references public.budget_installments(id) on delete cascade,
-  due_date date not null,
-  sent_at timestamptz not null default now(),
-  constraint installment_reminder_logs_unique unique (installment_id, due_date)
-);
-
-create index if not exists installment_reminder_logs_user_idx
-  on public.installment_reminder_logs (user_id);
-
-create index if not exists installment_reminder_logs_inst_due_idx
-  on public.installment_reminder_logs (installment_id, due_date);
-
-alter table public.installment_reminder_logs enable row level security;
-
-drop policy if exists "Users can view their own installment reminder logs" on public.installment_reminder_logs;
-create policy "Users can view their own installment reminder logs"
-  on public.installment_reminder_logs for select
-  to authenticated
-  using ((select auth.uid()) = user_id);
-
--- Registro de avisos enviados para suscripciones de prueba (evita duplicados)
-create table if not exists public.subscription_trial_reminder_logs (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  subscription_id uuid not null references public.budget_subscriptions(id) on delete cascade,
-  trial_ends_at date not null,
-  sent_at timestamptz not null default now(),
-  constraint subscription_trial_reminder_logs_unique unique (subscription_id, trial_ends_at)
-);
-
-create index if not exists subscription_trial_reminder_logs_user_idx
-  on public.subscription_trial_reminder_logs (user_id);
-
-create index if not exists subscription_trial_reminder_logs_sub_end_idx
-  on public.subscription_trial_reminder_logs (subscription_id, trial_ends_at);
-
-alter table public.subscription_trial_reminder_logs enable row level security;
-
-drop policy if exists "Users can view their own subscription trial reminder logs" on public.subscription_trial_reminder_logs;
-create policy "Users can view their own subscription trial reminder logs"
-  on public.subscription_trial_reminder_logs for select
-  to authenticated
-  using ((select auth.uid()) = user_id);
-
--- Registro de avisos de cobro enviados para suscripciones (evita duplicados por ciclo)
-create table if not exists public.subscription_billing_reminder_logs (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  subscription_id uuid not null references public.budget_subscriptions(id) on delete cascade,
-  billing_date date not null,
-  sent_at timestamptz not null default now(),
-  constraint subscription_billing_reminder_logs_unique unique (subscription_id, billing_date)
-);
-
-create index if not exists subscription_billing_reminder_logs_user_idx
-  on public.subscription_billing_reminder_logs (user_id);
-
-create index if not exists subscription_billing_reminder_logs_sub_date_idx
-  on public.subscription_billing_reminder_logs (subscription_id, billing_date);
-
-alter table public.subscription_billing_reminder_logs enable row level security;
-
-drop policy if exists "Users can view their own subscription billing reminder logs" on public.subscription_billing_reminder_logs;
-create policy "Users can view their own subscription billing reminder logs"
-  on public.subscription_billing_reminder_logs for select
-  to authenticated
-  using ((select auth.uid()) = user_id);
-
--- ============================================================
--- 6. BALANCE INICIAL POR MEDIO DE PAGO
--- ============================================================
-create table if not exists public.initial_balances (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  payment_method text not null check (char_length(trim(payment_method)) > 0),
-  payment_method_key text generated always as (lower(trim(payment_method))) stored,
-  amount numeric(14, 2) not null check (amount >= 0),
-  currency text not null default 'ARS' check (currency in ('ARS', 'USD')),
-  note text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint initial_balances_user_method_currency_unique unique (user_id, payment_method_key, currency)
-);
-
--- Migración idempotente: moneda en balance inicial (ARS / USD) y unicidad por (usuario, medio, moneda)
-alter table public.initial_balances
-  add column if not exists currency text not null default 'ARS';
-alter table public.initial_balances drop constraint if exists initial_balances_currency_check;
-alter table public.initial_balances
-  add constraint initial_balances_currency_check
-  check (currency in ('ARS', 'USD'));
-alter table public.initial_balances drop constraint if exists initial_balances_user_method_unique;
-alter table public.initial_balances drop constraint if exists initial_balances_user_method_currency_unique;
-alter table public.initial_balances
-  add constraint initial_balances_user_method_currency_unique
-  unique (user_id, payment_method_key, currency);
-
-create index if not exists initial_balances_user_idx
-  on public.initial_balances (user_id, created_at desc);
-
-alter table public.initial_balances enable row level security;
-
-drop policy if exists "Users can view their own initial balances" on public.initial_balances;
-create policy "Users can view their own initial balances"
-  on public.initial_balances for select
-  to authenticated
-  using ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can insert their own initial balances" on public.initial_balances;
-create policy "Users can insert their own initial balances"
-  on public.initial_balances for insert
-  to authenticated
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can update their own initial balances" on public.initial_balances;
-create policy "Users can update their own initial balances"
-  on public.initial_balances for update
-  to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
-
-drop policy if exists "Users can delete their own initial balances" on public.initial_balances;
-create policy "Users can delete their own initial balances"
-  on public.initial_balances for delete
-  to authenticated
-  using ((select auth.uid()) = user_id);
-
--- ============================================================
--- 7. CONFIGURACIÓN DE CUOTAS (Límite mensual de advertencia)
+-- 6. CONFIGURACIÓN DE CUOTAS Y NOTIFICACIONES WEB PUSH
 -- ============================================================
 create table if not exists public.installment_settings (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -764,25 +417,98 @@ alter table public.installment_settings enable row level security;
 
 drop policy if exists "Users can view their own installment settings" on public.installment_settings;
 create policy "Users can view their own installment settings"
-  on public.installment_settings for select
-  to authenticated
+  on public.installment_settings for select to authenticated
   using ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can insert their own installment settings" on public.installment_settings;
 create policy "Users can insert their own installment settings"
-  on public.installment_settings for insert
-  to authenticated
+  on public.installment_settings for insert to authenticated
   with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can update their own installment settings" on public.installment_settings;
 create policy "Users can update their own installment settings"
-  on public.installment_settings for update
-  to authenticated
+  on public.installment_settings for update to authenticated
   using ((select auth.uid()) = user_id)
   with check ((select auth.uid()) = user_id);
 
 drop policy if exists "Users can delete their own installment settings" on public.installment_settings;
 create policy "Users can delete their own installment settings"
-  on public.installment_settings for delete
-  to authenticated
+  on public.installment_settings for delete to authenticated
   using ((select auth.uid()) = user_id);
+
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  endpoint text not null,
+  p256dh text not null,
+  auth text not null,
+  user_agent text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint push_subscriptions_user_endpoint_unique unique (user_id, endpoint)
+);
+
+create index if not exists push_subscriptions_user_idx on public.push_subscriptions (user_id);
+alter table public.push_subscriptions enable row level security;
+
+drop policy if exists "Users can view their own push subscriptions" on public.push_subscriptions;
+create policy "Users can view their own push subscriptions"
+  on public.push_subscriptions for select to authenticated using ((select auth.uid()) = user_id);
+drop policy if exists "Users can insert their own push subscriptions" on public.push_subscriptions;
+create policy "Users can insert their own push subscriptions"
+  on public.push_subscriptions for insert to authenticated with check ((select auth.uid()) = user_id);
+drop policy if exists "Users can update their own push subscriptions" on public.push_subscriptions;
+create policy "Users can update their own push subscriptions"
+  on public.push_subscriptions for update to authenticated
+  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+drop policy if exists "Users can delete their own push subscriptions" on public.push_subscriptions;
+create policy "Users can delete their own push subscriptions"
+  on public.push_subscriptions for delete to authenticated using ((select auth.uid()) = user_id);
+
+create table if not exists public.installment_reminder_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  installment_id uuid not null references public.installments(id) on delete cascade,
+  due_date date not null,
+  sent_at timestamptz not null default now(),
+  constraint installment_reminder_logs_unique unique (installment_id, due_date)
+);
+
+create index if not exists installment_reminder_logs_user_idx on public.installment_reminder_logs (user_id);
+create index if not exists installment_reminder_logs_inst_due_idx on public.installment_reminder_logs (installment_id, due_date);
+alter table public.installment_reminder_logs enable row level security;
+drop policy if exists "Users can view their own installment reminder logs" on public.installment_reminder_logs;
+create policy "Users can view their own installment reminder logs"
+  on public.installment_reminder_logs for select to authenticated using ((select auth.uid()) = user_id);
+
+create table if not exists public.subscription_trial_reminder_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  subscription_id uuid not null references public.subscriptions(id) on delete cascade,
+  trial_ends_at date not null,
+  sent_at timestamptz not null default now(),
+  constraint subscription_trial_reminder_logs_unique unique (subscription_id, trial_ends_at)
+);
+
+create index if not exists subscription_trial_reminder_logs_user_idx on public.subscription_trial_reminder_logs (user_id);
+create index if not exists subscription_trial_reminder_logs_sub_end_idx on public.subscription_trial_reminder_logs (subscription_id, trial_ends_at);
+alter table public.subscription_trial_reminder_logs enable row level security;
+drop policy if exists "Users can view their own subscription trial reminder logs" on public.subscription_trial_reminder_logs;
+create policy "Users can view their own subscription trial reminder logs"
+  on public.subscription_trial_reminder_logs for select to authenticated using ((select auth.uid()) = user_id);
+
+create table if not exists public.subscription_billing_reminder_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  subscription_id uuid not null references public.subscriptions(id) on delete cascade,
+  billing_date date not null,
+  sent_at timestamptz not null default now(),
+  constraint subscription_billing_reminder_logs_unique unique (subscription_id, billing_date)
+);
+
+create index if not exists subscription_billing_reminder_logs_user_idx on public.subscription_billing_reminder_logs (user_id);
+create index if not exists subscription_billing_reminder_logs_sub_date_idx on public.subscription_billing_reminder_logs (subscription_id, billing_date);
+alter table public.subscription_billing_reminder_logs enable row level security;
+drop policy if exists "Users can view their own subscription billing reminder logs" on public.subscription_billing_reminder_logs;
+create policy "Users can view their own subscription billing reminder logs"
+  on public.subscription_billing_reminder_logs for select to authenticated using ((select auth.uid()) = user_id);

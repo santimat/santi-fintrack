@@ -8,7 +8,7 @@ import {
 } from "@/app/cuotas/actions";
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
-import { BUDGET_ALERT_PCT_OPTIONS } from "@/lib/budgets";
+import { RESERVE_ALERT_PCT_OPTIONS } from "@/lib/wallets";
 import { formatArsFromNumber, formatCurrency } from "@/lib/format";
 import type { InstallmentSettings } from "@/lib/installments";
 
@@ -98,7 +98,7 @@ export function InstallmentLimitModal({
             Advertir al alcanzar
           </span>
           <div className="grid grid-cols-3 gap-1.5">
-            {BUDGET_ALERT_PCT_OPTIONS.map((pct) => {
+            {RESERVE_ALERT_PCT_OPTIONS.map((pct) => {
               const selected = alertPct === pct;
               return (
                 <button

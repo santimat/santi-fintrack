@@ -5,6 +5,12 @@ import { DolarView } from "@/components/dolar/DolarView";
 import { fetchAllDolares } from "@/lib/dolar";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import {
+  mapReserveRow,
+  mapTransactionRow,
+  mapWalletRow,
+} from "@/lib/transactions";
+import { computeLedgerState } from "@/lib/wallets";
 
 export const metadata: Metadata = {
   title: "Dólar Blue",
@@ -15,12 +21,6 @@ function DolarSkeleton() {
     <div className="space-y-5">
       <div className="h-44 rounded-2xl bg-surface border border-border animate-pulse" />
       <div className="h-48 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="h-24 rounded-2xl bg-surface border border-border animate-pulse" />
-        <div className="h-24 rounded-2xl bg-surface border border-border animate-pulse" />
-        <div className="h-24 rounded-2xl bg-surface border border-border animate-pulse" />
-        <div className="h-24 rounded-2xl bg-surface border border-border animate-pulse" />
-      </div>
     </div>
   );
 }
@@ -31,34 +31,52 @@ async function DolarLoader() {
 
   const quotesPromise = fetchAllDolares();
 
-  let savedUsdInBudgets = 0;
-
   if (isSupabaseConfigured()) {
     const supabase = await createClient();
-    const [quotes, movementsRes] = await Promise.all([
+    const [quotes, walletsRes, reservesRes, txsRes] = await Promise.all([
       quotesPromise,
       supabase
-        .from("budget_movements")
-        .select("type, amount_usd")
-        .in("type", ["buy_usd", "withdraw_usd"]),
+        .from("wallets")
+        .select(
+          "id, name, kind, color, initial_balance_ars, initial_balance_usd, archived, note, created_at, updated_at"
+        ),
+      supabase
+        .from("reserves")
+        .select(
+          "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, default_wallet_id, note, created_at"
+        ),
+      supabase
+        .from("transactions")
+        .select(
+          "id, type, name, category, currency, amount, to_currency, to_amount, exchange_rate, from_wallet_id, from_reserve_id, reserve_amount, to_wallet_id, to_reserve_id, subscription_id, transaction_date, note, created_at"
+        ),
     ]);
 
-    for (const row of movementsRes.data ?? []) {
-      const usd = Number(row.amount_usd) || 0;
-      if (row.type === "buy_usd") savedUsdInBudgets += usd;
-      if (row.type === "withdraw_usd") savedUsdInBudgets -= usd;
-    }
+    const ledger = computeLedgerState(
+      (walletsRes.data ?? []).map((r) => mapWalletRow(r as Record<string, unknown>)),
+      (reservesRes.data ?? []).map((r) => mapReserveRow(r as Record<string, unknown>)),
+      (txsRes.data ?? []).map((r) => mapTransactionRow(r as Record<string, unknown>))
+    );
 
     return (
       <DolarView
         initialQuotes={quotes}
-        savedUsdInBudgets={Math.max(0, savedUsdInBudgets)}
+        totalUsdBalance={Math.max(0, ledger.totalBalanceUsd)}
+        availableUsdBalance={Math.max(0, ledger.totalAvailableUsd)}
+        reservedUsdBalance={Math.max(0, ledger.totalReservedUsd)}
       />
     );
   }
 
   const quotes = await quotesPromise;
-  return <DolarView initialQuotes={quotes} savedUsdInBudgets={0} />;
+  return (
+    <DolarView
+      initialQuotes={quotes}
+      totalUsdBalance={0}
+      availableUsdBalance={0}
+      reservedUsdBalance={0}
+    />
+  );
 }
 
 export default function DolarPage() {

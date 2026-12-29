@@ -3,6 +3,7 @@ import {
   DollarSign,
   Layers,
   PieChart,
+  Repeat,
   type LucideIcon,
 } from "lucide-react";
 
@@ -20,23 +21,30 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/",
     label: "Inicio",
     shortLabel: "Inicio",
-    description: "Ingresos, gastos y balance general",
+    description: "Billeteras, saldos y transacciones",
     icon: ArrowLeftRight,
-    extraPrefixes: ["/ingresos", "/gastos", "/importar", "/medios"],
-  },
-  {
-    href: "/cuotas",
-    label: "Cuotas",
-    shortLabel: "Cuotas",
-    description: "Compras en cuotas, progreso y recordatorios",
-    icon: Layers,
+    extraPrefixes: ["/ingresos", "/gastos", "/importar", "/billeteras", "/medios"],
   },
   {
     href: "/reservas",
     label: "Reservas",
     shortLabel: "Reservas",
-    description: "Reservas en pesos y dólares comprados",
+    description: "Dinero apartado en ARS y USD",
     icon: PieChart,
+  },
+  {
+    href: "/cuotas",
+    label: "Cuotas",
+    shortLabel: "Cuotas",
+    description: "Compras en cuotas, deuda y vencimientos",
+    icon: Layers,
+  },
+  {
+    href: "/suscripciones",
+    label: "Suscripciones",
+    shortLabel: "Suscr.",
+    description: "Servicios recurrentes y pruebas gratis",
+    icon: Repeat,
   },
   {
     href: "/dolar",

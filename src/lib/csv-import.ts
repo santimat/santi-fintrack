@@ -1,6 +1,6 @@
-import { normalizeTagKey } from "@/lib/incomes";
+import { normalizeKey as normalizeTagKey } from "@/lib/transactions";
 
-export type CsvImportKind = "income" | "expense";
+export type CsvImportKind = "income" | "expense" | "transfer";
 
 export type CsvAmountMode = "single" | "split";
 
@@ -34,12 +34,15 @@ export interface PreviewImportRow {
   rowId: string;
   selected: boolean;
   kind: CsvImportKind;
+  /** Signo original del extracto (+ entrada, - salida) para orientar transferencias */
+  direction: "in" | "out";
   date: string;
   amount: number;
   rawDescription: string;
   label: string;
   note: string;
-  budgetId: string;
+  reserveId: string;
+  counterpartyWalletId: string;
   isPossibleDuplicate: boolean;
 }
 
@@ -612,6 +615,7 @@ export function suggestLabelFromDescription(
   kind: CsvImportKind,
   existingLabels: string[]
 ): string {
+  if (kind === "transfer") return "";
   const normDesc = description
     .toLowerCase()
     .normalize("NFD")
@@ -641,6 +645,19 @@ export function suggestLabelFromDescription(
   }
 
   return "";
+}
+
+function looksLikeInternalTransfer(description: string): boolean {
+  const norm = description
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  return (
+    norm.includes("reserva") ||
+    norm.includes("cuenta propia") ||
+    norm.includes("extraccion") ||
+    norm.includes("retiro de dinero")
+  );
 }
 
 function buildSignatureKey(kind: CsvImportKind, date: string, amount: number): string {
@@ -720,7 +737,12 @@ export function extractPreviewRows(
         ? `${primaryDesc} · ${secondaryDesc}`
         : primaryDesc || secondaryDesc || "Movimiento importado";
 
-    const sigKey = buildSignatureKey(kind, parsedDate, amount);
+    const direction: "in" | "out" = kind === "income" ? "in" : "out";
+    const effectiveKind: CsvImportKind = looksLikeInternalTransfer(combinedDesc)
+      ? "transfer"
+      : kind;
+
+    const sigKey = buildSignatureKey(effectiveKind, parsedDate, amount);
     const remainingMatches = dupPool.get(sigKey) ?? 0;
     const isPossibleDuplicate = remainingMatches > 0;
     if (isPossibleDuplicate) {
@@ -729,20 +751,22 @@ export function extractPreviewRows(
 
     const suggestedLabel = suggestLabelFromDescription(
       combinedDesc,
-      kind,
-      kind === "income" ? existingIncomeTags : existingExpenseCategories
+      effectiveKind,
+      effectiveKind === "income" ? existingIncomeTags : existingExpenseCategories
     );
 
     rows.push({
       rowId: `csv-row-${idx}`,
       selected: !isPossibleDuplicate,
-      kind,
+      kind: effectiveKind,
+      direction,
       date: parsedDate,
       amount,
       rawDescription: combinedDesc,
       label: suggestedLabel,
       note: combinedDesc,
-      budgetId: "",
+      reserveId: "",
+      counterpartyWalletId: "",
       isPossibleDuplicate,
     });
   });

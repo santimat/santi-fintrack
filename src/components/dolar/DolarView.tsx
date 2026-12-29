@@ -27,7 +27,9 @@ const QUICK_USD_AMOUNTS = [50, 100, 200, 500, 1000] as const;
 
 interface DolarViewProps {
   initialQuotes: DolarQuote[];
-  savedUsdInBudgets: number;
+  totalUsdBalance: number;
+  availableUsdBalance: number;
+  reservedUsdBalance: number;
 }
 
 function formatUpdatedAt(iso: string): string {
@@ -52,7 +54,9 @@ function getDisplayName(quote: DolarQuote): string {
 
 export function DolarView({
   initialQuotes,
-  savedUsdInBudgets,
+  totalUsdBalance,
+  availableUsdBalance,
+  reservedUsdBalance,
 }: DolarViewProps) {
   const [quotes, setQuotes] = useState<DolarQuote[]>(initialQuotes);
   const [refreshing, setRefreshing] = useState(false);
@@ -428,10 +432,10 @@ export function DolarView({
         </section>
       ) : null}
 
-      {/* Sección 3: Tus dólares guardados en Budgets (si > 0) */}
-      {savedUsdInBudgets > 0 && blueQuote ? (
+      {/* Sección 3: Tus dólares totales en Billeteras y Reservas (si > 0) */}
+      {totalUsdBalance > 0 && blueQuote ? (
         <Link
-          href="/reservas"
+          href="/"
           className="group rounded-2xl bg-surface border border-border p-4 sm:p-5 flex items-center justify-between gap-3 hover:border-foreground/30 transition-all cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -440,16 +444,18 @@ export function DolarView({
             </span>
             <div className="min-w-0">
               <p className="text-xs font-medium text-muted">
-                Tus dólares en Reservas
+                Tus dólares totales
               </p>
               <p className="text-base sm:text-lg font-bold tabular-nums text-foreground truncate">
-                {formatUsd(savedUsdInBudgets)}{" "}
+                {formatUsd(totalUsdBalance)}{" "}
                 <span className="text-xs sm:text-sm font-semibold text-income">
-                  ≈ {formatCurrency(Math.round(savedUsdInBudgets * blueQuote.compra))}
+                  ≈ {formatCurrency(Math.round(totalUsdBalance * blueQuote.compra))}
                 </span>
               </p>
-              <p className="text-[11px] text-muted">
-                Valuados al Blue compra ({formatCurrency(blueQuote.compra)})
+              <p className="text-[11px] text-muted tabular-nums">
+                Libre {formatUsd(availableUsdBalance)} · Reservado{" "}
+                {formatUsd(reservedUsdBalance)} · Blue compra (
+                {formatCurrency(blueQuote.compra)})
               </p>
             </div>
           </div>
