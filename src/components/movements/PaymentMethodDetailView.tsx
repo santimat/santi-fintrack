@@ -35,12 +35,19 @@ import {
   type Expense,
   type UnifiedMovement,
 } from "@/lib/expenses";
-import { formatCurrency, formatDate, getTodayIsoDate } from "@/lib/format";
+import {
+  formatCurrency,
+  formatDate,
+  formatUsd,
+  getTodayIsoDate,
+} from "@/lib/format";
 import type { Income } from "@/lib/incomes";
 import {
+  shouldBudgetMovementAffectBalance,
   shouldExpenseAffectBalance,
   type InitialBalance,
 } from "@/lib/initial-balances";
+import { getPaymentMethodKey } from "@/lib/payment-methods";
 
 export type MethodDetailTab = "all" | "expense" | "income";
 
@@ -49,6 +56,7 @@ interface PaymentMethodDetailViewProps {
   isUnspecified: boolean;
   initialTab: MethodDetailTab;
   initialBalance: InitialBalance | null;
+  initialBalanceUsd?: InitialBalance | null;
   allInitialBalances: InitialBalance[];
   incomes: Income[];
   expenses: Expense[];
@@ -64,6 +72,7 @@ export function PaymentMethodDetailView({
   isUnspecified,
   initialTab,
   initialBalance,
+  initialBalanceUsd = null,
   allInitialBalances,
   incomes,
   expenses,
@@ -85,6 +94,8 @@ export function PaymentMethodDetailView({
 
   const [initialBalanceModalOpen, setInitialBalanceModalOpen] = useState(false);
   const [initialBalanceModalKey, setInitialBalanceModalKey] = useState(0);
+  const [editingInitialBalance, setEditingInitialBalance] =
+    useState<InitialBalance | null>(null);
   const [initialBalanceToDelete, setInitialBalanceToDelete] =
     useState<InitialBalance | null>(null);
 
@@ -119,19 +130,61 @@ export function PaymentMethodDetailView({
       ),
     [expenses, initialBalance]
   );
-  const reservesNetTotal = useMemo(
-    () =>
-      budgetMovements.reduce((acc, mov) => {
+  const currentMethodKey = isUnspecified ? null : getPaymentMethodKey(methodName);
+  const { reservesNetTotalArs, reservesNetTotalUsd } = useMemo(() => {
+    if (!currentMethodKey) {
+      return { reservesNetTotalArs: 0, reservesNetTotalUsd: 0 };
+    }
+    let ars = 0;
+    let usd = 0;
+
+    for (const mov of budgetMovements) {
+      if (!shouldBudgetMovementAffectBalance(mov)) continue;
+
+      const matchesDest =
+        Boolean(mov.payment_method?.trim()) &&
+        getPaymentMethodKey(mov.payment_method) === currentMethodKey;
+      const matchesSource =
+        Boolean(mov.source_payment_method?.trim()) &&
+        getPaymentMethodKey(mov.source_payment_method) === currentMethodKey;
+
+      if (matchesDest) {
+        if (mov.type === "buy_usd" || mov.type === "withdraw_usd") {
+          const amt = Number(mov.amount_usd) || 0;
+          if (amt > 0) usd += mov.type === "buy_usd" ? amt : -amt;
+        } else if (mov.type === "add_ars" || mov.type === "withdraw_ars") {
+          const amt = Number(mov.amount_ars) || 0;
+          if (amt > 0) ars += mov.type === "add_ars" ? amt : -amt;
+        }
+      }
+
+      if (matchesSource && (mov.type === "add_ars" || mov.type === "buy_usd")) {
         const amt = Number(mov.amount_ars) || 0;
-        if (mov.type === "add_ars") return acc + amt;
-        if (mov.type === "withdraw_ars") return acc - amt;
-        return acc;
-      }, 0),
-    [budgetMovements]
-  );
+        if (amt > 0) ars -= amt;
+      }
+    }
+
+    return {
+      reservesNetTotalArs: ars,
+      reservesNetTotalUsd: Math.round(usd * 100) / 100,
+    };
+  }, [budgetMovements, currentMethodKey]);
+
   const initialAmount = initialBalance ? Number(initialBalance.amount) : 0;
+  const initialAmountUsd = initialBalanceUsd
+    ? Number(initialBalanceUsd.amount)
+    : 0;
   const currentBalance =
-    initialAmount + incomesTotal - balanceExpensesTotal + reservesNetTotal;
+    initialAmount + incomesTotal - balanceExpensesTotal + reservesNetTotalArs;
+  const currentBalanceUsd =
+    Math.round((initialAmountUsd + reservesNetTotalUsd) * 100) / 100;
+  const hasUsdBalance = Boolean(initialBalanceUsd) || reservesNetTotalUsd !== 0;
+  const isUsdOnly =
+    hasUsdBalance &&
+    !initialBalance &&
+    incomes.length === 0 &&
+    balanceExpensesTotal === 0 &&
+    reservesNetTotalArs === 0;
 
   const unified = useMemo(
     () => buildUnifiedMovements(incomes, expenses),
@@ -212,7 +265,8 @@ export function PaymentMethodDetailView({
     });
   }
 
-  function openInitialBalanceModal() {
+  function openInitialBalanceModal(target: InitialBalance | null = null) {
+    setEditingInitialBalance(target);
     setInitialBalanceModalKey((k) => k + 1);
     setInitialBalanceModalOpen(true);
   }
@@ -245,23 +299,46 @@ export function PaymentMethodDetailView({
         </div>
 
         {!isUnspecified ? (
-          <button
-            type="button"
-            onClick={openInitialBalanceModal}
-            className="h-9 px-3.5 rounded-xl bg-pill text-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-border transition-colors cursor-pointer shrink-0 self-end"
-          >
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-end">
             {initialBalance ? (
-              <>
+              <button
+                type="button"
+                onClick={() => openInitialBalanceModal(initialBalance)}
+                className="h-9 px-3 rounded-xl bg-pill text-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-border transition-colors cursor-pointer"
+              >
                 <Pencil className="h-3.5 w-3.5" />
-                <span>Editar balance inicial</span>
-              </>
-            ) : (
-              <>
+                <span>
+                  {initialBalanceUsd ? "Inicial ARS" : "Editar inicial"}
+                </span>
+              </button>
+            ) : null}
+            {initialBalanceUsd ? (
+              <button
+                type="button"
+                onClick={() => openInitialBalanceModal(initialBalanceUsd)}
+                className="h-9 px-3 rounded-xl bg-income-soft text-income text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Inicial USD</span>
+              </button>
+            ) : null}
+            {!initialBalance || !initialBalanceUsd ? (
+              <button
+                type="button"
+                onClick={() => openInitialBalanceModal(null)}
+                className="h-9 px-3 rounded-xl bg-pill text-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-border transition-colors cursor-pointer"
+              >
                 <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
-                <span>Balance inicial</span>
-              </>
-            )}
-          </button>
+                <span>
+                  {initialBalance
+                    ? "Agregar USD"
+                    : initialBalanceUsd
+                      ? "Agregar ARS"
+                      : "Balance inicial"}
+                </span>
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
 
@@ -283,13 +360,27 @@ export function PaymentMethodDetailView({
             </div>
             <p
               className={`mt-2 text-base sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums truncate ${
-                currentBalance < 0 ? "text-brand-red" : "text-foreground"
+                isUsdOnly
+                  ? currentBalanceUsd < 0
+                    ? "text-brand-red"
+                    : "text-income"
+                  : currentBalance < 0
+                    ? "text-brand-red"
+                    : "text-foreground"
               }`}
             >
-              {formatCurrency(currentBalance)}
+              {isUsdOnly
+                ? formatUsd(currentBalanceUsd)
+                : formatCurrency(currentBalance)}
             </p>
-            <p className="mt-1 sm:mt-1.5 text-[10px] sm:text-xs text-muted truncate">
-              Saldo actual
+            <p className="mt-1 sm:mt-1.5 text-[10px] sm:text-xs text-muted truncate tabular-nums">
+              {!isUsdOnly && hasUsdBalance ? (
+                <span className="text-income font-medium">
+                  + {formatUsd(currentBalanceUsd)}
+                </span>
+              ) : (
+                "Saldo actual"
+              )}
             </p>
           </div>
 
@@ -611,7 +702,7 @@ export function PaymentMethodDetailView({
           existingPaymentMethods={existingPaymentMethods}
           existingInitialBalances={allInitialBalances}
           defaultPaymentMethod={methodName}
-          editingBalance={initialBalance}
+          editingBalance={editingInitialBalance}
           onRequestDelete={(balance) => {
             setInitialBalanceModalOpen(false);
             setInitialBalanceToDelete(balance);
@@ -649,7 +740,11 @@ export function PaymentMethodDetailView({
         title="Eliminar balance inicial"
         description={
           initialBalanceToDelete
-            ? `¿Seguro que querés eliminar el balance inicial de "${initialBalanceToDelete.payment_method}" por ${formatCurrency(initialBalanceToDelete.amount)}?`
+            ? `¿Seguro que querés eliminar el balance inicial de "${initialBalanceToDelete.payment_method}" por ${
+                initialBalanceToDelete.currency === "USD"
+                  ? formatUsd(initialBalanceToDelete.amount)
+                  : formatCurrency(initialBalanceToDelete.amount)
+              }?`
             : "¿Seguro que querés eliminar este balance inicial?"
         }
         confirmLabel="Eliminar"

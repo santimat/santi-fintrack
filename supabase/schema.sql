@@ -123,9 +123,21 @@ create table if not exists public.budget_movements (
   usd_rate numeric(14, 2) check (usd_rate is null or usd_rate > 0),
   movement_date date not null default current_date,
   payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
+  source_payment_method text check (source_payment_method is null or char_length(trim(source_payment_method)) > 0),
+  affects_balance boolean not null default true,
   note text,
   created_at timestamptz not null default now()
 );
+
+-- Migración idempotente: medio de origen e impacto en balance en movimientos de reservas
+alter table public.budget_movements
+  add column if not exists source_payment_method text;
+alter table public.budget_movements drop constraint if exists budget_movements_source_payment_method_check;
+alter table public.budget_movements
+  add constraint budget_movements_source_payment_method_check
+  check (source_payment_method is null or char_length(trim(source_payment_method)) > 0);
+alter table public.budget_movements
+  add column if not exists affects_balance boolean not null default true;
 
 create index if not exists budget_movements_user_budget_date_idx
   on public.budget_movements (user_id, budget_id, movement_date desc, created_at desc);
@@ -183,6 +195,8 @@ create table if not exists public.budget_subscriptions (
   amount numeric(14, 2) not null check (amount > 0),
   currency text not null default 'ARS' check (currency in ('ARS', 'USD')),
   billing_day smallint check (billing_day is null or (billing_day >= 1 and billing_day <= 31)),
+  billing_reminder_enabled boolean not null default false,
+  billing_reminder_days_before smallint not null default 3 check (billing_reminder_days_before >= 0 and billing_reminder_days_before <= 30),
   payment_method text check (payment_method is null or char_length(trim(payment_method)) > 0),
   active boolean not null default true,
   is_trial boolean not null default false,
@@ -192,6 +206,9 @@ create table if not exists public.budget_subscriptions (
   trial_reminder_days_before smallint not null default 3 check (trial_reminder_days_before >= 0 and trial_reminder_days_before <= 30),
   note text,
   created_at timestamptz not null default now(),
+  constraint budget_subscriptions_billing_reminder_check check (
+    (not billing_reminder_enabled) or (billing_day is not null)
+  ),
   constraint budget_subscriptions_trial_ends_at_check check (
     (not is_trial) or (trial_ends_at is not null)
   ),
@@ -203,7 +220,20 @@ create table if not exists public.budget_subscriptions (
   )
 );
 
--- Migración idempotente: columnas e índices para avisos de suscripciones de prueba
+-- Migración idempotente: columnas e índices para avisos de cobro y pruebas en suscripciones
+alter table public.budget_subscriptions
+  add column if not exists billing_reminder_enabled boolean not null default false;
+alter table public.budget_subscriptions
+  add column if not exists billing_reminder_days_before smallint not null default 3;
+alter table public.budget_subscriptions drop constraint if exists budget_subscriptions_billing_days_check;
+alter table public.budget_subscriptions
+  add constraint budget_subscriptions_billing_days_check
+  check (billing_reminder_days_before >= 0 and billing_reminder_days_before <= 30);
+alter table public.budget_subscriptions drop constraint if exists budget_subscriptions_billing_reminder_check;
+alter table public.budget_subscriptions
+  add constraint budget_subscriptions_billing_reminder_check
+  check ((not billing_reminder_enabled) or (billing_day is not null));
+
 alter table public.budget_subscriptions
   add column if not exists is_trial boolean not null default false;
 alter table public.budget_subscriptions
@@ -237,6 +267,10 @@ alter table public.budget_subscriptions
 
 create index if not exists budget_subscriptions_user_budget_idx
   on public.budget_subscriptions (user_id, budget_id, billing_day asc nulls last, created_at desc);
+
+create index if not exists budget_subscriptions_billing_reminders_idx
+  on public.budget_subscriptions (billing_day, billing_reminder_days_before)
+  where active = true and is_trial = false and billing_reminder_enabled = true and billing_day is not null;
 
 create index if not exists budget_subscriptions_trial_reminders_idx
   on public.budget_subscriptions (trial_ends_at, trial_reminder_days_before)
@@ -633,6 +667,30 @@ create policy "Users can view their own subscription trial reminder logs"
   to authenticated
   using ((select auth.uid()) = user_id);
 
+-- Registro de avisos de cobro enviados para suscripciones (evita duplicados por ciclo)
+create table if not exists public.subscription_billing_reminder_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  subscription_id uuid not null references public.budget_subscriptions(id) on delete cascade,
+  billing_date date not null,
+  sent_at timestamptz not null default now(),
+  constraint subscription_billing_reminder_logs_unique unique (subscription_id, billing_date)
+);
+
+create index if not exists subscription_billing_reminder_logs_user_idx
+  on public.subscription_billing_reminder_logs (user_id);
+
+create index if not exists subscription_billing_reminder_logs_sub_date_idx
+  on public.subscription_billing_reminder_logs (subscription_id, billing_date);
+
+alter table public.subscription_billing_reminder_logs enable row level security;
+
+drop policy if exists "Users can view their own subscription billing reminder logs" on public.subscription_billing_reminder_logs;
+create policy "Users can view their own subscription billing reminder logs"
+  on public.subscription_billing_reminder_logs for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
 -- ============================================================
 -- 6. BALANCE INICIAL POR MEDIO DE PAGO
 -- ============================================================
@@ -642,11 +700,25 @@ create table if not exists public.initial_balances (
   payment_method text not null check (char_length(trim(payment_method)) > 0),
   payment_method_key text generated always as (lower(trim(payment_method))) stored,
   amount numeric(14, 2) not null check (amount >= 0),
+  currency text not null default 'ARS' check (currency in ('ARS', 'USD')),
   note text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  constraint initial_balances_user_method_unique unique (user_id, payment_method_key)
+  constraint initial_balances_user_method_currency_unique unique (user_id, payment_method_key, currency)
 );
+
+-- Migración idempotente: moneda en balance inicial (ARS / USD) y unicidad por (usuario, medio, moneda)
+alter table public.initial_balances
+  add column if not exists currency text not null default 'ARS';
+alter table public.initial_balances drop constraint if exists initial_balances_currency_check;
+alter table public.initial_balances
+  add constraint initial_balances_currency_check
+  check (currency in ('ARS', 'USD'));
+alter table public.initial_balances drop constraint if exists initial_balances_user_method_unique;
+alter table public.initial_balances drop constraint if exists initial_balances_user_method_currency_unique;
+alter table public.initial_balances
+  add constraint initial_balances_user_method_currency_unique
+  unique (user_id, payment_method_key, currency);
 
 create index if not exists initial_balances_user_idx
   on public.initial_balances (user_id, created_at desc);

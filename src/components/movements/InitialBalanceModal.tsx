@@ -9,10 +9,12 @@ import {
 import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { PaymentMethodIcon } from "@/components/PaymentMethodIcon";
-import { formatArsFromNumber, formatCurrency } from "@/lib/format";
+import type { BudgetCurrency } from "@/lib/budgets";
+import { formatArsFromNumber, formatCurrency, formatUsd } from "@/lib/format";
 import { normalizeTagKey } from "@/lib/incomes";
 import type { InitialBalance } from "@/lib/initial-balances";
 import {
+  getPaymentMethodIconKind,
   mergePaymentMethodSuggestions,
   SUGGESTED_INITIAL_BALANCE_PAYMENT_METHODS,
 } from "@/lib/payment-methods";
@@ -48,8 +50,11 @@ export function InitialBalanceModal({
     INITIAL_STATE
   );
 
-  const [paymentMethod, setPaymentMethod] = useState(
-    editingBalance?.payment_method ?? defaultPaymentMethod
+  const initialMethod = editingBalance?.payment_method ?? defaultPaymentMethod;
+  const [paymentMethod, setPaymentMethod] = useState(initialMethod);
+  const [currency, setCurrency] = useState<BudgetCurrency>(
+    editingBalance?.currency ??
+      (getPaymentMethodIconKind(initialMethod) === "dollar" ? "USD" : "ARS")
   );
   const [amount, setAmount] = useState(
     editingBalance ? formatArsFromNumber(Number(editingBalance.amount)) : ""
@@ -79,12 +84,14 @@ export function InitialBalanceModal({
   const existingMatch = useMemo(() => {
     if (!normalizedPaymentMethod) return null;
     const match = existingInitialBalances.find(
-      (b) => normalizeTagKey(b.payment_method) === normalizedPaymentMethod
+      (b) =>
+        normalizeTagKey(b.payment_method) === normalizedPaymentMethod &&
+        b.currency === currency
     );
     if (!match) return null;
     if (editingBalance && match.id === editingBalance.id) return null;
     return match;
-  }, [existingInitialBalances, normalizedPaymentMethod, editingBalance]);
+  }, [existingInitialBalances, normalizedPaymentMethod, currency, editingBalance]);
 
   return (
     <BottomSheet
@@ -112,6 +119,7 @@ export function InitialBalanceModal({
         {/* Medio / Cuenta (selección cerrada para mantener consistencia) */}
         <div className="space-y-2">
           <input type="hidden" name="payment_method" value={paymentMethod} />
+          <input type="hidden" name="currency" value={currency} />
           <span className="block text-xs font-medium text-foreground">
             Medio de pago / Cuenta
           </span>
@@ -124,7 +132,16 @@ export function InitialBalanceModal({
                 <button
                   key={method}
                   type="button"
-                  onClick={() => setPaymentMethod(method)}
+                  onClick={() => {
+                    setPaymentMethod(method);
+                    if (!isEditing) {
+                      setCurrency(
+                        getPaymentMethodIconKind(method) === "dollar"
+                          ? "USD"
+                          : "ARS"
+                      );
+                    }
+                  }}
                   aria-pressed={selected}
                   className={`inline-flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer text-left min-w-0 ${
                     selected
@@ -157,9 +174,11 @@ export function InitialBalanceModal({
                 <span className="font-semibold text-foreground">
                   {existingMatch.payment_method}
                 </span>{" "}
-                ya tiene un balance inicial de{" "}
+                ya tiene un balance inicial en {existingMatch.currency} de{" "}
                 <span className="font-semibold text-foreground tabular-nums">
-                  {formatCurrency(existingMatch.amount)}
+                  {existingMatch.currency === "USD"
+                    ? formatUsd(existingMatch.amount)
+                    : formatCurrency(existingMatch.amount)}
                 </span>
                 .{" "}
                 {isEditing
@@ -170,17 +189,44 @@ export function InitialBalanceModal({
           ) : null}
         </div>
 
-        {/* Monto inicial */}
+        {/* Monto inicial + Moneda */}
         <div className="space-y-1.5">
-          <label
-            htmlFor="initial-balance-amount"
-            className="block text-xs font-medium text-foreground"
-          >
-            Saldo inicial
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="initial-balance-amount"
+              className="block text-xs font-medium text-foreground"
+            >
+              Saldo inicial
+            </label>
+            <div className="inline-flex rounded-lg bg-pill p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setCurrency("ARS")}
+                className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                  currency === "ARS"
+                    ? "bg-foreground text-background"
+                    : "text-muted hover:text-foreground"
+                }`}
+              >
+                ARS
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrency("USD")}
+                className={`px-2 py-0.5 rounded-md transition-colors cursor-pointer ${
+                  currency === "USD"
+                    ? "bg-foreground text-background"
+                    : "text-muted hover:text-foreground"
+                }`}
+              >
+                USD
+              </button>
+            </div>
+          </div>
           <CurrencyInput
             id="initial-balance-amount"
             name="amount"
+            prefix={currency === "USD" ? "US$" : "$"}
             required
             value={amount}
             onChange={setAmount}

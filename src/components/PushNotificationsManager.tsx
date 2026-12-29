@@ -271,9 +271,9 @@ export function PushNotificationsCard() {
             ) : null}
           </div>
           <p className="mt-1 text-sm text-muted">
-            Recibí avisos push en tu teléfono antes de que venza cada cuota o
-            termine una suscripción de prueba según los días de anticipación que
-            elijas.
+            Recibí avisos push en tu teléfono antes de que venza cada cuota, se
+            cobre una suscripción o termine una prueba gratis según los días de
+            anticipación que elijas.
           </p>
         </div>
       </div>

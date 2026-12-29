@@ -252,14 +252,17 @@ export function BudgetDetailView({
     [subscriptions, todayIso]
   );
 
-  const hasActiveTrialReminders = useMemo(
+  const hasActiveSubReminders = useMemo(
     () =>
       subscriptions.some(
         (sub) =>
           sub.active &&
-          sub.is_trial &&
-          sub.trial_reminder_enabled &&
-          Boolean(sub.trial_ends_at)
+          ((sub.is_trial &&
+            sub.trial_reminder_enabled &&
+            Boolean(sub.trial_ends_at)) ||
+            (!sub.is_trial &&
+              sub.billing_reminder_enabled &&
+              Boolean(sub.billing_day)))
       ),
     [subscriptions]
   );
@@ -1610,8 +1613,8 @@ export function BudgetDetailView({
             </button>
           </div>
 
-          {hasActiveTrialReminders ? (
-            <PushReminderBanner hasActiveReminders={hasActiveTrialReminders} />
+          {hasActiveSubReminders ? (
+            <PushReminderBanner hasActiveReminders={hasActiveSubReminders} />
           ) : null}
 
           {trialAlertItems.length > 0 ? (
@@ -1764,6 +1767,20 @@ export function BudgetDetailView({
                           <span className="inline-flex items-center gap-1 rounded-full bg-income-soft text-income px-2 py-0.5 text-[11px] font-semibold">
                             <Check className="h-3 w-3" strokeWidth={2.5} />
                             <span>Pagado</span>
+                          </span>
+                        ) : null}
+
+                        {sub.active &&
+                        !sub.is_trial &&
+                        sub.billing_reminder_enabled &&
+                        sub.billing_day ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft text-warning px-2 py-0.5 text-[11px] font-medium tabular-nums">
+                            <Bell className="h-3 w-3 shrink-0" />
+                            <span>
+                              {sub.billing_reminder_days_before === 0
+                                ? "Aviso el mismo día"
+                                : `Aviso ${sub.billing_reminder_days_before}d antes`}
+                            </span>
                           </span>
                         ) : null}
 
@@ -2062,13 +2079,39 @@ export function BudgetDetailView({
                             >
                               {meta.label}
                             </span>
-                            {mov.payment_method ? (
+                            {mov.source_payment_method && mov.payment_method ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-pill px-2.5 py-0.5 text-[11px] font-medium text-foreground">
+                                <PaymentMethodIcon
+                                  method={mov.source_payment_method}
+                                  className="h-3 w-3 text-muted shrink-0"
+                                />
+                                <span>
+                                  {mov.source_payment_method} →{" "}
+                                  {mov.payment_method}
+                                </span>
+                              </span>
+                            ) : mov.source_payment_method ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-pill px-2.5 py-0.5 text-[11px] font-medium text-foreground">
+                                <PaymentMethodIcon
+                                  method={mov.source_payment_method}
+                                  className="h-3 w-3 text-muted shrink-0"
+                                />
+                                <span>Desde {mov.source_payment_method}</span>
+                              </span>
+                            ) : mov.payment_method ? (
                               <span className="inline-flex items-center gap-1 rounded-full bg-pill px-2.5 py-0.5 text-[11px] font-medium text-foreground">
                                 <PaymentMethodIcon
                                   method={mov.payment_method}
                                   className="h-3 w-3 text-muted shrink-0"
                                 />
                                 <span>{mov.payment_method}</span>
+                              </span>
+                            ) : null}
+                            {!mov.affects_balance &&
+                            (mov.payment_method ||
+                              mov.source_payment_method) ? (
+                              <span className="inline-flex items-center rounded-full bg-pill px-2 py-0.5 text-[10px] font-medium text-muted">
+                                Sin impacto en balance
                               </span>
                             ) : null}
                             <span className="inline-flex items-center gap-1 text-xs text-muted">

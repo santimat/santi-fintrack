@@ -76,7 +76,7 @@ async function ImportLoader() {
       supabase
         .from("budget_movements")
         .select(
-          "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, note, created_at"
+          "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, source_payment_method, affects_balance, note, created_at"
         ),
     ]
   );
@@ -144,6 +144,8 @@ async function ImportLoader() {
       usd_rate: row.usd_rate !== null ? Number(row.usd_rate) : null,
       movement_date: row.movement_date,
       payment_method: row.payment_method ?? null,
+      source_payment_method: row.source_payment_method ?? null,
+      affects_balance: row.affects_balance !== false,
       note: row.note,
       created_at: row.created_at,
     })

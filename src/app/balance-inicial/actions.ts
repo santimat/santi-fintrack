@@ -14,6 +14,8 @@ function validateInitialBalanceFields(formData: FormData) {
   const rawAmount = String(formData.get("amount") ?? "")
     .trim()
     .replace(",", ".");
+  const rawCurrency = String(formData.get("currency") ?? "ARS").trim();
+  const currency = rawCurrency === "USD" ? "USD" : "ARS";
   const rawNote = String(formData.get("note") ?? "").trim();
 
   if (!rawPaymentMethod) {
@@ -40,6 +42,7 @@ function validateInitialBalanceFields(formData: FormData) {
     data: {
       payment_method: rawPaymentMethod,
       amount: Math.round(amount * 100) / 100,
+      currency,
       note: rawNote || null,
     },
   } as const;
@@ -50,7 +53,7 @@ function mapSupabaseInitialBalanceError(code?: string) {
     return "Falta crear la tabla 'initial_balances' en Supabase (ejecutá supabase/schema.sql).";
   }
   if (code === "23505") {
-    return "Ya tenés un balance inicial cargado para ese medio de pago.";
+    return "Ya tenés un balance inicial cargado para ese medio de pago en esa moneda.";
   }
   return "No se pudo guardar el balance inicial. Intentá de nuevo.";
 }
@@ -112,6 +115,7 @@ export async function saveInitialBalance(
       .select("id")
       .eq("user_id", user.id)
       .eq("payment_method_key", normalizedKey)
+      .eq("currency", validation.data.currency)
       .maybeSingle();
 
     if (fetchError) {

@@ -442,6 +442,11 @@ export async function addBudgetMovement(
   const rawType = String(formData.get("type") ?? "").trim() as BudgetMovementType;
   const movementDate = String(formData.get("movement_date") ?? "").trim();
   const paymentMethod = String(formData.get("payment_method") ?? "").trim();
+  const sourcePaymentMethod = String(
+    formData.get("source_payment_method") ?? ""
+  ).trim();
+  const affectsBalance =
+    String(formData.get("affects_balance") ?? "true") !== "false";
   const note = String(formData.get("note") ?? "").trim();
 
   if (!budgetId || !VALID_MOVEMENT_TYPES.has(rawType)) {
@@ -510,6 +515,11 @@ export async function addBudgetMovement(
     usd_rate: usdRate,
     movement_date: movementDate,
     payment_method: paymentMethod || null,
+    source_payment_method:
+      rawType === "add_ars" || rawType === "buy_usd"
+        ? sourcePaymentMethod || null
+        : null,
+    affects_balance: affectsBalance,
     note: note || null,
   });
 
@@ -546,6 +556,11 @@ export async function updateBudgetMovement(
   const rawType = String(formData.get("type") ?? "").trim() as BudgetMovementType;
   const movementDate = String(formData.get("movement_date") ?? "").trim();
   const paymentMethod = String(formData.get("payment_method") ?? "").trim();
+  const sourcePaymentMethod = String(
+    formData.get("source_payment_method") ?? ""
+  ).trim();
+  const affectsBalance =
+    String(formData.get("affects_balance") ?? "true") !== "false";
   const note = String(formData.get("note") ?? "").trim();
 
   if (!id || !VALID_MOVEMENT_TYPES.has(rawType)) {
@@ -614,6 +629,11 @@ export async function updateBudgetMovement(
       usd_rate: usdRate,
       movement_date: movementDate,
       payment_method: paymentMethod || null,
+      source_payment_method:
+        rawType === "add_ars" || rawType === "buy_usd"
+          ? sourcePaymentMethod || null
+          : null,
+      affects_balance: affectsBalance,
       note: note || null,
     })
     .eq("id", id)
@@ -730,6 +750,28 @@ export async function createBudgetSubscription(
   }
 
   const isTrial = String(formData.get("is_trial") ?? "false") === "true";
+  const billingReminderEnabled =
+    !isTrial &&
+    String(formData.get("billing_reminder_enabled") ?? "false") === "true";
+  const rawBillingReminderDays = String(
+    formData.get("billing_reminder_days_before") ?? "3"
+  ).trim();
+  const parsedBillingDays = Number(rawBillingReminderDays);
+  const billingReminderDaysBefore =
+    Number.isFinite(parsedBillingDays) &&
+    Number.isInteger(parsedBillingDays) &&
+    parsedBillingDays >= 0 &&
+    parsedBillingDays <= 30
+      ? parsedBillingDays
+      : 3;
+
+  if (billingReminderEnabled && !billingDayParsed.value) {
+    return {
+      status: "error",
+      message:
+        "Para activar el recordatorio de cobro, indicá el día de cobro del mes (1 al 31).",
+    };
+  }
   const rawTrialStartedAt = String(
     formData.get("trial_started_at") ?? ""
   ).trim();
@@ -792,6 +834,8 @@ export async function createBudgetSubscription(
     amount: amountParsed.value,
     currency,
     billing_day: billingDayParsed.value,
+    billing_reminder_enabled: billingReminderEnabled,
+    billing_reminder_days_before: billingReminderDaysBefore,
     payment_method: paymentMethod || null,
     active: true,
     is_trial: isTrial,
@@ -865,6 +909,28 @@ export async function updateBudgetSubscription(
   }
 
   const isTrial = String(formData.get("is_trial") ?? "false") === "true";
+  const billingReminderEnabled =
+    !isTrial &&
+    String(formData.get("billing_reminder_enabled") ?? "false") === "true";
+  const rawBillingReminderDays = String(
+    formData.get("billing_reminder_days_before") ?? "3"
+  ).trim();
+  const parsedBillingDays = Number(rawBillingReminderDays);
+  const billingReminderDaysBefore =
+    Number.isFinite(parsedBillingDays) &&
+    Number.isInteger(parsedBillingDays) &&
+    parsedBillingDays >= 0 &&
+    parsedBillingDays <= 30
+      ? parsedBillingDays
+      : 3;
+
+  if (billingReminderEnabled && !billingDayParsed.value) {
+    return {
+      status: "error",
+      message:
+        "Para activar el recordatorio de cobro, indicá el día de cobro del mes (1 al 31).",
+    };
+  }
   const rawTrialStartedAt = String(
     formData.get("trial_started_at") ?? ""
   ).trim();
@@ -927,6 +993,8 @@ export async function updateBudgetSubscription(
       amount: amountParsed.value,
       currency,
       billing_day: billingDayParsed.value,
+      billing_reminder_enabled: billingReminderEnabled,
+      billing_reminder_days_before: billingReminderDaysBefore,
       payment_method: paymentMethod || null,
       active,
       is_trial: isTrial,
@@ -1440,19 +1508,34 @@ export async function toggleInstallmentPayment(input: {
       return { error: "No se pudo marcar la cuota como paga." };
     }
   } else {
-    const { error } = await supabase
+    const { data: deletedRows, error } = await supabase
       .from("budget_installment_payments")
       .delete()
       .eq("installment_id", input.installmentId)
       .eq("installment_number", num)
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      .select("expense_id");
 
     if (error) {
       return { error: "No se pudo desmarcar la cuota." };
     }
+
+    const expenseIds = (deletedRows ?? [])
+      .map((row) => row.expense_id)
+      .filter((id): id is string => Boolean(id));
+
+    if (expenseIds.length > 0) {
+      await supabase
+        .from("expenses")
+        .delete()
+        .in("id", expenseIds)
+        .eq("user_id", user.id);
+    }
   }
 
   revalidatePath("/reservas", "layout");
+  revalidatePath("/cuotas");
+  revalidatePath("/medios", "layout");
   revalidatePath("/");
 
   return { error: null };

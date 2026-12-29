@@ -110,6 +110,12 @@ export function BudgetMovementModal({
   const [paymentMethod, setPaymentMethod] = useState(
     editingMovement?.payment_method ?? defaultPaymentMethod ?? ""
   );
+  const [sourcePaymentMethod, setSourcePaymentMethod] = useState(
+    editingMovement?.source_payment_method ?? ""
+  );
+  const [affectsBalance, setAffectsBalance] = useState(
+    editingMovement ? editingMovement.affects_balance !== false : true
+  );
   const [note, setNote] = useState(editingMovement?.note ?? "");
 
   const paymentSuggestions = useMemo(() => {
@@ -117,6 +123,9 @@ export function BudgetMovementModal({
       ...existingPaymentMethods,
       ...(editingMovement?.payment_method
         ? [editingMovement.payment_method]
+        : []),
+      ...(editingMovement?.source_payment_method
+        ? [editingMovement.source_payment_method]
         : []),
       ...(defaultPaymentMethod ? [defaultPaymentMethod] : []),
     ];
@@ -126,6 +135,7 @@ export function BudgetMovementModal({
     );
   }, [existingPaymentMethods, editingMovement, defaultPaymentMethod]);
   const normalizedPaymentMethod = normalizeTagKey(paymentMethod);
+  const normalizedSourcePaymentMethod = normalizeTagKey(sourcePaymentMethod);
 
   const parsedUsd = Number(parseArsInput(amountUsd));
   const parsedRate = Number(parseArsInput(usdRate));
@@ -365,7 +375,52 @@ export function BudgetMovementModal({
           </div>
         ) : null}
 
-        {/* Medio / Cuenta (selección cerrada para vincular con Balance) */}
+        {/* Medio de origen (de dónde sale la plata al ingresar dinero) */}
+        {type === "add_ars" || (type === "buy_usd" && deductFromBudgetArs) ? (
+          <div className="space-y-2">
+            <input
+              type="hidden"
+              name="source_payment_method"
+              value={sourcePaymentMethod}
+            />
+            <span className="block text-xs font-medium text-foreground">
+              ¿De qué medio sale la plata?{" "}
+              <span className="text-muted font-normal">(opcional)</span>
+            </span>
+
+            <div className="grid grid-cols-2 gap-2">
+              {paymentSuggestions.map((method) => {
+                const selected =
+                  normalizeTagKey(method) === normalizedSourcePaymentMethod;
+                return (
+                  <button
+                    key={`src-${method}`}
+                    type="button"
+                    onClick={() =>
+                      setSourcePaymentMethod(selected ? "" : method)
+                    }
+                    aria-pressed={selected}
+                    className={`inline-flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer text-left min-w-0 ${
+                      selected
+                        ? "bg-foreground text-background border-foreground shadow-xs"
+                        : "bg-background text-foreground border-border hover:bg-pill"
+                    }`}
+                  >
+                    <PaymentMethodIcon
+                      method={method}
+                      className={`h-4 w-4 shrink-0 ${
+                        selected ? "text-background" : "text-muted"
+                      }`}
+                    />
+                    <span className="truncate">{method}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {/* Medio / Cuenta destino (selección cerrada para vincular con Balance) */}
         <div className="space-y-2">
           <input type="hidden" name="payment_method" value={paymentMethod} />
           <span className="block text-xs font-medium text-foreground">
@@ -404,15 +459,47 @@ export function BudgetMovementModal({
               );
             })}
           </div>
-          {paymentMethod ? (
-            <p className="text-[11px] text-muted">
-              {type === "add_ars"
-                ? `Este monto también se sumará al balance de ${paymentMethod}.`
-                : type === "withdraw_ars"
-                  ? `Este monto se descontará del balance de ${paymentMethod}.`
-                  : `Vinculado a ${paymentMethod}.`}
-            </p>
-          ) : null}
+          {paymentMethod || sourcePaymentMethod ? (
+            <label className="flex items-start gap-2.5 rounded-xl bg-background border border-border px-3 py-2.5 cursor-pointer select-none">
+              <input
+                type="hidden"
+                name="affects_balance"
+                value={affectsBalance ? "true" : "false"}
+              />
+              <input
+                type="checkbox"
+                checked={affectsBalance}
+                onChange={(e) => setAffectsBalance(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-brand-red rounded cursor-pointer shrink-0"
+              />
+              <span className="text-xs text-foreground leading-snug">
+                Impactar en el balance del medio
+                <span className="block text-[11px] text-muted mt-0.5">
+                  {!affectsBalance
+                    ? "Solo se registra en esta reserva sin modificar el balance (útil si esa plata ya está en tu balance inicial)."
+                    : type === "add_ars"
+                      ? sourcePaymentMethod && paymentMethod
+                        ? `Se descuenta de ${sourcePaymentMethod} y se suma en ${paymentMethod}.`
+                        : sourcePaymentMethod
+                          ? `Se descuenta del balance de ${sourcePaymentMethod}.`
+                          : `Este monto se sumará al balance de ${paymentMethod}.`
+                      : type === "withdraw_ars"
+                        ? `Este monto se descontará del balance de ${paymentMethod}.`
+                        : sourcePaymentMethod && paymentMethod
+                          ? `Sale de ${sourcePaymentMethod} y se guarda en ${paymentMethod}.`
+                          : sourcePaymentMethod
+                            ? `Los pesos usados se descuentan de ${sourcePaymentMethod}.`
+                            : `Vinculado al balance de ${paymentMethod}.`}
+                </span>
+              </span>
+            </label>
+          ) : (
+            <input
+              type="hidden"
+              name="affects_balance"
+              value={affectsBalance ? "true" : "false"}
+            />
+          )}
         </div>
 
         {/* Fecha */}

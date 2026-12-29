@@ -38,7 +38,12 @@ import {
   type Expense,
   type UnifiedMovement,
 } from "@/lib/expenses";
-import { formatCurrency, formatDate, getTodayIsoDate } from "@/lib/format";
+import {
+  formatCurrency,
+  formatDate,
+  formatUsd,
+  getTodayIsoDate,
+} from "@/lib/format";
 import {
   getMonthLabel,
   normalizeTagKey,
@@ -441,8 +446,14 @@ export function HomeMovementsView({
             >
               {formatCurrency(shownBalance)}
             </p>
-            <p className="mt-1 sm:mt-1.5 text-[10px] sm:text-xs text-muted truncate">
-              Saldo actual
+            <p className="mt-1 sm:mt-1.5 text-[10px] sm:text-xs text-muted truncate tabular-nums">
+              {paymentMethodBalances.totalCurrentBalanceUsd !== 0 ? (
+                <span className="text-income font-medium">
+                  + {formatUsd(paymentMethodBalances.totalCurrentBalanceUsd)}
+                </span>
+              ) : (
+                "Saldo actual"
+              )}
             </p>
           </div>
 
@@ -648,6 +659,11 @@ export function HomeMovementsView({
                     }`}
                   >
                     {formatCurrency(paymentMethodBalances.totalCurrentBalance)}
+                    {paymentMethodBalances.totalCurrentBalanceUsd !== 0 ? (
+                      <span className="ml-2 text-base sm:text-lg font-semibold text-income">
+                        + {formatUsd(paymentMethodBalances.totalCurrentBalanceUsd)}
+                      </span>
+                    ) : null}
                   </p>
                 </div>
 
@@ -686,6 +702,8 @@ export function HomeMovementsView({
                 ariaLabel="Balance por medio de pago"
               >
                 {paymentMethodBalances.items.map((item) => {
+                  const hasBoth = item.hasArsActivity && item.hasUsdActivity;
+                  const isUsdOnly = item.hasUsdActivity && !item.hasArsActivity;
                   const sharePct =
                     item.currentBalance > 0 &&
                     paymentMethodBalances.totalPositiveBalance > 0
@@ -722,18 +740,45 @@ export function HomeMovementsView({
                           </Link>
 
                           {!item.isUnspecified ? (
-                            item.initialBalance ? (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openEditInitialBalance(item.initialBalance!)
-                                }
-                                aria-label={`Editar balance inicial de ${item.label}`}
-                                title="Editar balance inicial"
-                                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
+                            item.initialBalance || item.initialBalanceUsd ? (
+                              <div className="flex items-center gap-1 shrink-0">
+                                {item.initialBalance ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openEditInitialBalance(
+                                        item.initialBalance!
+                                      )
+                                    }
+                                    aria-label={`Editar balance inicial ARS de ${item.label}`}
+                                    title="Editar balance inicial ARS"
+                                    className="inline-flex h-7 items-center justify-center gap-0.5 rounded-lg px-1.5 text-[11px] font-medium text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer"
+                                  >
+                                    {item.initialBalanceUsd ? (
+                                      <span>ARS</span>
+                                    ) : null}
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                ) : null}
+                                {item.initialBalanceUsd ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openEditInitialBalance(
+                                        item.initialBalanceUsd!
+                                      )
+                                    }
+                                    aria-label={`Editar balance inicial USD de ${item.label}`}
+                                    title="Editar balance inicial USD"
+                                    className="inline-flex h-7 items-center justify-center gap-0.5 rounded-lg px-1.5 text-[11px] font-medium text-income hover:bg-income-soft transition-colors cursor-pointer"
+                                  >
+                                    {item.initialBalance ? (
+                                      <span>USD</span>
+                                    ) : null}
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </button>
+                                ) : null}
+                              </div>
                             ) : (
                               <button
                                 type="button"
@@ -753,15 +798,40 @@ export function HomeMovementsView({
                           )}
                         </div>
 
-                        <p
-                          className={`mt-3 text-xl sm:text-2xl font-bold tracking-tight tabular-nums truncate ${
-                            item.currentBalance < 0
-                              ? "text-brand-red"
-                              : "text-foreground"
-                          }`}
-                        >
-                          {formatCurrency(item.currentBalance)}
-                        </p>
+                        {isUsdOnly ? (
+                          <p
+                            className={`mt-3 text-xl sm:text-2xl font-bold tracking-tight tabular-nums truncate ${
+                              item.currentBalanceUsd < 0
+                                ? "text-brand-red"
+                                : "text-income"
+                            }`}
+                          >
+                            {formatUsd(item.currentBalanceUsd)}
+                          </p>
+                        ) : (
+                          <div className="mt-3 space-y-0.5">
+                            <p
+                              className={`text-xl sm:text-2xl font-bold tracking-tight tabular-nums truncate ${
+                                item.currentBalance < 0
+                                  ? "text-brand-red"
+                                  : "text-foreground"
+                              }`}
+                            >
+                              {formatCurrency(item.currentBalance)}
+                            </p>
+                            {hasBoth ? (
+                              <p
+                                className={`text-sm sm:text-base font-bold tracking-tight tabular-nums truncate ${
+                                  item.currentBalanceUsd < 0
+                                    ? "text-brand-red"
+                                    : "text-income"
+                                }`}
+                              >
+                                {formatUsd(item.currentBalanceUsd)}
+                              </p>
+                            ) : null}
+                          </div>
+                        )}
 
                         {sharePct > 0 ? (
                           <div className="mt-2 space-y-1">
@@ -788,6 +858,14 @@ export function HomeMovementsView({
                               </span>
                             </span>
                           ) : null}
+                          {item.initialBalanceUsd ? (
+                            <span>
+                              Inicial USD:{" "}
+                              <span className="font-medium text-income">
+                                {formatUsd(item.initialAmountUsd)}
+                              </span>
+                            </span>
+                          ) : null}
                           {item.incomesTotal > 0 ? (
                             <span className="text-income font-medium">
                               +{formatCurrency(item.incomesTotal)}
@@ -804,17 +882,26 @@ export function HomeMovementsView({
                               {formatCurrency(Math.abs(item.reservesNetTotal))}
                             </span>
                           ) : null}
+                          {item.reservesNetTotalUsd !== 0 ? (
+                            <span className="font-medium text-income">
+                              Reservas USD:{" "}
+                              {item.reservesNetTotalUsd > 0 ? "+" : "−"}
+                              {formatUsd(Math.abs(item.reservesNetTotalUsd))}
+                            </span>
+                          ) : null}
                           {item.incomesCount === 0 &&
                           item.expensesCount === 0 &&
                           item.reservesCount === 0 &&
-                          item.initialBalance ? (
+                          (item.initialBalance || item.initialBalanceUsd) ? (
                             <span>Solo balance inicial</span>
                           ) : null}
                         </div>
 
-                        {item.initialBalance?.note ? (
+                        {item.initialBalance?.note ||
+                        item.initialBalanceUsd?.note ? (
                           <p className="text-[11px] text-muted/90 truncate">
-                            {item.initialBalance.note}
+                            {item.initialBalance?.note ??
+                              item.initialBalanceUsd?.note}
                           </p>
                         ) : null}
                       </div>
@@ -1396,7 +1483,11 @@ export function HomeMovementsView({
         title="Eliminar balance inicial"
         description={
           initialBalanceToDelete
-            ? `¿Seguro que querés eliminar el balance inicial de "${initialBalanceToDelete.payment_method}" por ${formatCurrency(initialBalanceToDelete.amount)}?`
+            ? `¿Seguro que querés eliminar el balance inicial de "${initialBalanceToDelete.payment_method}" por ${
+                initialBalanceToDelete.currency === "USD"
+                  ? formatUsd(initialBalanceToDelete.amount)
+                  : formatCurrency(initialBalanceToDelete.amount)
+              }?`
             : "¿Seguro que querés eliminar este balance inicial?"
         }
         confirmLabel="Eliminar"

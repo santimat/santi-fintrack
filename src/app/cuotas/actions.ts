@@ -438,19 +438,33 @@ export async function toggleInstallmentCuota(input: {
       }
     }
   } else {
-    const { error } = await supabase
+    const { data: deletedRows, error } = await supabase
       .from("budget_installment_payments")
       .delete()
       .eq("installment_id", input.installmentId)
       .eq("installment_number", num)
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      .select("expense_id");
 
     if (error) {
       return { error: "No se pudo desmarcar la cuota." };
     }
+
+    const expenseIds = (deletedRows ?? [])
+      .map((row) => row.expense_id)
+      .filter((id): id is string => Boolean(id));
+
+    if (expenseIds.length > 0) {
+      await supabase
+        .from("expenses")
+        .delete()
+        .in("id", expenseIds)
+        .eq("user_id", user.id);
+    }
   }
 
   revalidatePath("/cuotas");
+  revalidatePath("/reservas", "layout");
   revalidatePath("/medios", "layout");
   revalidatePath("/");
 

@@ -90,14 +90,14 @@ async function BudgetsLoader() {
     supabase
       .from("budget_movements")
       .select(
-        "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, note, created_at"
+        "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, source_payment_method, affects_balance, note, created_at"
       )
       .order("movement_date", { ascending: false })
       .order("created_at", { ascending: false }),
     supabase
       .from("budget_subscriptions")
       .select(
-        "id, budget_id, name, amount, currency, billing_day, payment_method, active, is_trial, trial_started_at, trial_ends_at, trial_reminder_enabled, trial_reminder_days_before, note, created_at"
+        "id, budget_id, name, amount, currency, billing_day, billing_reminder_enabled, billing_reminder_days_before, payment_method, active, is_trial, trial_started_at, trial_ends_at, trial_reminder_enabled, trial_reminder_days_before, note, created_at"
       )
       .order("billing_day", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: false }),
@@ -114,7 +114,7 @@ async function BudgetsLoader() {
         "id, installment_id, installment_number, paid_at, expense_id, created_at"
       )
       .order("installment_number", { ascending: true }),
-    supabase.from("initial_balances").select("amount, payment_method"),
+    supabase.from("initial_balances").select("amount, currency, payment_method"),
     supabase.from("incomes").select("amount, payment_method"),
     supabase.from("expenses").select("amount, budget_id, expense_date"),
     fetchBudgetDollarRates(),
@@ -159,6 +159,8 @@ async function BudgetsLoader() {
     usd_rate: row.usd_rate !== null ? Number(row.usd_rate) : null,
     movement_date: row.movement_date,
     payment_method: row.payment_method ?? null,
+    source_payment_method: row.source_payment_method ?? null,
+    affects_balance: row.affects_balance !== false,
     note: row.note,
     created_at: row.created_at,
   }));
@@ -172,6 +174,12 @@ async function BudgetsLoader() {
     amount: Number(row.amount),
     currency: (row.currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
     billing_day: row.billing_day !== null ? Number(row.billing_day) : null,
+    billing_reminder_enabled: Boolean(row.billing_reminder_enabled),
+    billing_reminder_days_before:
+      row.billing_reminder_days_before !== null &&
+      row.billing_reminder_days_before !== undefined
+        ? Number(row.billing_reminder_days_before)
+        : 3,
     payment_method: row.payment_method ?? null,
     active: Boolean(row.active),
     is_trial: Boolean(row.is_trial),
@@ -218,7 +226,8 @@ async function BudgetsLoader() {
   }));
 
   const totalInitialBalancesArs = (initialBalancesRes.data ?? []).reduce(
-    (acc, row) => acc + (Number(row.amount) || 0),
+    (acc, row) =>
+      row.currency === "USD" ? acc : acc + (Number(row.amount) || 0),
     0
   );
 

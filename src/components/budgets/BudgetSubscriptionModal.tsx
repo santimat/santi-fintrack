@@ -110,6 +110,14 @@ export function BudgetSubscriptionModal({
       ? String(editingSubscription.billing_day)
       : ""
   );
+  const [billingReminderEnabled, setBillingReminderEnabled] = useState(
+    editingSubscription?.billing_reminder_enabled ?? false
+  );
+  const [billingReminderDaysBefore, setBillingReminderDaysBefore] = useState(
+    editingSubscription?.billing_reminder_days_before !== undefined
+      ? String(editingSubscription.billing_reminder_days_before)
+      : "3"
+  );
   const [paymentMethod, setPaymentMethod] = useState(
     editingSubscription?.payment_method ?? ""
   );
@@ -180,6 +188,11 @@ export function BudgetSubscriptionModal({
         <input type="hidden" name="budget_id" value={budgetId} />
         <input type="hidden" name="currency" value={currency} />
         <input type="hidden" name="active" value={active ? "true" : "false"} />
+        <input
+          type="hidden"
+          name="billing_reminder_enabled"
+          value={!isTrial && billingReminderEnabled ? "true" : "false"}
+        />
         <input type="hidden" name="is_trial" value={isTrial ? "true" : "false"} />
         <input
           type="hidden"
@@ -327,6 +340,124 @@ export function BudgetSubscriptionModal({
             />
           </div>
         </div>
+
+        {/* Recordatorio de cobro mensual (cuando no está en prueba) */}
+        {!isTrial ? (
+          <div className="rounded-xl bg-background/70 border border-border p-3.5 space-y-3">
+            <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
+              <span className="flex items-center gap-2 min-w-0">
+                <Bell className="h-4 w-4 text-warning shrink-0" />
+                <span className="min-w-0">
+                  <span className="block text-xs font-semibold text-foreground">
+                    Recordatorio de cobro en el celu
+                  </span>
+                  <span className="block text-[11px] text-muted">
+                    Notificación push antes de que se realice el cobro mensual
+                  </span>
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={billingReminderEnabled}
+                onChange={(e) => setBillingReminderEnabled(e.target.checked)}
+                className="h-4 w-4 accent-brand-red rounded cursor-pointer shrink-0"
+              />
+            </label>
+
+            {billingReminderEnabled ? (
+              <div className="space-y-2.5 pt-2 border-t border-border/70">
+                {!billingDay ? (
+                  <p className="text-[11px] text-warning font-medium">
+                    Indicá arriba el día de cobro (1 al 31) para activar el
+                    recordatorio.
+                  </p>
+                ) : null}
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="sub-billing-reminder-days"
+                    className="block text-xs font-medium text-foreground"
+                  >
+                    Avisarme con anticipación
+                  </label>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_REMINDER_DAYS_OPTIONS.map((days) => {
+                      const selected =
+                        Number(billingReminderDaysBefore) === days;
+                      return (
+                        <button
+                          key={`billing-${days}`}
+                          type="button"
+                          onClick={() =>
+                            setBillingReminderDaysBefore(String(days))
+                          }
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                            selected
+                              ? "bg-warning text-white"
+                              : "bg-pill text-foreground hover:bg-border"
+                          }`}
+                        >
+                          {formatReminderDaysLabel(days)}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <input
+                      id="sub-billing-reminder-days"
+                      name="billing_reminder_days_before"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={30}
+                      step={1}
+                      value={billingReminderDaysBefore}
+                      onChange={(e) =>
+                        setBillingReminderDaysBefore(e.target.value)
+                      }
+                      className="w-20 h-9 px-3 rounded-lg bg-surface border border-border text-xs font-semibold tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-brand-red/40"
+                    />
+                    <span className="text-xs text-muted">
+                      días antes del cobro (0 = mismo día)
+                    </span>
+                  </div>
+                </div>
+
+                {push.support === "ready" && !push.isSubscribed ? (
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-surface border border-border px-3 py-2">
+                    <span className="text-[11px] text-muted">
+                      Activá las notificaciones en este dispositivo:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void push.subscribe()}
+                      disabled={push.busy}
+                      className="h-7 px-2.5 rounded-lg bg-foreground text-background text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      {push.busy ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <BellRing className="h-3 w-3 text-brand-red" />
+                      )}
+                      <span>Activar</span>
+                    </button>
+                  </div>
+                ) : push.isSubscribed ? (
+                  <p className="text-[11px] text-income font-medium inline-flex items-center gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Notificaciones push activas en este dispositivo.</span>
+                  </p>
+                ) : null}
+
+                {push.error ? (
+                  <p className="text-[11px] text-brand-red">{push.error}</p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* Medio de pago opcional */}
         <div className="space-y-2">

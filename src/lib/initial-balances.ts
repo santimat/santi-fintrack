@@ -1,4 +1,4 @@
-import type { BudgetMovement } from "@/lib/budgets";
+import type { BudgetCurrency, BudgetMovement } from "@/lib/budgets";
 import type { Expense } from "@/lib/expenses";
 import { normalizeTagKey, type Income } from "@/lib/incomes";
 import {
@@ -10,6 +10,7 @@ export interface InitialBalance {
   id: string;
   payment_method: string;
   amount: number;
+  currency: BudgetCurrency;
   note: string | null;
   created_at: string;
   updated_at: string;
@@ -54,29 +55,48 @@ export function shouldExpenseAffectBalance(
   return true;
 }
 
+/**
+ * Un movimiento de reserva impacta en el balance del medio solo si el usuario
+ * mantuvo activada la opción `affects_balance` (por defecto true).
+ */
+export function shouldBudgetMovementAffectBalance(
+  movement: Pick<BudgetMovement, "affects_balance">
+): boolean {
+  return movement.affects_balance !== false;
+}
+
 export interface PaymentMethodBalance {
   key: string;
   label: string;
   isUnspecified: boolean;
   initialBalance: InitialBalance | null;
+  initialBalanceUsd: InitialBalance | null;
   initialAmount: number;
+  initialAmountUsd: number;
   incomesTotal: number;
   incomesCount: number;
   expensesTotal: number;
   expensesCount: number;
   reservesNetTotal: number;
+  reservesNetTotalUsd: number;
   reservesCount: number;
   currentBalance: number;
+  currentBalanceUsd: number;
+  hasArsActivity: boolean;
+  hasUsdActivity: boolean;
   movementsCount: number;
 }
 
 export interface PaymentMethodBalancesOverview {
   items: PaymentMethodBalance[];
   totalCurrentBalance: number;
+  totalCurrentBalanceUsd: number;
   totalInitialBalance: number;
+  totalInitialBalanceUsd: number;
   totalIncomes: number;
   totalExpenses: number;
   totalReservesNet: number;
+  totalReservesNetUsd: number;
   totalPositiveBalance: number;
 }
 
@@ -103,14 +123,20 @@ export function computePaymentMethodBalances(
         label,
         isUnspecified,
         initialBalance: null,
+        initialBalanceUsd: null,
         initialAmount: 0,
+        initialAmountUsd: 0,
         incomesTotal: 0,
         incomesCount: 0,
         expensesTotal: 0,
         expensesCount: 0,
         reservesNetTotal: 0,
+        reservesNetTotalUsd: 0,
         reservesCount: 0,
         currentBalance: 0,
+        currentBalanceUsd: 0,
+        hasArsActivity: false,
+        hasUsdActivity: false,
         movementsCount: 0,
       };
       map.set(key, entry);
@@ -119,14 +145,25 @@ export function computePaymentMethodBalances(
   };
 
   let totalInitialBalance = 0;
+  let totalInitialBalanceUsd = 0;
   for (const ib of initialBalances) {
     const amount = Number(ib.amount) || 0;
+    const currency: BudgetCurrency = ib.currency === "USD" ? "USD" : "ARS";
     const entry = getOrCreate(ib.payment_method);
     entry.label = ib.payment_method.trim();
-    entry.initialBalance = ib;
-    entry.initialAmount += amount;
-    entry.currentBalance += amount;
-    totalInitialBalance += amount;
+    if (currency === "USD") {
+      entry.initialBalanceUsd = ib;
+      entry.initialAmountUsd += amount;
+      entry.currentBalanceUsd += amount;
+      entry.hasUsdActivity = true;
+      totalInitialBalanceUsd += amount;
+    } else {
+      entry.initialBalance = ib;
+      entry.initialAmount += amount;
+      entry.currentBalance += amount;
+      entry.hasArsActivity = true;
+      totalInitialBalance += amount;
+    }
   }
 
   let totalIncomes = 0;
@@ -136,6 +173,7 @@ export function computePaymentMethodBalances(
     entry.incomesTotal += amount;
     entry.incomesCount += 1;
     entry.currentBalance += amount;
+    entry.hasArsActivity = true;
     entry.movementsCount += 1;
     totalIncomes += amount;
   }
@@ -150,32 +188,59 @@ export function computePaymentMethodBalances(
       entry.expensesTotal += amount;
       entry.expensesCount += 1;
       entry.currentBalance -= amount;
+      entry.hasArsActivity = true;
       totalExpenses += amount;
     }
   }
 
   let totalReservesNet = 0;
+  let totalReservesNetUsd = 0;
   for (const mov of budgetMovements) {
-    const cleanMethod = mov.payment_method?.trim();
-    if (!cleanMethod) continue;
-    const amountArs = Number(mov.amount_ars) || 0;
-    if (amountArs <= 0) continue;
+    if (!shouldBudgetMovementAffectBalance(mov)) continue;
 
-    let delta = 0;
-    if (mov.type === "add_ars") {
-      delta = amountArs;
-    } else if (mov.type === "withdraw_ars") {
-      delta = -amountArs;
-    } else {
-      continue;
+    const cleanMethod = mov.payment_method?.trim();
+    const cleanSource = mov.source_payment_method?.trim();
+
+    if (cleanMethod) {
+      const entry = getOrCreate(cleanMethod);
+
+      if (mov.type === "buy_usd" || mov.type === "withdraw_usd") {
+        const amountUsd = Number(mov.amount_usd) || 0;
+        if (amountUsd > 0) {
+          const delta = mov.type === "buy_usd" ? amountUsd : -amountUsd;
+          entry.reservesNetTotalUsd += delta;
+          entry.reservesCount += 1;
+          entry.currentBalanceUsd += delta;
+          entry.hasUsdActivity = true;
+          entry.movementsCount += 1;
+          totalReservesNetUsd += delta;
+        }
+      } else if (mov.type === "add_ars" || mov.type === "withdraw_ars") {
+        const amountArs = Number(mov.amount_ars) || 0;
+        if (amountArs > 0) {
+          const delta = mov.type === "add_ars" ? amountArs : -amountArs;
+          entry.reservesNetTotal += delta;
+          entry.reservesCount += 1;
+          entry.currentBalance += delta;
+          entry.hasArsActivity = true;
+          entry.movementsCount += 1;
+          totalReservesNet += delta;
+        }
+      }
     }
 
-    const entry = getOrCreate(cleanMethod);
-    entry.reservesNetTotal += delta;
-    entry.reservesCount += 1;
-    entry.currentBalance += delta;
-    entry.movementsCount += 1;
-    totalReservesNet += delta;
+    if (cleanSource && (mov.type === "add_ars" || mov.type === "buy_usd")) {
+      const amountArs = Number(mov.amount_ars) || 0;
+      if (amountArs > 0) {
+        const sourceEntry = getOrCreate(cleanSource);
+        sourceEntry.reservesNetTotal -= amountArs;
+        sourceEntry.reservesCount += 1;
+        sourceEntry.currentBalance -= amountArs;
+        sourceEntry.hasArsActivity = true;
+        sourceEntry.movementsCount += 1;
+        totalReservesNet -= amountArs;
+      }
+    }
   }
 
   const items = Array.from(map.values()).sort((a, b) => {
@@ -185,6 +250,9 @@ export function computePaymentMethodBalances(
     if (b.currentBalance !== a.currentBalance) {
       return b.currentBalance - a.currentBalance;
     }
+    if (b.currentBalanceUsd !== a.currentBalanceUsd) {
+      return b.currentBalanceUsd - a.currentBalanceUsd;
+    }
     if (b.movementsCount !== a.movementsCount) {
       return b.movementsCount - a.movementsCount;
     }
@@ -193,6 +261,8 @@ export function computePaymentMethodBalances(
 
   const totalCurrentBalance =
     totalInitialBalance + totalIncomes - totalExpenses + totalReservesNet;
+  const totalCurrentBalanceUsd =
+    Math.round((totalInitialBalanceUsd + totalReservesNetUsd) * 100) / 100;
   const totalPositiveBalance = items.reduce(
     (acc, item) => (item.currentBalance > 0 ? acc + item.currentBalance : acc),
     0
@@ -201,10 +271,13 @@ export function computePaymentMethodBalances(
   return {
     items,
     totalCurrentBalance,
+    totalCurrentBalanceUsd,
     totalInitialBalance,
+    totalInitialBalanceUsd,
     totalIncomes,
     totalExpenses,
     totalReservesNet,
+    totalReservesNetUsd,
     totalPositiveBalance,
   };
 }

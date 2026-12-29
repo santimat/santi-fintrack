@@ -1,5 +1,8 @@
 import { sendNotification, setVapidDetails } from "web-push";
-import type { BudgetCurrency } from "@/lib/budgets";
+import {
+  computeSubscriptionBillingStatus,
+  type BudgetCurrency,
+} from "@/lib/budgets";
 import {
   formatCurrency,
   formatDate,
@@ -441,4 +444,173 @@ export async function runDueSubscriptionTrialReminders(): Promise<{
   }
 
   return { checked: trialRows.length, notified, skipped: false };
+}
+
+export async function runDueSubscriptionBillingReminders(): Promise<{
+  checked: number;
+  notified: number;
+  skipped: boolean;
+  reason?: string;
+}> {
+  if (!isSupabaseAdminConfigured()) {
+    return {
+      checked: 0,
+      notified: 0,
+      skipped: true,
+      reason: "SUPABASE_SERVICE_ROLE_KEY no está configurada.",
+    };
+  }
+
+  if (!ensureVapidConfigured()) {
+    return {
+      checked: 0,
+      notified: 0,
+      skipped: true,
+      reason: "Las claves VAPID no están configuradas.",
+    };
+  }
+
+  const supabase = createAdminClient();
+  const todayIso = getTodayArgentinaIsoDate();
+  const currentMonthKey = getCurrentArgentinaMonthKey();
+
+  const { data: subRows, error: subsError } = await supabase
+    .from("budget_subscriptions")
+    .select(
+      "id, user_id, budget_id, name, amount, currency, billing_day, billing_reminder_enabled, billing_reminder_days_before, payment_method, active, is_trial"
+    )
+    .eq("active", true)
+    .eq("is_trial", false)
+    .eq("billing_reminder_enabled", true)
+    .not("billing_day", "is", null);
+
+  if (subsError || !subRows || subRows.length === 0) {
+    return { checked: 0, notified: 0, skipped: false };
+  }
+
+  const subIds = subRows.map((row) => row.id);
+  const userIds = Array.from(new Set(subRows.map((row) => row.user_id)));
+
+  const [paidExpensesRes, pushSubsRes, logsRes] = await Promise.all([
+    supabase
+      .from("expenses")
+      .select("subscription_id, expense_date")
+      .in("subscription_id", subIds)
+      .gte("expense_date", `${currentMonthKey}-01`),
+    supabase
+      .from("push_subscriptions")
+      .select("id, user_id, endpoint, p256dh, auth")
+      .in("user_id", userIds),
+    supabase
+      .from("subscription_billing_reminder_logs")
+      .select("subscription_id, billing_date")
+      .in("subscription_id", subIds),
+  ]);
+
+  const paidThisMonthSubIds = new Set<string>();
+  for (const exp of paidExpensesRes.data ?? []) {
+    if (
+      exp.subscription_id &&
+      exp.expense_date &&
+      exp.expense_date.startsWith(currentMonthKey)
+    ) {
+      paidThisMonthSubIds.add(exp.subscription_id);
+    }
+  }
+
+  const subsByUser = new Map<string, PushSubscriptionRecord[]>();
+  for (const row of pushSubsRes.data ?? []) {
+    const list = subsByUser.get(row.user_id);
+    if (list) list.push(row);
+    else subsByUser.set(row.user_id, [row]);
+  }
+
+  const sentLogKeys = new Set<string>(
+    (logsRes.data ?? []).map((l) => `${l.subscription_id}:${l.billing_date}`)
+  );
+
+  let notified = 0;
+  const expiredSubIds: string[] = [];
+
+  for (const row of subRows) {
+    const userSubs = subsByUser.get(row.user_id) ?? [];
+    if (userSubs.length === 0 || !row.billing_day) continue;
+
+    const status = computeSubscriptionBillingStatus(
+      {
+        active: Boolean(row.active),
+        is_trial: Boolean(row.is_trial),
+        billing_day: Number(row.billing_day),
+        billing_reminder_enabled: Boolean(row.billing_reminder_enabled),
+        billing_reminder_days_before: Number(
+          row.billing_reminder_days_before ?? 3
+        ),
+      },
+      todayIso,
+      paidThisMonthSubIds.has(row.id)
+    );
+
+    if (
+      !status.isWithinReminderWindow ||
+      !status.nextBillingDate ||
+      status.daysUntilBilling === null
+    ) {
+      continue;
+    }
+
+    const logKey = `${row.id}:${status.nextBillingDate}`;
+    if (sentLogKeys.has(logKey)) {
+      continue;
+    }
+
+    const currency: BudgetCurrency = row.currency === "USD" ? "USD" : "ARS";
+    const formattedAmount =
+      currency === "USD"
+        ? formatUsd(Number(row.amount))
+        : formatCurrency(Number(row.amount));
+
+    const title =
+      status.daysUntilBilling === 0
+        ? `Hoy se cobra · ${row.name}`
+        : status.daysUntilBilling === 1
+          ? `Mañana se cobra · ${row.name}`
+          : `En ${status.daysUntilBilling} días se cobra · ${row.name}`;
+
+    const body = `${formattedAmount}${
+      row.payment_method ? ` (${row.payment_method})` : ""
+    } · cobro el ${formatDate(status.nextBillingDate)}.`;
+
+    const res = await sendWebPushToSubscriptions(userSubs, {
+      title,
+      body,
+      url: `/reservas/${row.budget_id}`,
+      tag: `sub-billing-${row.id}-${status.nextBillingDate}`,
+    });
+
+    if (res.expiredSubscriptionIds.length > 0) {
+      expiredSubIds.push(...res.expiredSubscriptionIds);
+    }
+
+    if (res.sentCount > 0) {
+      notified += 1;
+      sentLogKeys.add(logKey);
+      await supabase.from("subscription_billing_reminder_logs").upsert(
+        {
+          user_id: row.user_id,
+          subscription_id: row.id,
+          billing_date: status.nextBillingDate,
+        },
+        { onConflict: "subscription_id,billing_date" }
+      );
+    }
+  }
+
+  if (expiredSubIds.length > 0) {
+    await supabase
+      .from("push_subscriptions")
+      .delete()
+      .in("id", Array.from(new Set(expiredSubIds)));
+  }
+
+  return { checked: subRows.length, notified, skipped: false };
 }

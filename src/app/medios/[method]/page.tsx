@@ -100,6 +100,7 @@ async function MethodDetailContent({
         isUnspecified={isUnspecified}
         initialTab={initialTab}
         initialBalance={null}
+        initialBalanceUsd={null}
         allInitialBalances={[]}
         incomes={[]}
         expenses={[]}
@@ -118,7 +119,7 @@ async function MethodDetailContent({
     await Promise.all([
       supabase
         .from("initial_balances")
-        .select("id, payment_method, amount, note, created_at, updated_at")
+        .select("id, payment_method, amount, currency, note, created_at, updated_at")
         .order("created_at", { ascending: false }),
       supabase
         .from("incomes")
@@ -143,7 +144,7 @@ async function MethodDetailContent({
       supabase
         .from("budget_movements")
         .select(
-          "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, note, created_at"
+          "id, budget_id, type, amount_ars, amount_usd, usd_rate, movement_date, payment_method, source_payment_method, affects_balance, note, created_at"
         ),
     ]);
 
@@ -153,6 +154,7 @@ async function MethodDetailContent({
     id: row.id,
     payment_method: row.payment_method,
     amount: Number(row.amount),
+    currency: (row.currency === "USD" ? "USD" : "ARS") as BudgetCurrency,
     note: row.note ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -221,6 +223,8 @@ async function MethodDetailContent({
       usd_rate: row.usd_rate !== null ? Number(row.usd_rate) : null,
       movement_date: row.movement_date,
       payment_method: row.payment_method ?? null,
+      source_payment_method: row.source_payment_method ?? null,
+      affects_balance: row.affects_balance !== false,
       note: row.note,
       created_at: row.created_at,
     })
@@ -250,7 +254,17 @@ async function MethodDetailContent({
   const matchingInitialBalance = isUnspecified
     ? null
     : (allInitialBalances.find(
-        (b) => normalizeTagKey(b.payment_method) === targetKey
+        (b) =>
+          normalizeTagKey(b.payment_method) === targetKey &&
+          b.currency !== "USD"
+      ) ?? null);
+
+  const matchingInitialBalanceUsd = isUnspecified
+    ? null
+    : (allInitialBalances.find(
+        (b) =>
+          normalizeTagKey(b.payment_method) === targetKey &&
+          b.currency === "USD"
       ) ?? null);
 
   const matchingIncomes = allIncomes.filter(
@@ -263,16 +277,20 @@ async function MethodDetailContent({
     ? []
     : budgetMovements.filter(
         (mov) =>
-          Boolean(mov.payment_method?.trim()) &&
-          getPaymentMethodKey(mov.payment_method) === targetKey
+          (Boolean(mov.payment_method?.trim()) &&
+            getPaymentMethodKey(mov.payment_method) === targetKey) ||
+          (Boolean(mov.source_payment_method?.trim()) &&
+            getPaymentMethodKey(mov.source_payment_method) === targetKey)
       );
 
   const displayName = isUnspecified
     ? UNSPECIFIED_PAYMENT_METHOD_LABEL
     : matchingInitialBalance?.payment_method ??
+      matchingInitialBalanceUsd?.payment_method ??
       matchingIncomes[0]?.payment_method?.trim() ??
       matchingExpenses[0]?.payment_method?.trim() ??
       matchingBudgetMovements[0]?.payment_method?.trim() ??
+      matchingBudgetMovements[0]?.source_payment_method?.trim() ??
       decodedMethod;
 
   const existingIncomeTags = summarizeIncomesByTag(allIncomes).tags.map(
@@ -293,6 +311,7 @@ async function MethodDetailContent({
       isUnspecified={isUnspecified}
       initialTab={initialTab}
       initialBalance={matchingInitialBalance}
+      initialBalanceUsd={matchingInitialBalanceUsd}
       allInitialBalances={allInitialBalances}
       incomes={matchingIncomes}
       expenses={matchingExpenses}

@@ -1,5 +1,6 @@
 import type { Expense } from "@/lib/expenses";
 import {
+  buildClampedIsoDate,
   diffIsoDatesInDays,
   summarizeInstallments,
   type BudgetInstallment,
@@ -63,6 +64,8 @@ export interface BudgetSubscription {
   amount: number;
   currency: BudgetCurrency;
   billing_day: number | null;
+  billing_reminder_enabled: boolean;
+  billing_reminder_days_before: number;
   payment_method: string | null;
   active: boolean;
   is_trial: boolean;
@@ -116,6 +119,70 @@ export function computeSubscriptionTrialStatus(
     daysUntilEnd,
     urgency,
     isWithinAlertWindow,
+  };
+}
+
+export interface SubscriptionBillingStatus {
+  nextBillingDate: string | null;
+  daysUntilBilling: number | null;
+  isWithinReminderWindow: boolean;
+}
+
+export function computeSubscriptionBillingStatus(
+  sub: Pick<
+    BudgetSubscription,
+    | "active"
+    | "is_trial"
+    | "billing_day"
+    | "billing_reminder_enabled"
+    | "billing_reminder_days_before"
+  >,
+  todayIso: string,
+  paidThisMonth: boolean
+): SubscriptionBillingStatus {
+  if (
+    !sub.active ||
+    sub.is_trial ||
+    !sub.billing_day ||
+    sub.billing_day < 1 ||
+    sub.billing_day > 31
+  ) {
+    return {
+      nextBillingDate: null,
+      daysUntilBilling: null,
+      isWithinReminderWindow: false,
+    };
+  }
+
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(todayIso);
+  if (!match) {
+    return {
+      nextBillingDate: null,
+      daysUntilBilling: null,
+      isWithinReminderWindow: false,
+    };
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const thisMonthBilling = buildClampedIsoDate(year, month, sub.billing_day);
+
+  const nextBillingDate =
+    paidThisMonth || todayIso > thisMonthBilling
+      ? buildClampedIsoDate(year, month + 1, sub.billing_day)
+      : thisMonthBilling;
+
+  const daysUntilBilling = diffIsoDatesInDays(todayIso, nextBillingDate);
+  const windowDays = Math.max(0, Number(sub.billing_reminder_days_before) || 0);
+  const isWithinReminderWindow =
+    sub.billing_reminder_enabled &&
+    daysUntilBilling >= 0 &&
+    daysUntilBilling <= windowDays;
+
+  return {
+    nextBillingDate,
+    daysUntilBilling,
+    isWithinReminderWindow,
   };
 }
 
@@ -195,6 +262,8 @@ export interface BudgetMovement {
   usd_rate: number | null;
   movement_date: string;
   payment_method: string | null;
+  source_payment_method: string | null;
+  affects_balance: boolean;
   note: string | null;
   created_at: string;
 }
