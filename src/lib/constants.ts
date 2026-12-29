@@ -1,6 +1,7 @@
 export const APP_NAME = "FinTrack";
+export const APP_TITLE = `${APP_NAME} — Finanzas personales`;
 export const APP_DESCRIPTION =
-  "Controlá tus finanzas personales: ingresos, gastos en cuotas, reservas en pesos y dólares, suscripciones y dólar blue en tiempo real.";
+  "Controlá tus finanzas personales: billeteras con rendimientos, reservas en ARS y USD, ingresos programados, cuotas, suscripciones y dólar blue en vivo.";
 export const APP_URL =
   process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://ft.santinomaturo.dev";
 

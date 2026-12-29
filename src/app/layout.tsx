@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { AppShell } from "@/components/AppShell";
-import { APP_DESCRIPTION, APP_NAME, APP_URL } from "@/lib/constants";
+import { APP_DESCRIPTION, APP_NAME, APP_TITLE, APP_URL } from "@/lib/constants";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -27,22 +27,22 @@ export const metadata: Metadata = {
     locale: "es_AR",
     url: "/",
     siteName: APP_NAME,
-    title: APP_NAME,
+    title: APP_TITLE,
     description: APP_DESCRIPTION,
     images: [
       {
-        url: "/og-image.png",
+        url: "/og-image.png?v=2",
         width: 1200,
         height: 630,
-        alt: `${APP_NAME} — Vista previa de la página de inicio`,
+        alt: `${APP_NAME} — Billeteras con rendimientos, reservas en ARS y USD, ingresos programados, compras en cuotas y suscripciones`,
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: APP_NAME,
+    title: APP_TITLE,
     description: APP_DESCRIPTION,
-    images: ["/og-image.png"],
+    images: ["/og-image.png?v=2"],
   },
   appleWebApp: {
     capable: true,
