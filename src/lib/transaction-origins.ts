@@ -8,7 +8,8 @@ import type { Transaction } from "@/lib/wallets";
 export type TransactionOriginKind =
   | "subscription"
   | "installment"
-  | "scheduled_income";
+  | "scheduled_income"
+  | "personal_debt";
 
 export interface TransactionOrigin {
   kind: TransactionOriginKind;
@@ -40,6 +41,17 @@ export interface TransactionOriginSourceData {
     occurrence_index: number;
     expected_date: string;
     transaction_id: string | null;
+  }>;
+  personalDebts?: Array<{
+    id: string;
+    person_name: string;
+    title: string;
+    initial_transaction_id: string | null;
+  }>;
+  personalDebtPayments?: Array<{
+    personal_debt_id: string;
+    transaction_id: string | null;
+    surplus_transaction_id: string | null;
   }>;
 }
 
@@ -99,30 +111,79 @@ export function buildTransactionOriginsMap(
     };
   }
 
+  const personalDebtsById = new Map(
+    (sources.personalDebts ?? []).map((d) => [d.id, d])
+  );
+
+  for (const debt of sources.personalDebts ?? []) {
+    if (!debt.initial_transaction_id) continue;
+    origins[debt.initial_transaction_id] = {
+      kind: "personal_debt",
+      label: "Deuda Personal",
+      title: `${debt.title} (${debt.person_name})`,
+      href: "/deudas",
+    };
+  }
+
+  for (const payment of sources.personalDebtPayments ?? []) {
+    const debt = personalDebtsById.get(payment.personal_debt_id);
+    if (!debt) continue;
+    if (payment.transaction_id) {
+      origins[payment.transaction_id] = {
+        kind: "personal_debt",
+        label: "Deuda Personal",
+        title: `${debt.title} (${debt.person_name})`,
+        href: "/deudas",
+      };
+    }
+    if (payment.surplus_transaction_id) {
+      origins[payment.surplus_transaction_id] = {
+        kind: "personal_debt",
+        label: "Deuda Personal",
+        title: `Redondeo · ${debt.title} (${debt.person_name})`,
+        href: "/deudas",
+      };
+    }
+  }
+
   return origins;
 }
 
 export async function fetchTransactionOriginSources(
   supabase: SupabaseClient
 ): Promise<TransactionOriginSourceData> {
-  const [subsRes, installmentsRes, paymentsRes, scheduledRes, occsRes] =
-    await Promise.all([
-      supabase.from("subscriptions").select("id, name"),
-      supabase.from("installments").select("id, name, installments_count"),
-      supabase
-        .from("installment_payments")
-        .select("installment_id, installment_number, transaction_id")
-        .not("transaction_id", "is", null),
-      supabase
-        .from("scheduled_incomes")
-        .select("id, name, frequency_unit, total_occurrences"),
-      supabase
-        .from("scheduled_income_occurrences")
-        .select(
-          "scheduled_income_id, occurrence_index, expected_date, transaction_id"
-        )
-        .not("transaction_id", "is", null),
-    ]);
+  const [
+    subsRes,
+    installmentsRes,
+    paymentsRes,
+    scheduledRes,
+    occsRes,
+    personalDebtsRes,
+    personalDebtPaymentsRes,
+  ] = await Promise.all([
+    supabase.from("subscriptions").select("id, name"),
+    supabase.from("installments").select("id, name, installments_count"),
+    supabase
+      .from("installment_payments")
+      .select("installment_id, installment_number, transaction_id")
+      .not("transaction_id", "is", null),
+    supabase
+      .from("scheduled_incomes")
+      .select("id, name, frequency_unit, total_occurrences"),
+    supabase
+      .from("scheduled_income_occurrences")
+      .select(
+        "scheduled_income_id, occurrence_index, expected_date, transaction_id"
+      )
+      .not("transaction_id", "is", null),
+    supabase
+      .from("personal_debts")
+      .select("id, person_name, title, initial_transaction_id"),
+    supabase
+      .from("personal_debt_payments")
+      .select("personal_debt_id, transaction_id, surplus_transaction_id")
+      .or("transaction_id.not.is.null,surplus_transaction_id.not.is.null"),
+  ]);
 
   return {
     subscriptions: (subsRes.data ?? []).map((r) => ({
@@ -153,6 +214,21 @@ export async function fetchTransactionOriginSources(
       occurrence_index: Number(r.occurrence_index ?? 1),
       expected_date: String(r.expected_date ?? "").slice(0, 10),
       transaction_id: r.transaction_id ? String(r.transaction_id) : null,
+    })),
+    personalDebts: (personalDebtsRes.data ?? []).map((r) => ({
+      id: String(r.id),
+      person_name: String(r.person_name ?? ""),
+      title: String(r.title ?? ""),
+      initial_transaction_id: r.initial_transaction_id
+        ? String(r.initial_transaction_id)
+        : null,
+    })),
+    personalDebtPayments: (personalDebtPaymentsRes.data ?? []).map((r) => ({
+      personal_debt_id: String(r.personal_debt_id),
+      transaction_id: r.transaction_id ? String(r.transaction_id) : null,
+      surplus_transaction_id: r.surplus_transaction_id
+        ? String(r.surplus_transaction_id)
+        : null,
     })),
   };
 }

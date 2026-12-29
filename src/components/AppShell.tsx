@@ -329,7 +329,7 @@ function AppShellInner({ children }: AppShellProps) {
           aria-label="Navegación inferior"
           className="pointer-events-auto w-full max-w-md rounded-full bg-surface/85 backdrop-blur-xl border border-border/90 shadow-[0_10px_32px_rgba(0,0,0,0.12)] ring-1 ring-black/5 p-1.5"
         >
-          <div className="grid grid-cols-5 gap-0.5">
+          <div className="grid grid-cols-6 gap-0.5">
             {NAV_ITEMS.map((item) => {
               const active = isRouteActive(pathname, item);
               const Icon = item.icon;
@@ -339,7 +339,7 @@ function AppShellInner({ children }: AppShellProps) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`flex flex-col items-center justify-center gap-0.5 py-2 px-2 rounded-full text-[11px] font-medium transition-all duration-200 active:scale-95 ${
+                  className={`flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-full text-[10px] font-medium transition-all duration-200 active:scale-95 ${
                     active
                       ? "bg-foreground text-background shadow-xs"
                       : "text-muted hover:text-foreground hover:bg-pill/60"

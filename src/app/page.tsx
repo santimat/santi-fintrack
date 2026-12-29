@@ -11,6 +11,10 @@ import {
   mapInstallmentRow,
 } from "@/lib/installments";
 import {
+  mapPersonalDebtPaymentRow,
+  mapPersonalDebtRow,
+} from "@/lib/personal-debts";
+import {
   mapScheduledIncomeOccurrenceRow,
   mapScheduledIncomeRow,
 } from "@/lib/scheduled-incomes";
@@ -51,6 +55,8 @@ async function HomeLoader() {
         installmentPayments={[]}
         scheduledIncomes={[]}
         scheduledIncomeOccurrences={[]}
+        personalDebts={[]}
+        personalDebtPayments={[]}
         originsByTxId={{}}
         yieldRates={{}}
         currentMonthKey={currentMonthKey}
@@ -71,6 +77,8 @@ async function HomeLoader() {
     subsRes,
     scheduledIncomesRes,
     scheduledIncomeOccsRes,
+    personalDebtsRes,
+    personalDebtPaymentsRes,
     dollarRates,
     yieldRates,
   ] = await Promise.all([
@@ -112,6 +120,18 @@ async function HomeLoader() {
       .select(
         "id, scheduled_income_id, occurrence_index, expected_date, status, transaction_id, resolved_at, created_at"
       ),
+    supabase
+      .from("personal_debts")
+      .select(
+        "id, direction, person_name, title, total_amount, currency, origin_date, due_date, status, forgiven_amount, forgiven_at, initial_transaction_id, note, created_at, updated_at"
+      )
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("personal_debt_payments")
+      .select(
+        "id, personal_debt_id, payment_date, paid_amount, paid_currency, exchange_rate, applied_amount, surplus_amount, transaction_id, surplus_transaction_id, note, created_at"
+      )
+      .order("payment_date", { ascending: false }),
     fetchBudgetDollarRates(),
     fetchWalletYieldRates(),
   ]);
@@ -134,6 +154,12 @@ async function HomeLoader() {
   const mappedScheduledIncomeOccs = (scheduledIncomeOccsRes.data ?? []).map(
     (r) => mapScheduledIncomeOccurrenceRow(r as Record<string, unknown>)
   );
+  const mappedPersonalDebts = (personalDebtsRes.data ?? []).map((r) =>
+    mapPersonalDebtRow(r as Record<string, unknown>)
+  );
+  const mappedPersonalDebtPayments = (personalDebtPaymentsRes.data ?? []).map(
+    (r) => mapPersonalDebtPaymentRow(r as Record<string, unknown>)
+  );
 
   const originsByTxId = buildTransactionOriginsMap(mappedTransactions, {
     subscriptions: (subsRes.data ?? []).map((r) => ({
@@ -144,6 +170,8 @@ async function HomeLoader() {
     installmentPayments: mappedInstallmentPayments,
     scheduledIncomes: mappedScheduledIncomes,
     scheduledIncomeOccurrences: mappedScheduledIncomeOccs,
+    personalDebts: mappedPersonalDebts,
+    personalDebtPayments: mappedPersonalDebtPayments,
   });
 
   return (
@@ -155,6 +183,8 @@ async function HomeLoader() {
       installmentPayments={mappedInstallmentPayments}
       scheduledIncomes={mappedScheduledIncomes}
       scheduledIncomeOccurrences={mappedScheduledIncomeOccs}
+      personalDebts={mappedPersonalDebts}
+      personalDebtPayments={mappedPersonalDebtPayments}
       originsByTxId={originsByTxId}
       yieldRates={yieldRates}
       currentMonthKey={currentMonthKey}

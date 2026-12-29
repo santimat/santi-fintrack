@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   DollarSign,
+  Handshake,
   Layers,
   PieChart,
   Repeat,
@@ -45,6 +46,13 @@ export const NAV_ITEMS: NavItem[] = [
     shortLabel: "Cuotas",
     description: "Compras en cuotas, deuda y vencimientos",
     icon: Layers,
+  },
+  {
+    href: "/deudas",
+    label: "Deudas",
+    shortLabel: "Deudas",
+    description: "Deudas personales a cobrar y a pagar",
+    icon: Handshake,
   },
   {
     href: "/suscripciones",

@@ -65,16 +65,26 @@ _Avoid_: Compra de dólares, Conversión
 ### Compromisos y gastos recurrentes
 
 **Compra en Cuotas**:
-Compromiso financiado en cuotas (por ejemplo, con Mercado Crédito) cuyo monto pendiente figura como **Deuda** y solo descuenta de una **Billetera** a medida que se paga cada cuota.
+Compromiso financiado en cuotas (por ejemplo, con Mercado Crédito) cuyo monto pendiente figura como **Deuda en Cuotas** y solo descuenta de una **Billetera** a medida que se paga cada cuota.
 _Avoid_: Gasto en cuotas, Plan de cuotas
 
-**Deuda**:
+**Deuda en Cuotas**:
 Suma de los montos pendientes por pagar de las **Compras en Cuotas** activas, separada del **Saldo Total** de las **Billeteras**.
 _Avoid_: Saldo negativo, Pasivo
 
 **Suscripción**:
 Servicio recurrente con monto y día de cobro (o período de prueba) gestionado de forma independiente a las **Reservas**.
 _Avoid_: Budget de suscripciones, Servicio fijo
+
+### Deudas personales
+
+**Deuda Personal**:
+Acuerdo informal de dinero con una persona —**A cobrar** (te deben) o **A pagar** (debés)— en ARS o USD, con monto total definido y fuera del **Saldo Total** de las **Billeteras**, que se cancela mediante uno o más **Pagos de Deuda** libres o mediante condonación del saldo restante.
+_Avoid_: Préstamo informal, Cuenta corriente, Deuda de cuotas
+
+**Pago de Deuda**:
+Abono parcial o total sobre una **Deuda Personal** —en la misma moneda o en otra moneda aplicando una cotización— que opcionalmente asienta un **Ingreso** (si es **A cobrar**) o un **Gasto** (si es **A pagar**) en una **Billetera** y, si aplica, en una **Reserva**.
+_Avoid_: Cuota personal, Amortización
 
 ### Ingresos programados
 

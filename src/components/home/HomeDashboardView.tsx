@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Clock,
+  Handshake,
   Layers,
   Plus,
   RefreshCw,
@@ -44,6 +45,11 @@ import {
   type Installment,
   type InstallmentPayment,
 } from "@/lib/installments";
+import {
+  summarizePersonalDebts,
+  type PersonalDebt,
+  type PersonalDebtPayment,
+} from "@/lib/personal-debts";
 import {
   collectPendingScheduledIncomes,
   type ScheduledIncome,
@@ -79,6 +85,8 @@ interface HomeDashboardViewProps {
   installmentPayments: InstallmentPayment[];
   scheduledIncomes: ScheduledIncome[];
   scheduledIncomeOccurrences: ScheduledIncomeOccurrence[];
+  personalDebts: PersonalDebt[];
+  personalDebtPayments: PersonalDebtPayment[];
   originsByTxId: Record<string, TransactionOrigin>;
   yieldRates: Record<string, YieldProviderRate>;
   currentMonthKey: string;
@@ -94,6 +102,8 @@ export function HomeDashboardView({
   installmentPayments,
   scheduledIncomes,
   scheduledIncomeOccurrences,
+  personalDebts,
+  personalDebtPayments,
   originsByTxId,
   yieldRates,
   currentMonthKey,
@@ -151,6 +161,11 @@ export function HomeDashboardView({
         currentMonthKey
       ).summary,
     [installments, installmentPayments, usdRate, todayIso, currentMonthKey]
+  );
+
+  const personalDebtsSummary = useMemo(
+    () => summarizePersonalDebts(personalDebts, personalDebtPayments),
+    [personalDebts, personalDebtPayments]
   );
 
   const flow = useMemo(
@@ -375,6 +390,56 @@ export function HomeDashboardView({
             </span>
           </Link>
         ) : null}
+
+        <Link
+          href="/deudas"
+          className="px-4 sm:px-5 py-2.5 border-t border-border/80 bg-background/50 flex items-center justify-between gap-2 text-xs hover:bg-pill/40 transition-colors"
+        >
+          <span className="flex items-center gap-2 text-muted min-w-0">
+            <Handshake className="h-3.5 w-3.5 text-foreground shrink-0" />
+            <span className="truncate">
+              Deudas personales
+              {personalDebtsSummary.activeCount > 0
+                ? ` (${personalDebtsSummary.activeCount} ${personalDebtsSummary.activeCount === 1 ? "activa" : "activas"})`
+                : " · A cobrar y a pagar"}
+            </span>
+          </span>
+          <span className="flex items-center gap-2 font-semibold tabular-nums shrink-0">
+            {personalDebtsSummary.activeCount > 0 ? (
+              <span className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-0.5 text-[11px]">
+                {personalDebtsSummary.receivableArs > 0 ||
+                personalDebtsSummary.receivableUsd > 0 ? (
+                  <span className="text-income">
+                    A cobrar{" "}
+                    {personalDebtsSummary.receivableArs > 0
+                      ? formatCurrency(personalDebtsSummary.receivableArs)
+                      : formatUsd(personalDebtsSummary.receivableUsd)}
+                    {personalDebtsSummary.receivableArs > 0 &&
+                    personalDebtsSummary.receivableUsd > 0
+                      ? ` + ${formatUsd(personalDebtsSummary.receivableUsd)}`
+                      : ""}
+                  </span>
+                ) : null}
+                {personalDebtsSummary.payableArs > 0 ||
+                personalDebtsSummary.payableUsd > 0 ? (
+                  <span className="text-brand-red">
+                    A pagar{" "}
+                    {personalDebtsSummary.payableArs > 0
+                      ? formatCurrency(personalDebtsSummary.payableArs)
+                      : formatUsd(personalDebtsSummary.payableUsd)}
+                    {personalDebtsSummary.payableArs > 0 &&
+                    personalDebtsSummary.payableUsd > 0
+                      ? ` + ${formatUsd(personalDebtsSummary.payableUsd)}`
+                      : ""}
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              <span className="text-muted font-medium">Gestionar</span>
+            )}
+            <ChevronRight className="h-3.5 w-3.5 text-muted" />
+          </span>
+        </Link>
 
         <Link
           href="/ingresos-programados"
