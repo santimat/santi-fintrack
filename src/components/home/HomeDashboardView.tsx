@@ -74,6 +74,7 @@ export function HomeDashboardView({
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalKey, setTxModalKey] = useState(0);
+  const [txDefaultDate, setTxDefaultDate] = useState(todayIso);
   const [txPrefill, setTxPrefill] = useState<TransactionFormPrefill>({});
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null);
@@ -150,6 +151,7 @@ export function HomeDashboardView({
   function openNewTx(prefill: TransactionFormPrefill = {}) {
     setEditingTx(null);
     setTxPrefill(prefill);
+    setTxDefaultDate(getTodayIsoDate());
     setTxModalKey((k) => k + 1);
     setTxModalOpen(true);
   }
@@ -214,77 +216,78 @@ export function HomeDashboardView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 min-[360px]:grid-cols-3 divide-y min-[360px]:divide-y-0 min-[360px]:divide-x divide-border/80">
-          {/* Balance Total (Disponible + Reservado) */}
-          <div className="p-3.5 sm:p-5 min-w-0">
-            <div className="flex items-center justify-between gap-1 sm:gap-2">
-              <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wide text-muted truncate">
+        <div className="grid grid-cols-2 sm:grid-cols-3">
+          {/* Balance Total (Hero full-width en mobile, col 1 en sm+) */}
+          <div className="col-span-2 sm:col-span-1 p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-border/80 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
                 Balance
               </span>
-              <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-pill text-foreground">
-                <WalletLucide className="h-3 w-3 sm:h-4 sm:w-4" />
+              <span className="inline-flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-pill text-foreground">
+                <WalletLucide className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </span>
             </div>
             <p
-              className={`mt-2 text-base sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums truncate ${
+              className={`mt-2 text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight ${
                 ledger.totalBalanceArs < 0 ? "text-brand-red" : "text-foreground"
               }`}
             >
               {formatCurrency(ledger.totalBalanceArs)}
             </p>
             {ledger.totalBalanceUsd !== 0 ? (
-              <p className="mt-0.5 text-xs font-semibold text-income tabular-nums truncate">
+              <p className="mt-0.5 text-sm font-semibold text-income tabular-nums">
                 + {formatUsd(ledger.totalBalanceUsd)}
               </p>
             ) : null}
-            <p className="mt-1 text-[10px] sm:text-[11px] text-muted truncate tabular-nums">
-              Libre {formatCurrency(ledger.totalAvailableArs)} · Res.{" "}
-              {formatCurrency(ledger.totalReservedArs)}
+            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted tabular-nums">
+              <span>Libre {formatCurrency(ledger.totalAvailableArs)}</span>
+              <span aria-hidden="true">·</span>
+              <span>Reservado {formatCurrency(ledger.totalReservedArs)}</span>
             </p>
           </div>
 
           {/* Ingresos externos */}
-          <div className="p-3.5 sm:p-5 min-w-0">
-            <div className="flex items-center justify-between gap-1 sm:gap-2">
-              <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wide text-muted truncate">
+          <div className="p-3.5 sm:p-5 border-r border-border/80 min-w-0">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
                 Ingresos
               </span>
               <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-income-soft text-income">
-                <ArrowDownLeft className="h-3 w-3 sm:h-4 sm:w-4" />
+                <ArrowDownLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </span>
             </div>
-            <p className="mt-2 text-base sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums text-income truncate">
+            <p className="mt-2 text-lg sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight text-income">
               {formatCurrency(flow.incomesArs)}
             </p>
             {flow.incomesUsd > 0 ? (
-              <p className="mt-0.5 text-xs font-semibold text-income tabular-nums truncate">
+              <p className="mt-0.5 text-xs font-semibold text-income tabular-nums">
                 + {formatUsd(flow.incomesUsd)}
               </p>
             ) : null}
-            <p className="mt-1 text-[10px] sm:text-xs text-muted truncate">
+            <p className="mt-1 text-[11px] sm:text-xs text-muted">
               {flow.incomesCount} {flow.incomesCount === 1 ? "ingreso" : "ingresos"}
             </p>
           </div>
 
           {/* Gastos externos */}
           <div className="p-3.5 sm:p-5 min-w-0">
-            <div className="flex items-center justify-between gap-1 sm:gap-2">
-              <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wide text-muted truncate">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
                 Gastos
               </span>
               <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-brand-red-soft text-brand-red">
-                <ArrowUpRight className="h-3 w-3 sm:h-4 sm:w-4" />
+                <ArrowUpRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </span>
             </div>
-            <p className="mt-2 text-base sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums text-brand-red truncate">
+            <p className="mt-2 text-lg sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight text-brand-red">
               {formatCurrency(flow.expensesArs)}
             </p>
             {flow.expensesUsd > 0 ? (
-              <p className="mt-0.5 text-xs font-semibold text-brand-red tabular-nums truncate">
+              <p className="mt-0.5 text-xs font-semibold text-brand-red tabular-nums">
                 + {formatUsd(flow.expensesUsd)}
               </p>
             ) : null}
-            <p className="mt-1 text-[10px] sm:text-xs text-muted truncate">
+            <p className="mt-1 text-[11px] sm:text-xs text-muted">
               {flow.expensesCount} {flow.expensesCount === 1 ? "gasto" : "gastos"}
             </p>
           </div>
@@ -634,7 +637,7 @@ export function HomeDashboardView({
       <TransactionFormModal
         key={txModalKey}
         open={txModalOpen}
-        defaultDate={getTodayIsoDate()}
+        defaultDate={txDefaultDate}
         wallets={ledger.wallets}
         reserves={ledger.reserves}
         positionsByKey={ledger.positionsByKey}

@@ -4,7 +4,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ReserveDetailView } from "@/components/reserves/ReserveDetailView";
 import { fetchDolarBlue } from "@/lib/dolar";
-import { getCurrentArgentinaMonthKey } from "@/lib/format";
+import {
+  getCurrentArgentinaMonthKey,
+  getTodayArgentinaIsoDate,
+} from "@/lib/format";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -35,6 +38,7 @@ async function ReserveDetailContent({ id }: { id: string }) {
   cacheLife("minutes");
 
   const currentMonthKey = getCurrentArgentinaMonthKey();
+  const todayIso = getTodayArgentinaIsoDate();
   if (!isSupabaseConfigured()) {
     notFound();
   }
@@ -78,6 +82,7 @@ async function ReserveDetailContent({ id }: { id: string }) {
       reserves={reserves}
       transactions={(txsRes.data ?? []).map((r) => mapTransactionRow(r as Record<string, unknown>))}
       currentMonthKey={currentMonthKey}
+      todayIso={todayIso}
       dolarBlue={dolarBlue}
     />
   );

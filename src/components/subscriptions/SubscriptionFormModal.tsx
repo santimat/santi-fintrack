@@ -11,7 +11,7 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatePicker } from "@/components/DatePicker";
 import { WalletIcon } from "@/components/WalletIcon";
-import { formatArsFromNumber, getTodayIsoDate } from "@/lib/format";
+import { formatArsFromNumber } from "@/lib/format";
 import {
   formatReminderDaysLabel,
   QUICK_REMINDER_DAYS_OPTIONS,
@@ -30,6 +30,7 @@ const INITIAL_STATE: SubscriptionActionState = {
 
 interface SubscriptionFormModalProps {
   open: boolean;
+  todayIso: string;
   wallets: Wallet[];
   reserves: Reserve[];
   editingSubscription?: Subscription | null;
@@ -38,6 +39,7 @@ interface SubscriptionFormModalProps {
 
 export function SubscriptionFormModal({
   open,
+  todayIso,
   wallets,
   reserves,
   editingSubscription = null,
@@ -78,10 +80,10 @@ export function SubscriptionFormModal({
   const [active, setActive] = useState(editingSubscription?.active ?? true);
   const [isTrial, setIsTrial] = useState(editingSubscription?.is_trial ?? false);
   const [trialStartedAt, setTrialStartedAt] = useState(
-    editingSubscription?.trial_started_at ?? getTodayIsoDate()
+    editingSubscription?.trial_started_at ?? todayIso
   );
   const [trialEndsAt, setTrialEndsAt] = useState(
-    editingSubscription?.trial_ends_at ?? addDaysToIsoDate(getTodayIsoDate(), 30)
+    editingSubscription?.trial_ends_at ?? addDaysToIsoDate(todayIso, 30)
   );
   const [trialReminderEnabled, setTrialReminderEnabled] = useState(
     editingSubscription?.trial_reminder_enabled ?? true

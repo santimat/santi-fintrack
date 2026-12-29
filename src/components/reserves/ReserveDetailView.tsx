@@ -47,6 +47,7 @@ interface ReserveDetailViewProps {
   reserves: Reserve[];
   transactions: Transaction[];
   currentMonthKey: string;
+  todayIso: string;
   dolarBlue: DolarBlueQuote | null;
 }
 
@@ -56,6 +57,7 @@ export function ReserveDetailView({
   reserves,
   transactions,
   currentMonthKey,
+  todayIso,
   dolarBlue,
 }: ReserveDetailViewProps) {
   const router = useRouter();
@@ -63,6 +65,7 @@ export function ReserveDetailView({
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalKey, setTxModalKey] = useState(0);
+  const [defaultDate, setDefaultDate] = useState(todayIso);
   const [txPrefill, setTxPrefill] = useState<TransactionFormPrefill>({});
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null);
@@ -120,6 +123,7 @@ export function ReserveDetailView({
   function openQuickTx(prefill: TransactionFormPrefill) {
     setEditingTx(null);
     setTxPrefill(prefill);
+    setDefaultDate(getTodayIsoDate());
     setTxModalKey((k) => k + 1);
     setTxModalOpen(true);
   }
@@ -513,7 +517,7 @@ export function ReserveDetailView({
       <TransactionFormModal
         key={txModalKey}
         open={txModalOpen}
-        defaultDate={getTodayIsoDate()}
+        defaultDate={defaultDate}
         wallets={ledger.wallets}
         reserves={ledger.reserves}
         positionsByKey={ledger.positionsByKey}

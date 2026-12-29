@@ -333,12 +333,12 @@ export function SubscriptionsView({
     <div className="space-y-6">
       {/* Resumen superior */}
       <section className="rounded-2xl bg-surface border border-border overflow-hidden">
-        <div className="grid grid-cols-1 min-[360px]:grid-cols-3 divide-y min-[360px]:divide-y-0 min-[360px]:divide-x divide-border/80">
-          <div className="p-4 sm:p-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3">
+          <div className="col-span-2 sm:col-span-1 p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-border/80 min-w-0">
             <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
               Total mensual est.
             </span>
-            <p className="mt-1.5 text-xl sm:text-3xl font-bold tabular-nums text-foreground">
+            <p className="mt-1.5 text-2xl md:text-3xl font-bold tabular-nums leading-tight text-foreground">
               {formatCurrency(summary.totalEstimatedArs)}
             </p>
             <p className="mt-1 text-[11px] text-muted tabular-nums">
@@ -348,11 +348,11 @@ export function SubscriptionsView({
             </p>
           </div>
 
-          <div className="p-4 sm:p-5">
+          <div className="p-3.5 sm:p-5 border-r border-border/80 min-w-0">
             <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
               Servicios activos
             </span>
-            <p className="mt-1.5 text-xl sm:text-3xl font-bold tabular-nums text-foreground">
+            <p className="mt-1.5 text-lg sm:text-2xl md:text-3xl font-bold tabular-nums leading-tight text-foreground">
               {summary.activeCount}
             </p>
             <p className="mt-1 text-[11px] text-muted">
@@ -362,11 +362,11 @@ export function SubscriptionsView({
             </p>
           </div>
 
-          <div className="p-4 sm:p-5">
+          <div className="p-3.5 sm:p-5 min-w-0">
             <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
               Pagadas este mes
             </span>
-            <p className="mt-1.5 text-xl sm:text-3xl font-bold tabular-nums text-income">
+            <p className="mt-1.5 text-lg sm:text-2xl md:text-3xl font-bold tabular-nums leading-tight text-income">
               {paidThisMonthIds.size}
             </p>
             <p className="mt-1 text-[11px] text-muted">
@@ -426,6 +426,7 @@ export function SubscriptionsView({
       <SubscriptionFormModal
         key={formKey}
         open={formOpen}
+        todayIso={todayIso}
         wallets={wallets}
         reserves={reserves}
         editingSubscription={editingSub}

@@ -366,16 +366,16 @@ export function CuotasView({
     <div className="space-y-6">
       {/* Resumen superior: Deuda Total + Cuota Mensual + Progreso */}
       <section className="rounded-2xl bg-surface border border-border overflow-hidden">
-        <div className="grid grid-cols-1 min-[360px]:grid-cols-3 divide-y min-[360px]:divide-y-0 min-[360px]:divide-x divide-border/80">
-          <div className="p-4 sm:p-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3">
+          <div className="col-span-2 sm:col-span-1 p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-border/80 min-w-0">
             <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
               Deuda pendiente
             </span>
-            <p className="mt-1.5 text-xl sm:text-3xl font-bold tabular-nums text-brand-red">
+            <p className="mt-1.5 text-2xl md:text-3xl font-bold tabular-nums leading-tight text-brand-red">
               {formatCurrency(summary.remainingArsSum)}
             </p>
             {summary.remainingUsdSum > 0 ? (
-              <p className="text-xs font-semibold text-brand-red tabular-nums mt-0.5">
+              <p className="text-sm font-semibold text-brand-red tabular-nums mt-0.5">
                 + {formatUsd(summary.remainingUsdSum)}
               </p>
             ) : null}
@@ -384,11 +384,11 @@ export function CuotasView({
             </p>
           </div>
 
-          <div className="p-4 sm:p-5">
+          <div className="p-3.5 sm:p-5 border-r border-border/80 min-w-0">
             <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
-              Compromiso mensual
+              Por mes
             </span>
-            <p className="mt-1.5 text-xl sm:text-3xl font-bold tabular-nums text-foreground">
+            <p className="mt-1.5 text-lg sm:text-2xl md:text-3xl font-bold tabular-nums leading-tight text-foreground">
               {formatCurrency(summary.totalMonthlyEstimatedArs)}
             </p>
             <p className="mt-1 text-[11px] text-muted">
@@ -397,7 +397,7 @@ export function CuotasView({
             </p>
           </div>
 
-          <div className="p-4 sm:p-5">
+          <div className="p-3.5 sm:p-5 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
                 Límite mensual
@@ -408,13 +408,13 @@ export function CuotasView({
                   setLimitKey((k) => k + 1);
                   setLimitOpen(true);
                 }}
-                className="text-[11px] font-semibold text-foreground inline-flex items-center gap-1 hover:underline cursor-pointer"
+                className="text-[11px] font-semibold text-foreground inline-flex items-center gap-1 hover:underline cursor-pointer shrink-0"
               >
                 <SlidersHorizontal className="h-3 w-3" />
                 <span>{settings.monthly_limit ? "Editar" : "Definir"}</span>
               </button>
             </div>
-            <p className="mt-1.5 text-xl sm:text-3xl font-bold tabular-nums text-foreground">
+            <p className="mt-1.5 text-lg sm:text-2xl md:text-3xl font-bold tabular-nums leading-tight text-foreground">
               {settings.monthly_limit
                 ? `${Math.round(limitProgress ?? 0)}%`
                 : "Sin límite"}

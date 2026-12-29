@@ -50,6 +50,7 @@ interface WalletDetailViewProps {
   reserves: Reserve[];
   transactions: Transaction[];
   currentMonthKey: string;
+  todayIso: string;
 }
 
 export function WalletDetailView({
@@ -58,6 +59,7 @@ export function WalletDetailView({
   reserves,
   transactions,
   currentMonthKey,
+  todayIso,
 }: WalletDetailViewProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -65,6 +67,7 @@ export function WalletDetailView({
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalKey, setTxModalKey] = useState(0);
+  const [defaultDate, setDefaultDate] = useState(todayIso);
   const [txPrefill, setTxPrefill] = useState<TransactionFormPrefill>({});
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null);
@@ -113,6 +116,7 @@ export function WalletDetailView({
   function openQuickTx(prefill: TransactionFormPrefill) {
     setEditingTx(null);
     setTxPrefill(prefill);
+    setDefaultDate(getTodayIsoDate());
     setTxModalKey((k) => k + 1);
     setTxModalOpen(true);
   }
@@ -190,6 +194,7 @@ export function WalletDetailView({
           <button
             type="button"
             onClick={() => {
+              setDefaultDate(getTodayIsoDate());
               setAdjustModalKey((k) => k + 1);
               setAdjustModalOpen(true);
             }}
@@ -244,13 +249,13 @@ export function WalletDetailView({
 
       {/* Card principal de saldos: Total = Disponible + Reservado */}
       <section className="rounded-2xl bg-surface border border-border overflow-hidden">
-        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border/80">
-          <div className="p-4 sm:p-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3">
+          <div className="col-span-2 sm:col-span-1 p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-border/80 min-w-0">
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
               Saldo total
             </p>
             <p
-              className={`mt-1.5 text-2xl sm:text-3xl font-bold tabular-nums ${
+              className={`mt-1.5 text-2xl md:text-3xl font-bold tabular-nums leading-tight ${
                 wallet.totalArs < 0 ? "text-brand-red" : "text-foreground"
               }`}
             >
@@ -269,32 +274,32 @@ export function WalletDetailView({
             </p>
           </div>
 
-          <div className="p-4 sm:p-5">
+          <div className="p-3.5 sm:p-5 border-r border-border/80 min-w-0">
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
-              Saldo disponible
+              Disponible
             </p>
-            <p className="mt-1.5 text-2xl sm:text-3xl font-bold tabular-nums text-foreground">
+            <p className="mt-1.5 text-lg sm:text-2xl md:text-3xl font-bold tabular-nums leading-tight text-foreground">
               {formatCurrency(wallet.availableArs)}
             </p>
             {wallet.hasUsdActivity ? (
-              <p className="mt-0.5 text-sm font-semibold text-income tabular-nums">
+              <p className="mt-0.5 text-xs sm:text-sm font-semibold text-income tabular-nums">
                 + {formatUsd(wallet.availableUsd)}
               </p>
             ) : null}
             <p className="mt-1 text-[11px] text-muted">
-              Libre para gastar o transferir
+              Libre para gastar
             </p>
           </div>
 
-          <div className="p-4 sm:p-5">
+          <div className="p-3.5 sm:p-5 min-w-0">
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
-              Saldo reservado
+              Reservado
             </p>
-            <p className="mt-1.5 text-2xl sm:text-3xl font-bold tabular-nums text-income">
+            <p className="mt-1.5 text-lg sm:text-2xl md:text-3xl font-bold tabular-nums leading-tight text-income">
               {formatCurrency(wallet.reservedArs)}
             </p>
             {wallet.hasUsdActivity ? (
-              <p className="mt-0.5 text-sm font-semibold text-income tabular-nums">
+              <p className="mt-0.5 text-xs sm:text-sm font-semibold text-income tabular-nums">
                 + {formatUsd(wallet.reservedUsd)}
               </p>
             ) : null}
@@ -501,7 +506,7 @@ export function WalletDetailView({
       <TransactionFormModal
         key={txModalKey}
         open={txModalOpen}
-        defaultDate={getTodayIsoDate()}
+        defaultDate={defaultDate}
         wallets={ledger.wallets}
         reserves={ledger.reserves}
         positionsByKey={ledger.positionsByKey}
@@ -523,7 +528,7 @@ export function WalletDetailView({
         key={adjustModalKey}
         open={adjustModalOpen}
         wallet={wallet}
-        defaultDate={getTodayIsoDate()}
+        defaultDate={defaultDate}
         onClose={() => setAdjustModalOpen(false)}
       />
 

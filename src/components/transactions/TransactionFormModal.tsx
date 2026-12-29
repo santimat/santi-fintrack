@@ -27,7 +27,6 @@ import {
   formatArsFromNumber,
   formatCurrency,
   formatUsd,
-  getCurrentArgentinaMonthKey,
   parseArsInput,
 } from "@/lib/format";
 import { normalizeKey } from "@/lib/transactions";
@@ -229,7 +228,7 @@ export function TransactionFormModal({
     const target = reserves.find((r) => r.id === fromReserveId);
     if (!target?.spending_limit) return null;
 
-    const currentMonthKey = getCurrentArgentinaMonthKey();
+    const currentMonthKey = defaultDate.slice(0, 7);
     const txMonth = date.slice(0, 7);
     if (
       target.spending_limit_period === "monthly" &&
@@ -270,7 +269,7 @@ export function TransactionFormModal({
       progress: Math.round(limitProgress ?? 0),
       status: limitStatus,
     };
-  }, [type, currency, fromReserveId, parsedAmount, reserves, date, editingTransaction]);
+  }, [type, currency, fromReserveId, parsedAmount, reserves, date, defaultDate, editingTransaction]);
 
   // Helper: sync exchange fields cleanly
   function handleExchangeAmountChange(val: string) {

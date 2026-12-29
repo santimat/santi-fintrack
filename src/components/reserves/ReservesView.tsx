@@ -80,43 +80,21 @@ export function ReservesView({
         aria-label="Resumen de reservas"
         className="rounded-2xl bg-surface border border-border overflow-hidden"
       >
-        <div className="grid grid-cols-1 min-[360px]:grid-cols-3 divide-y min-[360px]:divide-y-0 min-[360px]:divide-x divide-border/80">
-          <div className="p-3 sm:p-5 min-w-0">
-            <div className="flex items-center justify-between gap-1 sm:gap-2">
-              <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wide text-muted truncate">
-                Plan mensual
-              </span>
-              <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-pill text-foreground">
-                <CalendarClock className="h-3 w-3 sm:h-4 sm:w-4" />
-              </span>
-            </div>
-            <p className="mt-2 text-base sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums text-foreground truncate">
-              {ledger.totalMonthlyReserveArs > 0
-                ? formatCurrency(ledger.totalMonthlyReserveArs)
-                : ledger.totalMonthlyReserveUsd > 0
-                  ? formatUsd(ledger.totalMonthlyReserveUsd)
-                  : formatCurrency(0)}
-            </p>
-            <p className="mt-1 sm:mt-1.5 text-[10px] sm:text-xs text-muted truncate">
-              {ledger.totalMonthlyReserveArs > 0 && ledger.totalMonthlyReserveUsd > 0
-                ? `+ ${formatUsd(ledger.totalMonthlyReserveUsd)} / mes`
-                : `${ledger.reserves.length} ${ledger.reserves.length === 1 ? "reserva" : "reservas"}`}
-            </p>
-          </div>
-
-          <div className="p-3 sm:p-5 min-w-0">
-            <div className="flex items-center justify-between gap-1 sm:gap-2">
-              <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wide text-muted truncate">
+        <div className="grid grid-cols-2 sm:grid-cols-3">
+          {/* Reservado ARS (Hero full-width en mobile) */}
+          <div className="col-span-2 sm:col-span-1 p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-border/80 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
                 Reservado ARS
               </span>
-              <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-income-soft text-income">
-                <Wallet className="h-3 w-3 sm:h-4 sm:w-4" />
+              <span className="inline-flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-income-soft text-income">
+                <Wallet className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </span>
             </div>
-            <p className="mt-2 text-base sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums text-foreground truncate">
+            <p className="mt-2 text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight text-foreground">
               {formatCurrency(ledger.totalReservedArs)}
             </p>
-            <p className="mt-1 sm:mt-1.5 text-[10px] sm:text-xs text-muted truncate tabular-nums">
+            <p className="mt-1.5 text-[11px] sm:text-xs text-muted tabular-nums">
               Libre en billeteras:{" "}
               <span
                 className={
@@ -130,20 +108,45 @@ export function ReservesView({
             </p>
           </div>
 
-          <div className="p-3 sm:p-5 min-w-0">
-            <div className="flex items-center justify-between gap-1 sm:gap-2">
-              <span className="text-[10px] sm:text-xs font-medium uppercase tracking-wide text-muted truncate">
+          {/* Reservado USD */}
+          <div className="p-3.5 sm:p-5 border-r border-border/80 min-w-0">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
                 Reservado USD
               </span>
               <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-warning-soft text-warning">
-                <DollarSign className="h-3 w-3 sm:h-4 sm:w-4" />
+                <DollarSign className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </span>
             </div>
-            <p className="mt-2 text-base sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums text-income truncate">
+            <p className="mt-2 text-lg sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight text-income">
               {formatUsd(ledger.totalReservedUsd)}
             </p>
-            <p className="mt-1 sm:mt-1.5 text-[10px] sm:text-xs text-muted truncate tabular-nums">
-              Libre USD: {formatUsd(ledger.totalAvailableUsd)}
+            <p className="mt-1 text-[11px] sm:text-xs text-muted tabular-nums">
+              Libre: {formatUsd(ledger.totalAvailableUsd)}
+            </p>
+          </div>
+
+          {/* Plan mensual */}
+          <div className="p-3.5 sm:p-5 min-w-0">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
+                Plan mensual
+              </span>
+              <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-pill text-foreground">
+                <CalendarClock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              </span>
+            </div>
+            <p className="mt-2 text-lg sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight text-foreground">
+              {ledger.totalMonthlyReserveArs > 0
+                ? formatCurrency(ledger.totalMonthlyReserveArs)
+                : ledger.totalMonthlyReserveUsd > 0
+                  ? formatUsd(ledger.totalMonthlyReserveUsd)
+                  : formatCurrency(0)}
+            </p>
+            <p className="mt-1 text-[11px] sm:text-xs text-muted">
+              {ledger.totalMonthlyReserveArs > 0 && ledger.totalMonthlyReserveUsd > 0
+                ? `+ ${formatUsd(ledger.totalMonthlyReserveUsd)} / mes`
+                : `${ledger.reserves.length} ${ledger.reserves.length === 1 ? "reserva" : "reservas"}`}
             </p>
           </div>
         </div>
