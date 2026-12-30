@@ -324,12 +324,12 @@ function AppShellInner({ children }: AppShellProps) {
       </div>
 
       {/* Mobile / Narrow Floating Pill Navigation (< 960px, Apple-style) */}
-      <div className="min-[960px]:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none flex justify-center px-3 pb-[var(--pwa-nav-bottom-offset)]">
+      <div className="min-[960px]:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none flex justify-center px-2.5 min-[390px]:px-3 pb-[var(--pwa-nav-bottom-offset)]">
         <nav
           aria-label="Navegación inferior"
           className="pointer-events-auto w-full max-w-md rounded-full bg-surface/85 backdrop-blur-xl border border-border/90 shadow-[0_10px_32px_rgba(0,0,0,0.12)] ring-1 ring-black/5 p-1.5"
         >
-          <div className="grid grid-cols-6 gap-0.5">
+          <div className="flex items-center justify-between gap-0.5">
             {NAV_ITEMS.map((item) => {
               const active = isRouteActive(pathname, item);
               const Icon = item.icon;
@@ -339,20 +339,30 @@ function AppShellInner({ children }: AppShellProps) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-full text-[10px] font-medium transition-all duration-200 active:scale-95 ${
+                  aria-label={item.label}
+                  title={item.label}
+                  className={`mobile-nav-item inline-flex h-11 items-center justify-center rounded-full active:scale-95 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red ${
                     active
-                      ? "bg-foreground text-background shadow-xs"
-                      : "text-muted hover:text-foreground hover:bg-pill/60"
+                      ? "min-w-0 bg-foreground text-background shadow-xs px-3 min-[390px]:px-3.5"
+                      : "shrink-0 min-w-9 min-[390px]:min-w-10 px-2 min-[390px]:px-2.5 text-muted hover:text-foreground hover:bg-pill/60"
                   }`}
                 >
                   <Icon
-                    className={`h-[18px] w-[18px] transition-colors ${
+                    className={`h-[18px] w-[18px] shrink-0 transition-colors motion-reduce:transition-none ${
                       active ? "text-brand-red" : ""
                     }`}
                     strokeWidth={active ? 2.25 : 1.9}
                   />
-                  <span className="leading-none truncate max-w-full">
-                    {item.shortLabel}
+                  <span
+                    aria-hidden={!active}
+                    data-active={active ? "true" : "false"}
+                    className="mobile-nav-label"
+                  >
+                    <span className="min-w-0 overflow-hidden whitespace-nowrap">
+                      <span className="inline-block pl-1.5 text-xs font-semibold leading-none tracking-[-0.01em]">
+                        {item.label}
+                      </span>
+                    </span>
                   </span>
                 </Link>
               );
