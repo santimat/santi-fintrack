@@ -26,6 +26,7 @@ import {
   mapReserveRow,
   mapTransactionRow,
   mapWalletRow,
+  mapWalletYieldDayRow,
 } from "@/lib/transactions";
 
 function HomeSkeleton() {
@@ -59,6 +60,7 @@ async function HomeLoader() {
         personalDebtPayments={[]}
         originsByTxId={{}}
         yieldRates={{}}
+        walletYieldDays={[]}
         currentMonthKey={currentMonthKey}
         todayIso={todayIso}
         usdRate={null}
@@ -79,13 +81,14 @@ async function HomeLoader() {
     scheduledIncomeOccsRes,
     personalDebtsRes,
     personalDebtPaymentsRes,
+    walletYieldDaysRes,
     dollarRates,
     yieldRates,
   ] = await Promise.all([
     supabase
       .from("wallets")
       .select(
-        "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, archived, note, created_at, updated_at"
+        "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, yield_started_at, archived, note, created_at, updated_at"
       )
       .order("created_at", { ascending: true }),
     supabase
@@ -132,6 +135,12 @@ async function HomeLoader() {
         "id, personal_debt_id, payment_date, paid_amount, paid_currency, exchange_rate, applied_amount, surplus_amount, transaction_id, surplus_transaction_id, note, created_at"
       )
       .order("payment_date", { ascending: false }),
+    supabase
+      .from("wallet_yield_days")
+      .select(
+        "id, wallet_id, yield_date, status, estimated_amount, confirmed_amount, tna_applied, transaction_id, resolved_at, created_at"
+      )
+      .order("yield_date", { ascending: false }),
     fetchBudgetDollarRates(),
     fetchWalletYieldRates(),
   ]);
@@ -160,6 +169,12 @@ async function HomeLoader() {
   const mappedPersonalDebtPayments = (personalDebtPaymentsRes.data ?? []).map(
     (r) => mapPersonalDebtPaymentRow(r as Record<string, unknown>)
   );
+  const mappedWalletYieldDays =
+    walletYieldDaysRes.error || !walletYieldDaysRes.data
+      ? []
+      : walletYieldDaysRes.data.map((r) =>
+          mapWalletYieldDayRow(r as Record<string, unknown>)
+        );
 
   const originsByTxId = buildTransactionOriginsMap(mappedTransactions, {
     subscriptions: (subsRes.data ?? []).map((r) => ({
@@ -187,6 +202,7 @@ async function HomeLoader() {
       personalDebtPayments={mappedPersonalDebtPayments}
       originsByTxId={originsByTxId}
       yieldRates={yieldRates}
+      walletYieldDays={mappedWalletYieldDays}
       currentMonthKey={currentMonthKey}
       todayIso={todayIso}
       usdRate={usdRate}

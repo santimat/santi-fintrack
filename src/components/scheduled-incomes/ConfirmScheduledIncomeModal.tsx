@@ -247,7 +247,7 @@ export function ConfirmScheduledIncomeModal({
           <button
             type="submit"
             disabled={isPending || activeWallets.length === 0}
-            className="flex-1 h-11 rounded-xl bg-brand-green text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+            className="flex-1 h-11 rounded-xl bg-income text-white text-sm font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
           >
             {isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />

@@ -183,7 +183,7 @@ export function WalletFormModal({
 
         <div className="rounded-xl border border-border bg-background/60 p-3.5 space-y-3">
           <div className="flex items-center gap-2">
-            <TrendingUp className="h-4 w-4 text-brand-green shrink-0" />
+            <TrendingUp className="h-4 w-4 text-income shrink-0" />
             <div>
               <p className="text-xs font-semibold text-foreground">
                 Rendimiento anual (TNA)
@@ -244,7 +244,7 @@ export function WalletFormModal({
               {yieldRates[yieldProvider] ? (
                 <p className="text-[11px] text-muted">
                   TNA actual:{" "}
-                  <span className="font-semibold text-brand-green tabular-nums">
+                  <span className="font-semibold text-income tabular-nums">
                     {yieldRates[yieldProvider].tna.toFixed(2)}%
                   </span>
                   {yieldRates[yieldProvider].capArs

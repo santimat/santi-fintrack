@@ -94,6 +94,7 @@ function revalidateAllMoneyPaths() {
   revalidatePath("/");
   revalidatePath("/billeteras", "layout");
   revalidatePath("/reservas", "layout");
+  revalidatePath("/ingresos", "layout");
   revalidatePath("/cuotas");
   revalidatePath("/suscripciones");
   revalidatePath("/dolar");
@@ -129,8 +130,8 @@ export async function createWallet(
   }
 
   const yieldParsed = parseYieldConfig(formData);
-  if (yieldParsed.error) {
-    return { status: "error", message: yieldParsed.error };
+  if (yieldParsed.error || !yieldParsed.data) {
+    return { status: "error", message: yieldParsed.error ?? "Configuración de rendimiento inválida." };
   }
 
   const supabase = await createClient();
@@ -142,6 +143,9 @@ export async function createWallet(
     return { status: "error", message: "Tu sesión venció. Volvé a iniciar sesión." };
   }
 
+  const yieldStartedAt =
+    yieldParsed.data.yield_mode !== "none" ? getTodayArgentinaIsoDate() : null;
+
   const { error } = await supabase.from("wallets").insert({
     user_id: user.id,
     name,
@@ -150,6 +154,7 @@ export async function createWallet(
     initial_balance_ars: arsParsed.value,
     initial_balance_usd: usdParsed.value,
     ...yieldParsed.data,
+    yield_started_at: yieldStartedAt,
     note: note || null,
   });
 
@@ -194,8 +199,8 @@ export async function updateWallet(
   }
 
   const yieldParsed = parseYieldConfig(formData);
-  if (yieldParsed.error) {
-    return { status: "error", message: yieldParsed.error };
+  if (yieldParsed.error || !yieldParsed.data) {
+    return { status: "error", message: yieldParsed.error ?? "Configuración de rendimiento inválida." };
   }
 
   const supabase = await createClient();
@@ -207,6 +212,26 @@ export async function updateWallet(
     return { status: "error", message: "Tu sesión venció. Volvé a iniciar sesión." };
   }
 
+  const { data: existingWallet } = await supabase
+    .from("wallets")
+    .select("yield_mode, yield_started_at")
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  let nextYieldStartedAt: string | null = null;
+  if (yieldParsed.data.yield_mode !== "none") {
+    const prevMode = existingWallet?.yield_mode;
+    const prevStartedAt =
+      typeof existingWallet?.yield_started_at === "string"
+        ? existingWallet.yield_started_at.slice(0, 10)
+        : null;
+    nextYieldStartedAt =
+      prevMode && prevMode !== "none" && prevStartedAt
+        ? prevStartedAt
+        : getTodayArgentinaIsoDate();
+  }
+
   const { error } = await supabase
     .from("wallets")
     .update({
@@ -216,6 +241,7 @@ export async function updateWallet(
       initial_balance_ars: arsParsed.value,
       initial_balance_usd: usdParsed.value,
       ...yieldParsed.data,
+      yield_started_at: nextYieldStartedAt,
       note: note || null,
       updated_at: new Date().toISOString(),
     })
@@ -401,6 +427,171 @@ export async function deleteWallet(
 
   if (error) {
     return { error: "No se pudo eliminar la billetera." };
+  }
+
+  revalidateAllMoneyPaths();
+  return { error: null };
+}
+
+export interface ConfirmWalletYieldDayInput {
+  walletId: string;
+  yieldDate: string;
+  amount: number;
+  estimatedAmount: number;
+  tnaApplied: number | null;
+  note?: string | null;
+}
+
+export async function confirmWalletYieldDay(
+  input: ConfirmWalletYieldDayInput
+): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase no está configurado." };
+  }
+
+  if (!input.walletId || !/^\d{4}-\d{2}-\d{2}$/.test(input.yieldDate)) {
+    return { error: "Datos de rendimiento inválidos." };
+  }
+
+  const roundedAmount = Math.round(Number(input.amount) * 100) / 100;
+  if (!Number.isFinite(roundedAmount) || roundedAmount <= 0) {
+    return { error: "Ingresá un monto válido mayor a 0." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "Tu sesión venció. Volvé a iniciar sesión." };
+  }
+
+  const { data: existingDay } = await supabase
+    .from("wallet_yield_days")
+    .select("id, status, transaction_id")
+    .eq("wallet_id", input.walletId)
+    .eq("yield_date", input.yieldDate)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (existingDay?.status === "confirmed" && existingDay.transaction_id) {
+    return { error: "El rendimiento de ese día ya fue confirmado." };
+  }
+
+  const cleanNote = input.note?.trim() || null;
+
+  const { data: createdTx, error: txError } = await supabase
+    .from("transactions")
+    .insert({
+      user_id: user.id,
+      type: "income",
+      name: "Rendimiento diario",
+      category: "Rendimientos",
+      currency: "ARS",
+      amount: roundedAmount,
+      to_wallet_id: input.walletId,
+      transaction_date: input.yieldDate,
+      note: cleanNote,
+    })
+    .select("id")
+    .single();
+
+  if (txError || !createdTx) {
+    return { error: "No se pudo registrar el ingreso de rendimiento." };
+  }
+
+  const estimatedAmount = Number.isFinite(input.estimatedAmount)
+    ? Math.round(input.estimatedAmount * 100) / 100
+    : null;
+  const tnaApplied =
+    input.tnaApplied !== null && Number.isFinite(input.tnaApplied)
+      ? Math.round(input.tnaApplied * 100) / 100
+      : null;
+
+  const { error: dayError } = await supabase.from("wallet_yield_days").upsert(
+    {
+      user_id: user.id,
+      wallet_id: input.walletId,
+      yield_date: input.yieldDate,
+      status: "confirmed",
+      estimated_amount: estimatedAmount,
+      confirmed_amount: roundedAmount,
+      tna_applied: tnaApplied,
+      transaction_id: createdTx.id,
+      resolved_at: new Date().toISOString(),
+    },
+    { onConflict: "wallet_id,yield_date" }
+  );
+
+  if (dayError) {
+    await supabase
+      .from("transactions")
+      .delete()
+      .eq("id", createdTx.id)
+      .eq("user_id", user.id);
+    return {
+      error:
+        "No se pudo guardar la confirmación del día. Verificá que la migración de base de datos esté aplicada.",
+    };
+  }
+
+  revalidateAllMoneyPaths();
+  return { error: null };
+}
+
+export interface SkipWalletYieldDayInput {
+  walletId: string;
+  yieldDate: string;
+  estimatedAmount: number;
+  tnaApplied: number | null;
+}
+
+export async function skipWalletYieldDay(
+  input: SkipWalletYieldDayInput
+): Promise<{ error: string | null }> {
+  if (!isSupabaseConfigured()) {
+    return { error: "Supabase no está configurado." };
+  }
+
+  if (!input.walletId || !/^\d{4}-\d{2}-\d{2}$/.test(input.yieldDate)) {
+    return { error: "Datos de rendimiento inválidos." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "Tu sesión venció. Volvé a iniciar sesión." };
+  }
+
+  const estimatedAmount = Number.isFinite(input.estimatedAmount)
+    ? Math.round(input.estimatedAmount * 100) / 100
+    : null;
+  const tnaApplied =
+    input.tnaApplied !== null && Number.isFinite(input.tnaApplied)
+      ? Math.round(input.tnaApplied * 100) / 100
+      : null;
+
+  const { error } = await supabase.from("wallet_yield_days").upsert(
+    {
+      user_id: user.id,
+      wallet_id: input.walletId,
+      yield_date: input.yieldDate,
+      status: "skipped",
+      estimated_amount: estimatedAmount,
+      confirmed_amount: null,
+      tna_applied: tnaApplied,
+      transaction_id: null,
+      resolved_at: new Date().toISOString(),
+    },
+    { onConflict: "wallet_id,yield_date" }
+  );
+
+  if (error) {
+    return { error: "No se pudo omitir el rendimiento de ese día." };
   }
 
   revalidateAllMoneyPaths();

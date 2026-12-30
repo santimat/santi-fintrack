@@ -18,6 +18,7 @@ import {
   mapReserveRow,
   mapTransactionRow,
   mapWalletRow,
+  mapWalletYieldDayRow,
 } from "@/lib/transactions";
 
 interface WalletDetailPageProps {
@@ -49,12 +50,18 @@ async function WalletDetailContent({ id }: { id: string }) {
   }
 
   const supabase = await createClient();
-  const [walletsRes, reservesRes, txsRes, originSources, yieldRates] =
-    await Promise.all([
+  const [
+    walletsRes,
+    reservesRes,
+    txsRes,
+    walletYieldDaysRes,
+    originSources,
+    yieldRates,
+  ] = await Promise.all([
       supabase
         .from("wallets")
         .select(
-          "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, archived, note, created_at, updated_at"
+          "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, yield_started_at, archived, note, created_at, updated_at"
         )
         .order("created_at", { ascending: true }),
       supabase
@@ -70,6 +77,13 @@ async function WalletDetailContent({ id }: { id: string }) {
         )
         .order("transaction_date", { ascending: false })
         .order("created_at", { ascending: false }),
+      supabase
+        .from("wallet_yield_days")
+        .select(
+          "id, wallet_id, yield_date, status, estimated_amount, confirmed_amount, tna_applied, transaction_id, resolved_at, created_at"
+        )
+        .eq("wallet_id", id)
+        .order("yield_date", { ascending: false }),
       fetchTransactionOriginSources(supabase),
       fetchWalletYieldRates(),
     ]);
@@ -85,6 +99,12 @@ async function WalletDetailContent({ id }: { id: string }) {
   const mappedTransactions = (txsRes.data ?? []).map((r) =>
     mapTransactionRow(r as Record<string, unknown>)
   );
+  const mappedWalletYieldDays =
+    walletYieldDaysRes.error || !walletYieldDaysRes.data
+      ? []
+      : walletYieldDaysRes.data.map((r) =>
+          mapWalletYieldDayRow(r as Record<string, unknown>)
+        );
   const originsByTxId = buildTransactionOriginsMap(
     mappedTransactions,
     originSources
@@ -100,6 +120,7 @@ async function WalletDetailContent({ id }: { id: string }) {
       transactions={mappedTransactions}
       originsByTxId={originsByTxId}
       yieldRates={yieldRates}
+      walletYieldDays={mappedWalletYieldDays}
       currentMonthKey={currentMonthKey}
       todayIso={todayIso}
     />

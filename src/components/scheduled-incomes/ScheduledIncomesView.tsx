@@ -215,7 +215,7 @@ export function ScheduledIncomesView({
             <p className="text-[11px] font-medium text-muted">
               Pendiente de confirmar
             </p>
-            <p className="text-base font-bold text-brand-green tabular-nums mt-0.5 truncate">
+            <p className="text-base font-bold text-income tabular-nums mt-0.5 truncate">
               {pendingTotals.ars > 0 || pendingTotals.usd === 0
                 ? formatCurrency(pendingTotals.ars)
                 : formatUsd(pendingTotals.usd)}
@@ -296,7 +296,7 @@ export function ScheduledIncomesView({
                   </div>
 
                   <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                    <span className="text-sm font-bold text-brand-green tabular-nums mr-1">
+                    <span className="text-sm font-bold text-income tabular-nums mr-1">
                       +{formatMoney(inc.amount, inc.currency)}
                     </span>
                     <button
@@ -313,7 +313,7 @@ export function ScheduledIncomesView({
                       type="button"
                       onClick={() => openConfirm(item)}
                       disabled={isPending}
-                      className="h-9 px-3 rounded-xl bg-brand-green text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                      className="h-9 px-3 rounded-xl bg-income text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       <span>Confirmar</span>
@@ -400,7 +400,7 @@ export function ScheduledIncomesView({
                       </div>
 
                       <div className="text-right shrink-0">
-                        <p className="text-sm font-bold text-brand-green tabular-nums">
+                        <p className="text-sm font-bold text-income tabular-nums">
                           +{formatMoney(income.amount, income.currency)}
                         </p>
                         {income.reminder_enabled ? (

@@ -395,6 +395,12 @@ export async function deleteTransaction(
     return { error: "Tu sesión venció." };
   }
 
+  const { data: linkedYieldDays } = await supabase
+    .from("wallet_yield_days")
+    .select("id")
+    .eq("transaction_id", transactionId)
+    .eq("user_id", user.id);
+
   const { error } = await supabase
     .from("transactions")
     .delete()
@@ -403,6 +409,15 @@ export async function deleteTransaction(
 
   if (error) {
     return { error: "No se pudo eliminar la transacción." };
+  }
+
+  if (linkedYieldDays && linkedYieldDays.length > 0) {
+    const ids = linkedYieldDays.map((row) => String(row.id));
+    await supabase
+      .from("wallet_yield_days")
+      .delete()
+      .in("id", ids)
+      .eq("user_id", user.id);
   }
 
   revalidateAllMoneyPaths();

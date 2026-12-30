@@ -3,6 +3,7 @@ import type {
   Reserve,
   Transaction,
   Wallet,
+  WalletYieldDay,
 } from "@/lib/wallets";
 
 const MONTH_NAMES = [
@@ -370,6 +371,9 @@ export function mapWalletRow(row: Record<string, unknown>): Wallet {
       row.yield_tna !== null && row.yield_tna !== undefined
         ? Number(row.yield_tna)
         : null,
+    yield_started_at: row.yield_started_at
+      ? String(row.yield_started_at).slice(0, 10)
+      : null,
     archived: Boolean(row.archived),
     note: row.note ? String(row.note) : null,
     created_at: String(row.created_at),
@@ -451,5 +455,31 @@ export function mapTransactionRow(row: Record<string, unknown>): Transaction {
     transaction_date: String(row.transaction_date),
     note: row.note ? String(row.note) : null,
     created_at: String(row.created_at),
+  };
+}
+
+export function mapWalletYieldDayRow(
+  row: Record<string, unknown>
+): WalletYieldDay {
+  return {
+    id: String(row.id),
+    wallet_id: String(row.wallet_id),
+    yield_date: String(row.yield_date).slice(0, 10),
+    status: row.status === "skipped" ? "skipped" : "confirmed",
+    estimated_amount:
+      row.estimated_amount !== null && row.estimated_amount !== undefined
+        ? Number(row.estimated_amount)
+        : null,
+    confirmed_amount:
+      row.confirmed_amount !== null && row.confirmed_amount !== undefined
+        ? Number(row.confirmed_amount)
+        : null,
+    tna_applied:
+      row.tna_applied !== null && row.tna_applied !== undefined
+        ? Number(row.tna_applied)
+        : null,
+    transaction_id: row.transaction_id ? String(row.transaction_id) : null,
+    resolved_at: String(row.resolved_at ?? row.created_at ?? ""),
+    created_at: String(row.created_at ?? ""),
   };
 }

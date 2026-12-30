@@ -9,14 +9,19 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Pencil,
   RefreshCw,
+  SkipForward,
   SlidersHorizontal,
   Trash2,
   TrendingUp,
 } from "lucide-react";
 import {
   deleteWallet,
+  skipWalletYieldDay,
   toggleArchiveWallet,
 } from "@/app/billeteras/actions";
 import { deleteTransaction } from "@/app/transacciones/actions";
@@ -33,6 +38,7 @@ import {
 } from "@/components/transactions/TransactionFormModal";
 import { TransactionRow } from "@/components/transactions/TransactionRow";
 import { AdjustBalanceModal } from "@/components/wallets/AdjustBalanceModal";
+import { ConfirmWalletYieldModal } from "@/components/wallets/ConfirmWalletYieldModal";
 import { WalletFormModal } from "@/components/wallets/WalletFormModal";
 import { formatCurrency, formatDate, formatUsd, getTodayIsoDate } from "@/lib/format";
 import {
@@ -46,9 +52,12 @@ import {
   type Reserve,
   type Transaction,
   type Wallet,
+  type WalletYieldDay,
 } from "@/lib/wallets";
 import {
+  collectPendingWalletYieldDays,
   computeWalletMonthlyYield,
+  type PendingWalletYieldDay,
   type YieldProviderRate,
 } from "@/lib/yields";
 
@@ -59,6 +68,7 @@ interface WalletDetailViewProps {
   transactions: Transaction[];
   originsByTxId: Record<string, TransactionOrigin>;
   yieldRates: Record<string, YieldProviderRate>;
+  walletYieldDays: WalletYieldDay[];
   currentMonthKey: string;
   todayIso: string;
 }
@@ -70,6 +80,7 @@ export function WalletDetailView({
   transactions,
   originsByTxId,
   yieldRates,
+  walletYieldDays,
   currentMonthKey,
   todayIso,
 }: WalletDetailViewProps) {
@@ -91,6 +102,13 @@ export function WalletDetailView({
   const [adjustModalKey, setAdjustModalKey] = useState(0);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  const [confirmingYieldDay, setConfirmingYieldDay] =
+    useState<PendingWalletYieldDay | null>(null);
+  const [confirmYieldModalKey, setConfirmYieldModalKey] = useState(0);
+  const [skippingYieldDay, setSkippingYieldDay] =
+    useState<PendingWalletYieldDay | null>(null);
+  const [showAllPendingYields, setShowAllPendingYields] = useState(false);
+
   const ledger = useMemo(
     () => computeLedgerState(wallets, reserves, transactions, currentMonthKey),
     [wallets, reserves, transactions, currentMonthKey]
@@ -101,10 +119,34 @@ export function WalletDetailView({
   const yieldSummary = useMemo(
     () =>
       wallet
-        ? computeWalletMonthlyYield(wallet, transactions, yieldRates, todayIso)
+        ? computeWalletMonthlyYield(
+            wallet,
+            transactions,
+            yieldRates,
+            todayIso,
+            walletYieldDays
+          )
         : null,
-    [wallet, transactions, yieldRates, todayIso]
+    [wallet, transactions, yieldRates, todayIso, walletYieldDays]
   );
+
+  const pendingYieldDays = useMemo(
+    () =>
+      wallet
+        ? collectPendingWalletYieldDays(
+            [wallet],
+            transactions,
+            walletYieldDays,
+            yieldRates,
+            todayIso
+          )
+        : [],
+    [wallet, transactions, walletYieldDays, yieldRates, todayIso]
+  );
+
+  const visiblePendingYieldDays = showAllPendingYields
+    ? pendingYieldDays
+    : pendingYieldDays.slice(0, 5);
 
   const walletTransactions = useMemo(
     () =>
@@ -513,12 +555,103 @@ export function WalletDetailView({
                           : undefined,
                     })
                   }
-                  className="h-9 px-3.5 rounded-xl bg-brand-green text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+                  className="h-9 px-3.5 rounded-xl bg-income text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
                 >
                   <ArrowDownLeft className="h-3.5 w-3.5" />
                   <span>Registrar rendimiento</span>
                 </button>
               </div>
+
+              {pendingYieldDays.length > 0 ? (
+                <div className="pt-2 border-t border-border/80 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-foreground">
+                      Días pendientes de confirmar ({pendingYieldDays.length})
+                    </h3>
+                  </div>
+
+                  <div className="space-y-2">
+                    {visiblePendingYieldDays.map((item) => (
+                      <div
+                        key={`wallet-pending-yield-${item.yieldDate}`}
+                        className="rounded-xl bg-background border border-border/80 px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-semibold text-foreground">
+                              {formatDate(item.yieldDate)}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-income-soft text-income text-[10px] font-semibold">
+                              {item.daysAgo === 0
+                                ? "Hoy"
+                                : item.daysAgo === 1
+                                  ? "Ayer"
+                                  : `Hace ${item.daysAgo}d`}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-muted truncate tabular-nums">
+                            Saldo base {formatCurrency(item.baseBalanceArs)} ·{" "}
+                            {item.tna.toFixed(1)}% TNA
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                          <span className="text-xs font-bold text-income tabular-nums">
+                            +{formatCurrency(item.estimatedAmountArs)}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSkippingYieldDay(item)}
+                              disabled={isPending}
+                              title="Omitir este día"
+                              className="h-7 px-2 rounded-lg border border-border bg-surface text-[11px] font-medium text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <SkipForward className="h-3 w-3" />
+                              <span>Omitir</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmingYieldDay(item);
+                                setConfirmYieldModalKey((k) => k + 1);
+                              }}
+                              disabled={isPending}
+                              className="h-7 px-2.5 rounded-lg bg-income text-white text-[11px] font-semibold inline-flex items-center gap-1 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              <span>Confirmar</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {pendingYieldDays.length > 5 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllPendingYields((prev) => !prev)}
+                      className="w-full h-8 rounded-lg border border-border bg-background text-xs font-semibold text-muted hover:text-foreground hover:bg-pill inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                    >
+                      {showAllPendingYields ? (
+                        <>
+                          <ChevronUp className="h-3.5 w-3.5" />
+                          <span>Mostrar menos</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown className="h-3.5 w-3.5" />
+                          <span>
+                            Ver {pendingYieldDays.length - 5} días pendientes
+                            más
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </>
           )}
         </section>
@@ -718,6 +851,40 @@ export function WalletDetailView({
         wallet={wallet}
         defaultDate={defaultDate}
         onClose={() => setAdjustModalOpen(false)}
+      />
+
+      <ConfirmWalletYieldModal
+        key={`confirm-yield-${confirmYieldModalKey}`}
+        item={confirmingYieldDay}
+        onClose={() => setConfirmingYieldDay(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(skippingYieldDay)}
+        title="Omitir rendimiento de este día"
+        description={
+          skippingYieldDay
+            ? `Se omitirá el rendimiento estimado de "${skippingYieldDay.walletName}" del ${formatDate(skippingYieldDay.yieldDate)} (${formatCurrency(skippingYieldDay.estimatedAmountArs)}) sin crear ningún ingreso.`
+            : ""
+        }
+        confirmLabel="Omitir día"
+        variant="default"
+        loading={isPending}
+        onConfirm={() => {
+          if (!skippingYieldDay) return;
+          setActionError(null);
+          startTransition(async () => {
+            const res = await skipWalletYieldDay({
+              walletId: skippingYieldDay.walletId,
+              yieldDate: skippingYieldDay.yieldDate,
+              estimatedAmount: skippingYieldDay.estimatedAmountArs,
+              tnaApplied: skippingYieldDay.tna,
+            });
+            if (res.error) setActionError(res.error);
+            setSkippingYieldDay(null);
+          });
+        }}
+        onCancel={() => setSkippingYieldDay(null)}
       />
 
       <ConfirmDialog

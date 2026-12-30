@@ -1,5 +1,5 @@
 import { normalizeKey } from "@/lib/transactions";
-import type { Transaction, Wallet } from "@/lib/wallets";
+import type { Transaction, Wallet, WalletYieldDay } from "@/lib/wallets";
 
 export type WalletYieldMode = "none" | "synced" | "manual";
 
@@ -103,8 +103,51 @@ export interface YieldProviderRate {
   note: string | null;
 }
 
+export interface PendingWalletYieldDay {
+  walletId: string;
+  walletName: string;
+  walletColor: string;
+  yieldDate: string;
+  estimatedAmountArs: number;
+  baseBalanceArs: number;
+  tna: number;
+  providerLabel: string;
+  daysAgo: number;
+}
+
+const MAX_PENDING_LOOKBACK_DAYS = 60;
+
 function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function parseIsoDateUtc(iso: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!match) return null;
+  return new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  );
+}
+
+function formatUtcDateIso(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysIso(iso: string, days: number): string {
+  const dt = parseIsoDateUtc(iso);
+  if (!dt) return iso;
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return formatUtcDateIso(dt);
+}
+
+function diffIsoDays(fromIso: string, toIso: string): number {
+  const from = parseIsoDateUtc(fromIso);
+  const to = parseIsoDateUtc(toIso);
+  if (!from || !to) return 0;
+  return Math.round((to.getTime() - from.getTime()) / 86_400_000);
 }
 
 function getWalletArsDelta(tx: Transaction, walletId: string): number {
@@ -147,6 +190,182 @@ function getWalletArsDelta(tx: Transaction, walletId: string): number {
   return delta;
 }
 
+interface ResolvedWalletYieldRate {
+  mode: "synced" | "manual";
+  providerLabel: string;
+  tna: number | null;
+  capArs: number | null;
+  updatedAt: string | null;
+  note: string | null;
+  rateUnavailable: boolean;
+}
+
+function resolveWalletYieldRate(
+  wallet: Pick<Wallet, "yield_mode" | "yield_provider" | "yield_tna">,
+  ratesByProvider: Record<string, YieldProviderRate>
+): ResolvedWalletYieldRate | null {
+  if (wallet.yield_mode === "none") {
+    return null;
+  }
+
+  if (wallet.yield_mode === "manual") {
+    return {
+      mode: "manual",
+      providerLabel: "TNA manual",
+      tna:
+        wallet.yield_tna !== null && wallet.yield_tna > 0
+          ? wallet.yield_tna
+          : null,
+      capArs: null,
+      updatedAt: null,
+      note: null,
+      rateUnavailable: false,
+    };
+  }
+
+  const providerId = wallet.yield_provider ?? "";
+  const def = YIELD_PROVIDERS_BY_ID.get(providerId);
+  const liveRate = ratesByProvider[providerId];
+  const providerLabel = liveRate?.label ?? def?.label ?? "Sincronizado";
+
+  if (liveRate) {
+    return {
+      mode: "synced",
+      providerLabel,
+      tna: liveRate.tna,
+      capArs: liveRate.capArs,
+      updatedAt: liveRate.updatedAt,
+      note: liveRate.note,
+      rateUnavailable: false,
+    };
+  }
+
+  return {
+    mode: "synced",
+    providerLabel,
+    tna: null,
+    capArs: null,
+    updatedAt: null,
+    note: null,
+    rateUnavailable: true,
+  };
+}
+
+export function collectPendingWalletYieldDays(
+  wallets: Wallet[],
+  transactions: Transaction[],
+  yieldDays: WalletYieldDay[],
+  ratesByProvider: Record<string, YieldProviderRate>,
+  todayIso: string
+): PendingWalletYieldDay[] {
+  if (!parseIsoDateUtc(todayIso)) {
+    return [];
+  }
+
+  const minStartIso = addDaysIso(todayIso, -MAX_PENDING_LOOKBACK_DAYS);
+  const resolvedKeys = new Set<string>(
+    yieldDays.map((yd) => `${yd.wallet_id}:${yd.yield_date}`)
+  );
+
+  const pending: PendingWalletYieldDay[] = [];
+
+  for (const wallet of wallets) {
+    if (wallet.archived || wallet.yield_mode === "none") continue;
+
+    const resolvedRate = resolveWalletYieldRate(wallet, ratesByProvider);
+    if (!resolvedRate || resolvedRate.tna === null || resolvedRate.tna <= 0) {
+      continue;
+    }
+
+    const rawStart = wallet.yield_started_at ?? todayIso;
+    const effectiveStart = rawStart < minStartIso ? minStartIso : rawStart;
+    if (effectiveStart > todayIso) continue;
+
+    let openingBalance = wallet.initial_balance_ars;
+    const deltasByDate = new Map<string, number>();
+    const recordedYieldDates = new Set<string>();
+
+    for (const tx of transactions) {
+      const delta = getWalletArsDelta(tx, wallet.id);
+      if (delta !== 0) {
+        if (tx.transaction_date < effectiveStart) {
+          openingBalance += delta;
+        } else if (tx.transaction_date <= todayIso) {
+          deltasByDate.set(
+            tx.transaction_date,
+            (deltasByDate.get(tx.transaction_date) ?? 0) + delta
+          );
+        }
+      }
+
+      if (
+        tx.type === "income" &&
+        tx.to_wallet_id === wallet.id &&
+        tx.currency === "ARS" &&
+        tx.transaction_date >= effectiveStart &&
+        tx.transaction_date <= todayIso &&
+        normalizeKey(tx.category ?? "") === "rendimientos"
+      ) {
+        recordedYieldDates.add(tx.transaction_date);
+      }
+    }
+
+    const dailyRate = resolvedRate.tna / 100 / 365;
+    let runningBalance = openingBalance;
+    let pendingCompoundedYield = 0;
+
+    let cursorIso = effectiveStart;
+    while (cursorIso <= todayIso) {
+      // Saldo de apertura del día (antes de movimientos de cursorIso) + capitalización de días pendientes previos
+      const baseBalance = Math.max(
+        0,
+        round2(runningBalance + pendingCompoundedYield)
+      );
+      const remuneratedBalance =
+        resolvedRate.capArs !== null
+          ? Math.min(baseBalance, resolvedRate.capArs)
+          : baseBalance;
+      const estimatedAmountArs = round2(remuneratedBalance * dailyRate);
+
+      const isResolved =
+        resolvedKeys.has(`${wallet.id}:${cursorIso}`) ||
+        recordedYieldDates.has(cursorIso);
+
+      if (!isResolved && estimatedAmountArs > 0) {
+        pending.push({
+          walletId: wallet.id,
+          walletName: wallet.name,
+          walletColor: wallet.color,
+          yieldDate: cursorIso,
+          estimatedAmountArs,
+          baseBalanceArs: round2(remuneratedBalance),
+          tna: resolvedRate.tna,
+          providerLabel: resolvedRate.providerLabel,
+          daysAgo: Math.max(0, diffIsoDays(cursorIso, todayIso)),
+        });
+        pendingCompoundedYield = round2(
+          pendingCompoundedYield + estimatedAmountArs
+        );
+      }
+
+      // Al cierre del día se incorporan los movimientos de cursorIso para el día siguiente
+      runningBalance = round2(
+        runningBalance + (deltasByDate.get(cursorIso) ?? 0)
+      );
+      cursorIso = addDaysIso(cursorIso, 1);
+    }
+  }
+
+  pending.sort((a, b) => {
+    if (a.yieldDate !== b.yieldDate) {
+      return a.yieldDate.localeCompare(b.yieldDate);
+    }
+    return a.walletName.localeCompare(b.walletName, "es-AR");
+  });
+
+  return pending;
+}
+
 export interface WalletYieldSummary {
   mode: "synced" | "manual";
   providerLabel: string;
@@ -169,40 +388,15 @@ export function computeWalletMonthlyYield(
   wallet: Pick<
     Wallet,
     "id" | "initial_balance_ars" | "yield_mode" | "yield_provider" | "yield_tna"
-  >,
+  > & { yield_started_at?: string | null },
   transactions: Transaction[],
   ratesByProvider: Record<string, YieldProviderRate>,
-  todayIso: string
+  todayIso: string,
+  yieldDays: WalletYieldDay[] = []
 ): WalletYieldSummary | null {
-  if (wallet.yield_mode === "none") {
+  const resolvedRate = resolveWalletYieldRate(wallet, ratesByProvider);
+  if (!resolvedRate) {
     return null;
-  }
-
-  let tna: number | null = null;
-  let capArs: number | null = null;
-  let updatedAt: string | null = null;
-  let note: string | null = null;
-  let providerLabel = "TNA manual";
-  let rateUnavailable = false;
-
-  if (wallet.yield_mode === "manual") {
-    tna =
-      wallet.yield_tna !== null && wallet.yield_tna > 0
-        ? wallet.yield_tna
-        : null;
-  } else {
-    const providerId = wallet.yield_provider ?? "";
-    const def = YIELD_PROVIDERS_BY_ID.get(providerId);
-    const liveRate = ratesByProvider[providerId];
-    providerLabel = liveRate?.label ?? def?.label ?? "Sincronizado";
-    if (liveRate) {
-      tna = liveRate.tna;
-      capArs = liveRate.capArs;
-      updatedAt = liveRate.updatedAt;
-      note = liveRate.note;
-    } else {
-      rateUnavailable = true;
-    }
   }
 
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(todayIso);
@@ -217,15 +411,31 @@ export function computeWalletMonthlyYield(
   const monthStartIso = `${monthPrefix}-01`;
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
 
+  const minStartIso = addDaysIso(todayIso, -MAX_PENDING_LOOKBACK_DAYS);
+  const rawPendingStart = wallet.yield_started_at ?? todayIso;
+  const effectivePendingStart =
+    rawPendingStart < minStartIso ? minStartIso : rawPendingStart;
+  const simStartIso =
+    effectivePendingStart < monthStartIso
+      ? effectivePendingStart
+      : monthStartIso;
+
+  const resolvedDates = new Set<string>(
+    yieldDays
+      .filter((yd) => yd.wallet_id === wallet.id)
+      .map((yd) => yd.yield_date)
+  );
+
   let openingBalance = wallet.initial_balance_ars;
   const deltasByDate = new Map<string, number>();
+  const recordedYieldDates = new Set<string>();
   let recordedThisMonthArs = 0;
   let lastRecordedYieldDate: string | null = null;
 
   for (const tx of transactions) {
     const delta = getWalletArsDelta(tx, wallet.id);
     if (delta !== 0) {
-      if (tx.transaction_date < monthStartIso) {
+      if (tx.transaction_date < simStartIso) {
         openingBalance += delta;
       } else if (tx.transaction_date <= todayIso) {
         deltasByDate.set(
@@ -239,57 +449,90 @@ export function computeWalletMonthlyYield(
       tx.type === "income" &&
       tx.to_wallet_id === wallet.id &&
       tx.currency === "ARS" &&
-      tx.transaction_date >= monthStartIso &&
+      tx.transaction_date >= simStartIso &&
       tx.transaction_date <= todayIso &&
       normalizeKey(tx.category ?? "") === "rendimientos"
     ) {
-      recordedThisMonthArs += tx.amount;
-      if (!lastRecordedYieldDate || tx.transaction_date > lastRecordedYieldDate) {
-        lastRecordedYieldDate = tx.transaction_date;
+      recordedYieldDates.add(tx.transaction_date);
+      if (tx.transaction_date >= monthStartIso) {
+        recordedThisMonthArs += tx.amount;
+        if (!lastRecordedYieldDate || tx.transaction_date > lastRecordedYieldDate) {
+          lastRecordedYieldDate = tx.transaction_date;
+        }
       }
     }
   }
 
   let runningBalance = openingBalance;
+  let pendingCompoundedYield = 0;
   let monthTotalEstimated = 0;
   let unsettledMonth = 0;
   let unsettledDaysCount = 0;
+  let todayEstimated = 0;
   let currentRemuneratedBalance = 0;
 
-  const dailyRate = tna !== null && tna > 0 ? tna / 100 / 365 : 0;
+  const dailyRate =
+    resolvedRate.tna !== null && resolvedRate.tna > 0
+      ? resolvedRate.tna / 100 / 365
+      : 0;
 
-  for (let day = 1; day <= todayDay; day += 1) {
-    const dayIso = `${monthPrefix}-${String(day).padStart(2, "0")}`;
-    runningBalance += deltasByDate.get(dayIso) ?? 0;
-
-    const positiveBalance = Math.max(0, runningBalance);
+  let cursorIso = simStartIso;
+  while (cursorIso <= todayIso) {
+    // Saldo de apertura del día + capitalización de rendimientos pendientes previos
+    const baseBalance = Math.max(
+      0,
+      round2(runningBalance + pendingCompoundedYield)
+    );
     const remuneratedBalance =
-      capArs !== null ? Math.min(positiveBalance, capArs) : positiveBalance;
+      resolvedRate.capArs !== null
+        ? Math.min(baseBalance, resolvedRate.capArs)
+        : baseBalance;
+    const dayYield = dailyRate > 0 ? round2(remuneratedBalance * dailyRate) : 0;
 
-    currentRemuneratedBalance = remuneratedBalance;
-
-    if (dailyRate > 0) {
-      const dayYield = remuneratedBalance * dailyRate;
+    if (cursorIso >= monthStartIso) {
       monthTotalEstimated += dayYield;
-      if (!lastRecordedYieldDate || dayIso > lastRecordedYieldDate) {
-        unsettledMonth += dayYield;
-        unsettledDaysCount += 1;
-      }
     }
+
+    const isResolved =
+      resolvedDates.has(cursorIso) || recordedYieldDates.has(cursorIso);
+    if (cursorIso >= effectivePendingStart && !isResolved && dayYield > 0) {
+      unsettledMonth += dayYield;
+      unsettledDaysCount += 1;
+      pendingCompoundedYield = round2(pendingCompoundedYield + dayYield);
+    }
+
+    if (cursorIso === todayIso) {
+      todayEstimated = dayYield;
+      currentRemuneratedBalance = remuneratedBalance;
+    }
+
+    runningBalance = round2(
+      runningBalance + (deltasByDate.get(cursorIso) ?? 0)
+    );
+    cursorIso = addDaysIso(cursorIso, 1);
   }
 
-  const todayEstimated = currentRemuneratedBalance * dailyRate;
+  // Proyección para los días restantes del mes usando el saldo de cierre de hoy
+  const closingBase = Math.max(
+    0,
+    round2(runningBalance + pendingCompoundedYield)
+  );
+  const closingRemunerated =
+    resolvedRate.capArs !== null
+      ? Math.min(closingBase, resolvedRate.capArs)
+      : closingBase;
   const remainingDays = Math.max(0, daysInMonth - todayDay);
-  const projectedFullMonth = monthTotalEstimated + todayEstimated * remainingDays;
+  const projectedFullMonth =
+    monthTotalEstimated + closingRemunerated * dailyRate * remainingDays;
 
   return {
-    mode: wallet.yield_mode,
-    providerLabel,
-    tna,
-    capArs,
-    updatedAt,
-    note,
-    rateUnavailable,
+    mode: resolvedRate.mode,
+    providerLabel: resolvedRate.providerLabel,
+    tna: resolvedRate.tna,
+    capArs: resolvedRate.capArs,
+    updatedAt: resolvedRate.updatedAt,
+    note: resolvedRate.note,
+    rateUnavailable: resolvedRate.rateUnavailable,
     todayEstimatedArs: round2(todayEstimated),
     unsettledMonthArs: round2(unsettledMonth),
     unsettledDaysCount,

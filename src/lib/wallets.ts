@@ -31,10 +31,24 @@ export interface Wallet {
   yield_mode: "none" | "synced" | "manual";
   yield_provider: string | null;
   yield_tna: number | null;
+  yield_started_at: string | null;
   archived: boolean;
   note: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface WalletYieldDay {
+  id: string;
+  wallet_id: string;
+  yield_date: string;
+  status: "confirmed" | "skipped";
+  estimated_amount: number | null;
+  confirmed_amount: number | null;
+  tna_applied: number | null;
+  transaction_id: string | null;
+  resolved_at: string;
+  created_at: string;
 }
 
 export interface Reserve {

@@ -7,17 +7,34 @@ const FCI_ULTIMO_URL =
   "https://api.argentinadatos.com/v1/finanzas/fci/mercadoDinero/ultimo";
 const FCI_PENULTIMO_URL =
   "https://api.argentinadatos.com/v1/finanzas/fci/mercadoDinero/penultimo";
+const FCI_HISTORY_BASE_URL =
+  "https://api.argentinadatos.com/v1/finanzas/fci/mercadoDinero";
+
+const FCI_30D_OFFSETS = [-30, -31, -29, -32] as const;
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+function addDaysIso(iso: string, days: number): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (!match) return null;
+  const dt = new Date(
+    Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days)
+  );
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(dt.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 async function fetchJsonSafe(
-  url: string
+  url: string,
+  timeoutMs = 4500
 ): Promise<Array<Record<string, unknown>>> {
   try {
     const res = await fetch(url, {
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return [];
     const data = (await res.json()) as unknown;
@@ -25,6 +42,46 @@ async function fetchJsonSafe(
   } catch {
     return [];
   }
+}
+
+function indexByFundName(
+  rows: Array<Record<string, unknown>>
+): Map<string, Record<string, unknown>> {
+  const map = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    const name = typeof row.fondo === "string" ? row.fondo.trim() : "";
+    if (name) map.set(name, row);
+  }
+  return map;
+}
+
+function computeAnnualizedTnaFromVcp(
+  vcpUltimo: number,
+  fechaUltimo: string,
+  vcpBase: number,
+  fechaBase: string,
+  minDaysDiff = 1
+): number | null {
+  if (
+    !Number.isFinite(vcpUltimo) ||
+    !Number.isFinite(vcpBase) ||
+    vcpUltimo <= 0 ||
+    vcpBase <= 0 ||
+    !fechaUltimo ||
+    !fechaBase
+  ) {
+    return null;
+  }
+
+  const daysDiff = diffIsoDatesInDays(fechaBase, fechaUltimo);
+  if (daysDiff < minDaysDiff) return null;
+
+  const periodReturn = vcpUltimo / vcpBase - 1;
+  if (periodReturn <= 0) return null;
+
+  const tnaPct = round2((periodReturn / daysDiff) * 365 * 100);
+  if (!Number.isFinite(tnaPct) || tnaPct <= 0) return null;
+  return tnaPct;
 }
 
 export async function fetchWalletYieldRates(): Promise<
@@ -46,16 +103,44 @@ export async function fetchWalletYieldRates(): Promise<
     if (name) otrosByFund.set(name, row);
   }
 
-  const fciUltimoByFund = new Map<string, Record<string, unknown>>();
-  for (const row of fciUltimoRows) {
-    const name = typeof row.fondo === "string" ? row.fondo.trim() : "";
-    if (name) fciUltimoByFund.set(name, row);
+  const fciUltimoByFund = indexByFundName(fciUltimoRows);
+  const fciPenultimoByFund = indexByFundName(fciPenultimoRows);
+
+  // Recolectar fechas únicas de los FCI configurados para pedir snapshots ~30 días atrás en paralelo
+  const candidateHistoryDates = new Set<string>();
+  for (const provider of YIELD_PROVIDERS) {
+    if (provider.source !== "fci") continue;
+    const ultimo = fciUltimoByFund.get(provider.fundName);
+    const fechaUltimo =
+      typeof ultimo?.fecha === "string" ? ultimo.fecha.slice(0, 10) : "";
+    if (!fechaUltimo) continue;
+    for (const offset of FCI_30D_OFFSETS) {
+      const targetIso = addDaysIso(fechaUltimo, offset);
+      if (targetIso) candidateHistoryDates.add(targetIso);
+    }
   }
 
-  const fciPenultimoByFund = new Map<string, Record<string, unknown>>();
-  for (const row of fciPenultimoRows) {
-    const name = typeof row.fondo === "string" ? row.fondo.trim() : "";
-    if (name) fciPenultimoByFund.set(name, row);
+  const historySnapshotsByDate = new Map<
+    string,
+    Map<string, Record<string, unknown>>
+  >();
+
+  if (candidateHistoryDates.size > 0) {
+    const entries = await Promise.all(
+      Array.from(candidateHistoryDates).map(async (iso) => {
+        const [y, m, d] = iso.split("-");
+        const rows = await fetchJsonSafe(
+          `${FCI_HISTORY_BASE_URL}/${y}/${m}/${d}`,
+          3500
+        );
+        return [iso, indexByFundName(rows)] as const;
+      })
+    );
+    for (const [iso, byFund] of entries) {
+      if (byFund.size > 0) {
+        historySnapshotsByDate.set(iso, byFund);
+      }
+    }
   }
 
   const result: Record<string, YieldProviderRate> = {};
@@ -91,35 +176,66 @@ export async function fetchWalletYieldRates(): Promise<
     }
 
     const ultimo = fciUltimoByFund.get(provider.fundName);
-    const penultimo = fciPenultimoByFund.get(provider.fundName);
-    if (!ultimo || !penultimo) continue;
+    if (!ultimo) continue;
 
     const vcpUltimo = Number(ultimo.vcp);
-    const vcpPenultimo = Number(penultimo.vcp);
     const fechaUltimo =
       typeof ultimo.fecha === "string" ? ultimo.fecha.slice(0, 10) : "";
-    const fechaPenultimo =
-      typeof penultimo.fecha === "string" ? penultimo.fecha.slice(0, 10) : "";
-
-    if (
-      !Number.isFinite(vcpUltimo) ||
-      !Number.isFinite(vcpPenultimo) ||
-      vcpUltimo <= 0 ||
-      vcpPenultimo <= 0 ||
-      !fechaUltimo ||
-      !fechaPenultimo
-    ) {
+    if (!Number.isFinite(vcpUltimo) || vcpUltimo <= 0 || !fechaUltimo) {
       continue;
     }
 
-    const daysDiff = diffIsoDatesInDays(fechaPenultimo, fechaUltimo);
-    if (daysDiff <= 0) continue;
+    // 1. Intentar TNA anualizada sobre ventana de ~30 días
+    let tnaPct: number | null = null;
+    let used30dWindow = false;
 
-    const periodReturn = vcpUltimo / vcpPenultimo - 1;
-    if (periodReturn <= 0) continue;
+    for (const offset of FCI_30D_OFFSETS) {
+      const targetIso = addDaysIso(fechaUltimo, offset);
+      if (!targetIso) continue;
+      const snapshot = historySnapshotsByDate.get(targetIso);
+      const histRow = snapshot?.get(provider.fundName);
+      if (!histRow) continue;
 
-    const tnaPct = round2((periodReturn / daysDiff) * 365 * 100);
-    if (!Number.isFinite(tnaPct) || tnaPct <= 0) continue;
+      const vcpHist = Number(histRow.vcp);
+      const fechaHist =
+        typeof histRow.fecha === "string"
+          ? histRow.fecha.slice(0, 10)
+          : targetIso;
+
+      const candidateTna = computeAnnualizedTnaFromVcp(
+        vcpUltimo,
+        fechaUltimo,
+        vcpHist,
+        fechaHist,
+        15
+      );
+      if (candidateTna !== null) {
+        tnaPct = candidateTna;
+        used30dWindow = true;
+        break;
+      }
+    }
+
+    // 2. Fallback limpio al cálculo con penultimo si no hubo snapshot ~30 días
+    if (tnaPct === null) {
+      const penultimo = fciPenultimoByFund.get(provider.fundName);
+      if (penultimo) {
+        const vcpPenultimo = Number(penultimo.vcp);
+        const fechaPenultimo =
+          typeof penultimo.fecha === "string"
+            ? penultimo.fecha.slice(0, 10)
+            : "";
+        tnaPct = computeAnnualizedTnaFromVcp(
+          vcpUltimo,
+          fechaUltimo,
+          vcpPenultimo,
+          fechaPenultimo,
+          1
+        );
+      }
+    }
+
+    if (tnaPct === null) continue;
 
     result[provider.id] = {
       providerId: provider.id,
@@ -127,7 +243,9 @@ export async function fetchWalletYieldRates(): Promise<
       tna: tnaPct,
       capArs: null,
       updatedAt: fechaUltimo,
-      note: "FCI Money Market (CAFCI)",
+      note: used30dWindow
+        ? "FCI Money Market (TNA 30d CAFCI)"
+        : "FCI Money Market (CAFCI)",
     };
   }
 
