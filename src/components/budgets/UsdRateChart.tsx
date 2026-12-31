@@ -44,19 +44,19 @@ export function UsdRateChart({ points, color }: UsdRateChartProps) {
             </linearGradient>
           </defs>
           <CartesianGrid
-            strokeDasharray="3 3"
+            strokeDasharray="4 4"
             vertical={false}
             stroke="var(--border)"
           />
           <XAxis
             dataKey="shortDate"
-            tick={{ fontSize: 11, fill: "var(--muted)" }}
+            tick={{ fontSize: 10, fill: "var(--muted)", fontFamily: "var(--font-mono)" }}
             axisLine={false}
             tickLine={false}
           />
           <YAxis
             domain={["dataMin - 20", "dataMax + 20"]}
-            tick={{ fontSize: 11, fill: "var(--muted)" }}
+            tick={{ fontSize: 10, fill: "var(--muted)", fontFamily: "var(--font-mono)" }}
             axisLine={false}
             tickLine={false}
             tickFormatter={(val: number) => `$${Math.round(val)}`}
@@ -66,17 +66,17 @@ export function UsdRateChart({ points, color }: UsdRateChartProps) {
               if (!active || !payload || payload.length === 0) return null;
               const point = payload[0].payload as UsdRatePoint;
               return (
-                <div className="rounded-xl bg-surface border border-border px-3 py-2 shadow-md text-xs space-y-0.5">
+                <div className="rounded-[var(--radius-md)] bg-glass-strong border border-glass-border backdrop-blur-[18px] backdrop-saturate-[160%] px-3 py-2 shadow-[var(--glass-shadow-md),0_0_0_1px_var(--glass-ring),inset_0_1px_0_var(--glass-inset)] text-xs space-y-0.5">
                   <p className="font-semibold text-foreground">
                     {formatDate(point.date)}
                   </p>
-                  <p className="text-foreground tabular-nums">
+                  <p className="text-muted tabular-nums">
                     Cotización:{" "}
-                    <span className="font-bold">
+                    <span className="font-mono font-bold text-foreground">
                       {formatCurrency(point.rate)}
                     </span>
                   </p>
-                  <p className="text-income tabular-nums">
+                  <p className="font-mono font-semibold text-income tabular-nums">
                     Compra: {formatUsd(point.usd)}
                   </p>
                 </div>
@@ -87,10 +87,10 @@ export function UsdRateChart({ points, color }: UsdRateChartProps) {
             type="monotone"
             dataKey="rate"
             stroke={color}
-            strokeWidth={2.25}
+            strokeWidth={2.5}
             fill={`url(#${gradientId})`}
             dot={{ r: 3.5, fill: color, strokeWidth: 0 }}
-            activeDot={{ r: 5, fill: color, stroke: "var(--surface)", strokeWidth: 2 }}
+            activeDot={{ r: 5, fill: color, stroke: "var(--surface)", strokeWidth: 2.5 }}
           />
         </AreaChart>
       </ResponsiveContainer>

@@ -55,7 +55,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#FFFBF7",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FFF4EA" },
+    { media: "(prefers-color-scheme: dark)", color: "#000000" },
+  ],
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -68,7 +71,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="es"
       className={`${geistSans.variable} ${geistMono.variable} antialiased`}
     >
-      <body className="pwa-app-shell bg-background text-foreground">
+      <body className="pwa-app-shell ambient-canvas bg-background text-foreground">
         <AppShell>{children}</AppShell>
       </body>
     </html>

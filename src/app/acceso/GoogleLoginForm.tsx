@@ -15,7 +15,10 @@ const INITIAL_STATE: LoginActionState = { error: null };
 const URL_ERROR_MESSAGES: Record<string, string> = {
   oauth:
     "No pudimos completar el inicio de sesión con Google. Intentá de nuevo.",
-  config: "Faltan configurar las variables de Supabase en .env.local.",
+  config:
+    process.env.NODE_ENV === "development"
+      ? "Faltan configurar las variables de Supabase en .env.local."
+      : "El servicio de acceso no está disponible en este momento. Intentá más tarde.",
 };
 
 interface GoogleLoginFormProps {

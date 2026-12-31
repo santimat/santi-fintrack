@@ -19,14 +19,20 @@ export const metadata: Metadata = {
 function PersonalDebtsSkeleton() {
   return (
     <div className="space-y-5">
-      <div className="h-20 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="h-28 rounded-2xl bg-surface border border-border animate-pulse" />
-        <div className="h-28 rounded-2xl bg-surface border border-border animate-pulse" />
+      <div className="h-14 w-64 rounded-[var(--radius-md)] glass-subtle animate-pulse" />
+      <div className="glass-panel rounded-[var(--radius-xl)] p-3 grid grid-cols-1 lg:grid-cols-[1.35fr_1fr_1fr] gap-3">
+        <div className="h-36 rounded-[var(--radius-md)] glass-subtle animate-pulse" />
+        <div className="h-36 rounded-[var(--radius-md)] glass-well animate-pulse" />
+        <div className="h-36 rounded-[var(--radius-md)] glass-well animate-pulse" />
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="h-44 rounded-2xl bg-surface border border-border animate-pulse" />
-        <div className="h-44 rounded-2xl bg-surface border border-border animate-pulse" />
+      <div className="flex gap-2">
+        <div className="h-9 w-20 rounded-full glass-subtle animate-pulse" />
+        <div className="h-9 w-24 rounded-full glass-subtle animate-pulse" />
+        <div className="h-9 w-20 rounded-full glass-subtle animate-pulse" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="h-52 rounded-[var(--radius-lg)] glass-panel animate-pulse" />
+        <div className="h-52 rounded-[var(--radius-lg)] glass-panel animate-pulse" />
       </div>
     </div>
   );

@@ -7,7 +7,12 @@ import {
   getCurrentArgentinaMonthKey,
   getTodayArgentinaIsoDate,
 } from "@/lib/format";
-import { mapSubscriptionRow } from "@/lib/subscriptions";
+import {
+  isMissingSubscriptionColumnError,
+  mapSubscriptionRow,
+  SUBSCRIPTION_SELECT_BASE,
+  SUBSCRIPTION_SELECT_FULL,
+} from "@/lib/subscriptions";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -22,14 +27,44 @@ export const metadata: Metadata = {
 
 function SubscriptionsSkeleton() {
   return (
-    <div className="space-y-5">
-      <div className="h-32 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="h-36 rounded-2xl bg-surface border border-border animate-pulse" />
-        <div className="h-36 rounded-2xl bg-surface border border-border animate-pulse" />
+    <div className="space-y-4 sm:space-y-[18px]">
+      <div className="space-y-1.5">
+        <div className="h-7 w-40 rounded-full bg-pill animate-pulse" />
+        <div className="h-4 w-72 max-w-full rounded-full bg-pill/70 animate-pulse" />
+      </div>
+      <div className="h-36 sm:h-28 rounded-[var(--radius-lg)] bg-glass border border-glass-border animate-pulse" />
+      <div className="flex gap-2">
+        <div className="h-[34px] w-24 rounded-full bg-pill animate-pulse" />
+        <div className="h-[34px] w-24 rounded-full bg-pill/70 animate-pulse" />
+        <div className="h-[34px] w-24 rounded-full bg-pill/70 animate-pulse" />
+      </div>
+      <div className="space-y-2.5">
+        <div className="h-[78px] rounded-[var(--radius-lg)] bg-glass border border-glass-border animate-pulse" />
+        <div className="h-[78px] rounded-[var(--radius-lg)] bg-glass border border-glass-border animate-pulse" />
+        <div className="h-[78px] rounded-[var(--radius-lg)] bg-glass border border-glass-border animate-pulse" />
       </div>
     </div>
   );
+}
+
+async function fetchSubscriptionsWithFallback(
+  supabase: Awaited<ReturnType<typeof createClient>>
+) {
+  const full = await supabase
+    .from("subscriptions")
+    .select(SUBSCRIPTION_SELECT_FULL)
+    .order("billing_day", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: false });
+
+  if (!full.error || !isMissingSubscriptionColumnError(full.error)) {
+    return full;
+  }
+
+  return supabase
+    .from("subscriptions")
+    .select(SUBSCRIPTION_SELECT_BASE)
+    .order("billing_day", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: false });
 }
 
 async function SubscriptionsLoader() {
@@ -57,13 +92,7 @@ async function SubscriptionsLoader() {
   const supabase = await createClient();
   const [subsRes, walletsRes, reservesRes, txsRes, dollarRates] =
     await Promise.all([
-      supabase
-        .from("subscriptions")
-        .select(
-          "id, name, amount, currency, billing_day, billing_reminder_enabled, billing_reminder_days_before, wallet_id, reserve_id, active, is_trial, trial_started_at, trial_ends_at, trial_reminder_enabled, trial_reminder_days_before, note, created_at"
-        )
-        .order("billing_day", { ascending: true, nullsFirst: false })
-        .order("created_at", { ascending: false }),
+      fetchSubscriptionsWithFallback(supabase),
       supabase
         .from("wallets")
         .select(
@@ -95,8 +124,8 @@ async function SubscriptionsLoader() {
 
   return (
     <SubscriptionsView
-      subscriptions={(subsRes.data ?? []).map((r) =>
-        mapSubscriptionRow(r as Record<string, unknown>)
+      subscriptions={((subsRes.data ?? []) as unknown as Record<string, unknown>[]).map(
+        (r) => mapSubscriptionRow(r)
       )}
       wallets={(walletsRes.data ?? []).map((r) =>
         mapWalletRow(r as Record<string, unknown>)

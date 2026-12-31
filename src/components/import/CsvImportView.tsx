@@ -179,7 +179,16 @@ export function CsvImportView({
                         : "bg-background text-foreground border-border hover:bg-pill"
                     }`}
                   >
-                    <WalletIcon kind={w.kind} className="h-3.5 w-3.5" />
+                    <span
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] overflow-hidden text-[#FFFBF7]"
+                      style={{ backgroundColor: w.color }}
+                    >
+                      <WalletIcon
+                        kind={w.kind}
+                        name={w.name}
+                        className="h-3 w-3 shrink-0"
+                      />
+                    </span>
                     <span>{w.name}</span>
                   </button>
                 ))}

@@ -483,3 +483,61 @@ export function mapWalletYieldDayRow(
     created_at: String(row.created_at ?? ""),
   };
 }
+
+export type CategoryIconName =
+  | "shopping-cart"
+  | "utensils"
+  | "coffee"
+  | "bus"
+  | "zap"
+  | "home"
+  | "dumbbell"
+  | "heart"
+  | "shopping-bag"
+  | "graduation-cap"
+  | "plane"
+  | "gamepad-2";
+
+export const CATEGORY_ICON_NAMES: readonly CategoryIconName[] = [
+  "shopping-cart",
+  "utensils",
+  "coffee",
+  "bus",
+  "zap",
+  "home",
+  "dumbbell",
+  "heart",
+  "shopping-bag",
+  "graduation-cap",
+  "plane",
+  "gamepad-2",
+] as const;
+
+export interface TransactionCategory {
+  id: string;
+  kind: "expense" | "income";
+  name: string;
+  icon: CategoryIconName;
+  color: string;
+  created_at: string;
+}
+
+export function parseCategoryIconName(raw: string | null | undefined): CategoryIconName {
+  if (raw && (CATEGORY_ICON_NAMES as readonly string[]).includes(raw)) {
+    return raw as CategoryIconName;
+  }
+  return "shopping-cart";
+}
+
+export function mapTransactionCategoryRow(
+  row: Record<string, unknown>
+): TransactionCategory {
+  return {
+    id: String(row.id),
+    kind: row.kind === "income" ? "income" : "expense",
+    name: String(row.name ?? "").trim(),
+    icon: parseCategoryIconName(row.icon ? String(row.icon) : null),
+    color: String(row.color ?? "#234E6B"),
+    created_at: String(row.created_at ?? ""),
+  };
+}

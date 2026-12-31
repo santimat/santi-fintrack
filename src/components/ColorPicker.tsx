@@ -277,7 +277,7 @@ export function ColorPicker({
         <div
           role="dialog"
           aria-label="Selector de color libre"
-          className="animate-grow-up rounded-2xl bg-background border border-border p-3.5 shadow-sm space-y-3"
+          className="animate-grow-up rounded-[var(--radius-md)] bg-glass-subtle backdrop-blur-xl border border-border p-3.5 shadow-[var(--glass-shadow-md),inset_0_1px_0_var(--glass-inset)] space-y-3"
         >
           {/* Área de saturación y brillo */}
           <div
@@ -357,14 +357,14 @@ export function ColorPicker({
                 onChange={(e) => handleHexInputChange(e.target.value)}
                 onBlur={() => setHexDraft(null)}
                 placeholder="#2E2A28"
-                className="h-8 w-24 px-2.5 rounded-lg bg-surface border border-border text-xs font-mono uppercase text-foreground focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
+                className="h-8 w-24 px-2.5 rounded-[var(--radius-sm)] bg-glass-strong border border-border text-xs font-mono uppercase text-foreground focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
               />
             </div>
 
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="h-8 px-3 rounded-lg bg-pill text-xs font-semibold text-foreground hover:bg-border transition-colors cursor-pointer"
+              className="h-8 px-3 rounded-[var(--radius-sm)] bg-pill text-xs font-semibold text-foreground hover:bg-border transition-colors cursor-pointer"
             >
               Listo
             </button>

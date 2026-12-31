@@ -1,16 +1,17 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import {
   Bell,
   CalendarClock,
   CheckCircle2,
+  ChevronLeft,
   Clock,
   Pause,
   Pencil,
   Play,
   Plus,
-  SkipForward,
   Trash2,
 } from "lucide-react";
 import {
@@ -25,6 +26,9 @@ import {
 } from "@/components/HeaderActionContext";
 import { ConfirmScheduledIncomeModal } from "@/components/scheduled-incomes/ConfirmScheduledIncomeModal";
 import { ScheduledIncomeFormModal } from "@/components/scheduled-incomes/ScheduledIncomeFormModal";
+import { FilterPill } from "@/components/ui/FilterPill";
+import { GlassButton } from "@/components/ui/GlassButton";
+import { PendingActionRow } from "@/components/ui/PendingActionRow";
 import { formatCurrency, formatDate, formatUsd } from "@/lib/format";
 import {
   collectPendingScheduledIncomes,
@@ -35,6 +39,7 @@ import {
   type ScheduledIncomeDueItem,
   type ScheduledIncomeOccurrence,
 } from "@/lib/scheduled-incomes";
+import { getMonthLabel } from "@/lib/transactions";
 import type { Reserve, Wallet } from "@/lib/wallets";
 
 interface ScheduledIncomesViewProps {
@@ -45,6 +50,8 @@ interface ScheduledIncomesViewProps {
   existingIncomeTags: string[];
   todayIso: string;
 }
+
+type RuleFilter = "all" | "active" | "paused";
 
 function formatMoney(amount: number, currency: "ARS" | "USD"): string {
   return currency === "USD" ? formatUsd(amount) : formatCurrency(amount);
@@ -58,6 +65,7 @@ export function ScheduledIncomesView({
   existingIncomeTags,
   todayIso,
 }: ScheduledIncomesViewProps) {
+  const [filter, setFilter] = useState<RuleFilter>("all");
   const [formOpen, setFormOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const [editingIncome, setEditingIncome] = useState<ScheduledIncome | null>(
@@ -94,6 +102,9 @@ export function ScheduledIncomesView({
   useHeaderBack({ href: "/", label: "Inicio" });
   useHeaderAction({ label: "Nuevo", onClick: openCreate });
 
+  const currentMonthPrefix = todayIso.slice(0, 7);
+  const currentMonthLabel = getMonthLabel(currentMonthPrefix);
+
   const walletsById = useMemo(
     () => new Map(wallets.map((w) => [w.id, w])),
     [wallets]
@@ -126,18 +137,75 @@ export function ScheduledIncomesView({
     [computedStates]
   );
 
-  const pendingTotals = useMemo(() => {
-    let ars = 0;
-    let usd = 0;
+  const summary = useMemo(() => {
+    let pendingArs = 0;
+    let pendingUsd = 0;
+    let dueTodayCount = 0;
+    let overdueCount = 0;
+
     for (const item of pendingItems) {
       if (item.scheduledIncome.currency === "USD") {
-        usd += item.scheduledIncome.amount;
+        pendingUsd += item.scheduledIncome.amount;
       } else {
-        ars += item.scheduledIncome.amount;
+        pendingArs += item.scheduledIncome.amount;
       }
+      if (item.daysUntilExpected === 0) dueTodayCount += 1;
+      else overdueCount += 1;
     }
-    return { ars, usd };
-  }, [pendingItems]);
+
+    let confirmedMonthArs = 0;
+    let confirmedMonthUsd = 0;
+    const incomesById = new Map(scheduledIncomes.map((inc) => [inc.id, inc]));
+    for (const occ of occurrences) {
+      if (occ.status !== "confirmed") continue;
+      if (!occ.expected_date.startsWith(currentMonthPrefix)) continue;
+      const inc = incomesById.get(occ.scheduled_income_id);
+      if (!inc) continue;
+      if (inc.currency === "USD") confirmedMonthUsd += inc.amount;
+      else confirmedMonthArs += inc.amount;
+    }
+
+    const totalMonthArs = confirmedMonthArs + pendingArs;
+    const totalMonthUsd = confirmedMonthUsd + pendingUsd;
+    const confirmedPct =
+      totalMonthArs > 0
+        ? Math.round((confirmedMonthArs / totalMonthArs) * 1000) / 10
+        : totalMonthUsd > 0
+          ? Math.round((confirmedMonthUsd / totalMonthUsd) * 1000) / 10
+          : 0;
+    const pendingPct =
+      totalMonthArs > 0 || totalMonthUsd > 0
+        ? Math.max(0, Math.round((100 - confirmedPct) * 10) / 10)
+        : 0;
+
+    const remindersCount = activeStates.filter(
+      (s) => s.income.reminder_enabled
+    ).length;
+
+    return {
+      pendingArs,
+      pendingUsd,
+      dueTodayCount,
+      overdueCount,
+      confirmedMonthArs,
+      confirmedMonthUsd,
+      totalMonthArs,
+      totalMonthUsd,
+      confirmedPct,
+      pendingPct,
+      remindersCount,
+    };
+  }, [
+    pendingItems,
+    scheduledIncomes,
+    occurrences,
+    currentMonthPrefix,
+    activeStates,
+  ]);
+
+  const showActiveSection = filter === "all" || filter === "active";
+  const showInactiveSection =
+    (filter === "all" || filter === "paused") && inactiveStates.length > 0;
 
   function handleToggleActive(income: ScheduledIncome) {
     setActionError(null);
@@ -178,78 +246,215 @@ export function ScheduledIncomesView({
   }
 
   return (
-    <div className="space-y-6">
-      {/* Encabezado y resumen */}
-      <section className="rounded-2xl bg-surface border border-border p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold text-foreground tracking-tight">
-              Ingresos programados
-            </h1>
-            <p className="text-xs sm:text-sm text-muted mt-0.5">
-              Becas, sueldos y cobros esperados. Solo impactan tus saldos cuando
-              confirmás que ingresó el dinero.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={openCreate}
-            className="hidden sm:inline-flex h-9 px-3.5 rounded-xl bg-foreground text-background text-xs font-semibold items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer shrink-0"
+    <div className="space-y-4 sm:space-y-[22px] animate-glass-reveal">
+      {/* Breadcrumb + Header (Desktop) */}
+      <header className="hidden sm:flex flex-col gap-2.5 pt-0.5">
+        <div className="flex items-center gap-2 text-[12px] text-muted">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1 font-semibold text-muted hover:text-foreground px-2.5 py-1 pl-[7px] rounded-full bg-glass-subtle border border-glass-border shadow-[0_2px_8px_rgba(54,44,38,0.06)] transition-colors no-underline"
           >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Nuevo ingreso</span>
-          </button>
+            <ChevronLeft className="h-[13px] w-[13px]" strokeWidth={2.2} />
+            <span>Inicio</span>
+          </Link>
+          <span>/</span>
+          <span className="font-semibold text-foreground">
+            Ingresos programados
+          </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
-          <div className="rounded-xl bg-background border border-border/80 px-3 py-2.5">
-            <p className="text-[11px] font-medium text-muted">
-              Cobros pendientes
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-[26px] font-bold tracking-[-0.025em] leading-[1.15] text-foreground">
+              Ingresos programados
+            </h1>
+            <p className="mt-1 text-[13px] text-muted max-w-[600px]">
+              Sueldos, becas y cobros esperados · {currentMonthLabel}. Solo
+              impactan tus saldos cuando confirmás que ingresó el dinero.
             </p>
-            <p className="text-base font-bold text-foreground tabular-nums mt-0.5">
-              {pendingItems.length}
+          </div>
+          <GlassButton
+            tone="primary"
+            size="md"
+            onClick={openCreate}
+            icon={<Plus className="h-4 w-4" strokeWidth={2.4} />}
+            label="Nuevo ingreso"
+          />
+        </div>
+      </header>
+
+      {/* Hero Summary Glass Panel */}
+      <section
+        aria-label="Resumen mensual"
+        className="glass-panel rounded-[var(--radius-xl)] p-3 sm:p-3 grid grid-cols-1 lg:grid-cols-[1.35fr_1fr_1fr] gap-3 items-stretch"
+      >
+        {/* Total mensual estimado */}
+        <div className="flex flex-col justify-between p-1 sm:p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-[12px] font-semibold uppercase tracking-[0.06em] text-muted">
+              Total mensual estimado
+            </span>
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 sm:py-1 rounded-full bg-income-soft text-income font-mono text-[11px] sm:text-[12px] font-bold tabular-nums shrink-0">
+              + {formatUsd(summary.totalMonthUsd)}
+            </span>
+          </div>
+
+          <div className="my-2 sm:my-2.5">
+            <div className="font-mono text-[30px] sm:text-[38px] font-bold tracking-[-0.04em] leading-[1.05] tabular-nums text-income">
+              {formatCurrency(summary.totalMonthArs)}
+            </div>
+            <p className="mt-1 text-[11px] text-muted sm:hidden">
+              {activeStates.length}{" "}
+              {activeStates.length === 1 ? "activo" : "activos"} ·{" "}
+              {summary.dueTodayCount}{" "}
+              {summary.dueTodayCount === 1 ? "cobro hoy" : "cobros hoy"} ·{" "}
+              {pendingItems.length} pend.
             </p>
           </div>
 
-          <div className="rounded-xl bg-background border border-border/80 px-3 py-2.5">
-            <p className="text-[11px] font-medium text-muted">
-              Pendiente de confirmar
-            </p>
-            <p className="text-base font-bold text-income tabular-nums mt-0.5 truncate">
-              {pendingTotals.ars > 0 || pendingTotals.usd === 0
-                ? formatCurrency(pendingTotals.ars)
-                : formatUsd(pendingTotals.usd)}
-              {pendingTotals.ars > 0 && pendingTotals.usd > 0
-                ? ` + ${formatUsd(pendingTotals.usd)}`
-                : ""}
-            </p>
+          <div className="hidden sm:block">
+            <div className="h-1.5 rounded-full bg-pill overflow-hidden flex gap-0.5">
+              {summary.confirmedPct > 0 ? (
+                <div
+                  className="bg-income rounded-full transition-all duration-300"
+                  style={{ width: `${summary.confirmedPct}%` }}
+                />
+              ) : null}
+              {summary.pendingPct > 0 ? (
+                <div
+                  className="bg-warning rounded-full transition-all duration-300"
+                  style={{ width: `${summary.pendingPct}%` }}
+                />
+              ) : null}
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2 text-[12px] text-muted tabular-nums">
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <span className="h-[7px] w-[7px] rounded-full bg-income shrink-0" />
+                <span>
+                  Confirmado{" "}
+                  <strong className="font-mono text-foreground font-semibold">
+                    {formatCurrency(summary.confirmedMonthArs)}
+                  </strong>
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <span className="h-[7px] w-[7px] rounded-full bg-warning shrink-0" />
+                <span>
+                  Por confirmar{" "}
+                  <strong className="font-mono text-warning font-semibold">
+                    {formatCurrency(summary.pendingArs)}
+                  </strong>
+                </span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* KPI Cards Row (2-col on mobile, separate grid items on desktop) */}
+        <div className="grid grid-cols-2 lg:contents gap-2.5">
+          {/* Programados activos */}
+          <div className="glass-well rounded-[14px] sm:rounded-[var(--radius-md)] p-3 sm:p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] sm:text-[12px] font-semibold uppercase tracking-[0.05em] text-muted">
+                Programados activos
+              </span>
+              <span className="hidden sm:inline-flex h-8 w-8 rounded-full bg-income-soft text-income items-center justify-center shrink-0">
+                <CalendarClock className="h-4 w-4" strokeWidth={2.1} />
+              </span>
+            </div>
+            <div className="mt-1.5 sm:my-3">
+              <div className="font-mono text-[17px] sm:text-[28px] font-bold tracking-[-0.03em] leading-tight text-foreground tabular-nums">
+                {activeStates.length}
+                <span className="sm:hidden font-sans font-semibold text-[13px] ml-1">
+                  {activeStates.length === 1 ? "activo" : "activos"}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[11px] sm:text-[12px] text-muted">
+                {inactiveStates.length > 0
+                  ? `+ ${inactiveStates.length} ${
+                      inactiveStates.length === 1
+                        ? "pausado o fin."
+                        : "pausados o fin."
+                    }`
+                  : "Todos activos"}
+              </div>
+            </div>
+            <div className="hidden sm:block text-[12px] text-muted">
+              {summary.remindersCount > 0
+                ? `${summary.remindersCount} con aviso el día de cobro`
+                : "Sin avisos activos"}
+            </div>
           </div>
 
-          <div className="col-span-2 sm:col-span-1 rounded-xl bg-background border border-border/80 px-3 py-2.5">
-            <p className="text-[11px] font-medium text-muted">
-              Programados activos
-            </p>
-            <p className="text-base font-bold text-foreground tabular-nums mt-0.5">
-              {activeStates.length}
-            </p>
+          {/* Pendientes este mes */}
+          <div className="glass-well rounded-[14px] sm:rounded-[var(--radius-md)] p-3 sm:p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] sm:text-[12px] font-semibold uppercase tracking-[0.05em] text-muted">
+                Pendientes
+              </span>
+              <span className="hidden sm:inline-flex h-8 w-8 rounded-full bg-warning-soft text-warning items-center justify-center shrink-0">
+                <Clock className="h-4 w-4" strokeWidth={2.1} />
+              </span>
+            </div>
+            <div className="mt-1.5 sm:my-3">
+              <div className="hidden sm:block font-mono text-[28px] font-bold tracking-[-0.03em] leading-tight text-warning tabular-nums">
+                {pendingItems.length}
+              </div>
+              <div className="font-mono text-[17px] sm:text-[12px] font-bold sm:font-semibold text-warning tabular-nums sm:mt-0.5 truncate">
+                {summary.pendingArs > 0 || summary.pendingUsd === 0
+                  ? `+${formatCurrency(summary.pendingArs)}`
+                  : `+${formatUsd(summary.pendingUsd)}`}
+                {summary.pendingArs > 0 && summary.pendingUsd > 0
+                  ? ` + ${formatUsd(summary.pendingUsd)}`
+                  : ""}
+              </div>
+              <div className="mt-0.5 text-[11px] text-muted sm:hidden">
+                {pendingItems.length}{" "}
+                {pendingItems.length === 1 ? "por confirmar" : "por confirmar"}
+              </div>
+            </div>
+            <div className="hidden sm:block text-[12px] text-muted">
+              {pendingItems.length === 0
+                ? "Todo al día"
+                : summary.overdueCount > 0
+                  ? `${summary.overdueCount} ${
+                      summary.overdueCount === 1 ? "atrasado" : "atrasados"
+                    }${
+                      summary.dueTodayCount > 0
+                        ? ` · ${summary.dueTodayCount} hoy`
+                        : ""
+                    }`
+                  : `${summary.dueTodayCount} ${
+                      summary.dueTodayCount === 1
+                        ? "cobro estimado hoy"
+                        : "cobros estimados hoy"
+                    }`}
+            </div>
           </div>
         </div>
       </section>
 
       {actionError ? (
-        <div className="rounded-xl bg-brand-red-soft border border-brand-red/20 px-4 py-3 text-xs text-brand-red">
+        <div className="rounded-[14px] bg-brand-red-soft border border-brand-red/20 px-4 py-3 text-xs font-medium text-brand-red">
           {actionError}
         </div>
       ) : null}
 
-      {/* Sección 1: Cobros pendientes de confirmar */}
+      {/* Sección 1: Pendientes de confirmar */}
       {pendingItems.length > 0 ? (
-        <section aria-label="Cobros pendientes" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-              <Clock className="h-4 w-4 text-warning" />
-              <span>Cobros pendientes de confirmar ({pendingItems.length})</span>
-            </h2>
+        <section aria-label="Pendientes de confirmar" className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center gap-2">
+              <h2 className="text-[14px] sm:text-[15px] font-bold tracking-[-0.015em] text-foreground">
+                Pendientes de confirmar
+              </h2>
+              <span className="font-mono text-[10px] sm:text-[11px] font-bold px-2 py-0.5 rounded-full bg-warning-soft text-warning tabular-nums">
+                {pendingItems.length}
+              </span>
+            </div>
+            <span className="text-[11px] sm:text-[12px] text-muted">
+              No impactan tus saldos hasta confirmar
+            </span>
           </div>
 
           <div className="space-y-2.5">
@@ -262,313 +467,380 @@ export function ScheduledIncomesView({
                 ? reservesById.get(inc.reserve_id)
                 : null;
               const overdueDays = Math.abs(item.daysUntilExpected);
+              const badge =
+                overdueDays === 0
+                  ? "Estimado hoy"
+                  : `Atrasado ${overdueDays} ${
+                      overdueDays === 1 ? "día" : "días"
+                    }`;
+              const metaParts = [
+                item.periodLabel,
+                wallet ? wallet.name : `Estimado ${formatDate(item.expectedDate)}`,
+                reserve ? reserve.name : wallet ? "Saldo disponible" : null,
+              ].filter(Boolean);
 
               return (
-                <div
+                <PendingActionRow
                   key={`pending-${inc.id}-${item.occurrenceIndex}`}
-                  className="rounded-2xl bg-surface border border-warning/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-semibold text-foreground truncate">
-                        {inc.name}
-                      </p>
-                      {inc.category ? (
-                        <span className="px-2 py-0.5 rounded-md bg-pill text-[11px] font-medium text-muted">
-                          {inc.category}
-                        </span>
-                      ) : null}
-                      <span className="px-2 py-0.5 rounded-md bg-warning-soft text-warning text-[11px] font-semibold">
-                        {overdueDays === 0
-                          ? "Estimado hoy"
-                          : `Atrasado ${overdueDays} ${overdueDays === 1 ? "día" : "días"}`}
-                      </span>
-                    </div>
-
-                    <p className="text-xs text-muted">
-                      {item.periodLabel} · Fecha estimada:{" "}
-                      <span className="font-medium text-foreground">
-                        {formatDate(item.expectedDate)}
-                      </span>
-                      {wallet ? ` · ${wallet.name}` : ""}
-                      {reserve ? ` (${reserve.name})` : ""}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                    <span className="text-sm font-bold text-income tabular-nums mr-1">
-                      +{formatMoney(inc.amount, inc.currency)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSkippingItem(item)}
-                      disabled={isPending}
-                      className="h-9 px-2.5 rounded-xl border border-border bg-background text-xs font-medium text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                      title="Omitir este cobro"
-                    >
-                      <SkipForward className="h-3.5 w-3.5" />
-                      <span>Omitir</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openConfirm(item)}
-                      disabled={isPending}
-                      className="h-9 px-3 rounded-xl bg-income text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Confirmar</span>
-                    </button>
-                  </div>
-                </div>
+                  tone="warning"
+                  icon={<Clock className="h-4 w-4" strokeWidth={2.1} />}
+                  title={inc.name}
+                  badge={badge}
+                  meta={metaParts.join(" · ")}
+                  amount={`+${formatMoney(inc.amount, inc.currency)}`}
+                  skipLabel="Omitir"
+                  confirmLabel="Confirmar"
+                  onSkip={() => setSkippingItem(item)}
+                  onConfirm={() => openConfirm(item)}
+                  loading={isPending}
+                  className="border-warning/35"
+                />
               );
             })}
           </div>
         </section>
       ) : null}
 
-      {/* Sección 2: Ingresos programados activos */}
-      <section aria-label="Ingresos programados activos" className="space-y-3">
-        <h2 className="text-sm font-semibold text-foreground">
-          Ingresos programados activos
-        </h2>
-
-        {activeStates.length === 0 ? (
-          <div className="rounded-2xl bg-surface border border-dashed border-border p-8 text-center space-y-3">
-            <div className="mx-auto h-11 w-11 rounded-2xl bg-pill flex items-center justify-center text-muted">
-              <CalendarClock className="h-5 w-5" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-semibold text-foreground">
-                Todavía no tenés ingresos programados
-              </p>
-              <p className="text-xs text-muted max-w-sm mx-auto">
-                Cargá tus becas, sueldos o cobros esperados con su fecha
-                estimada. Al llegar el día aparecerán en Inicio para que
-                confirmes cuando realmente entre el dinero.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex h-10 px-4 rounded-xl bg-foreground text-background text-xs font-semibold items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Crear ingreso programado</span>
-            </button>
+      {/* Sección 2: Reglas configuradas + Filtros */}
+      <section
+        aria-label="Reglas de ingresos programados"
+        className="space-y-3.5"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-0.5">
+          <h2 className="text-[15px] font-bold tracking-[-0.015em] text-foreground hidden sm:block">
+            Reglas configuradas
+          </h2>
+          <div className="flex items-center gap-2 flex-wrap">
+            <FilterPill
+              active={filter === "all"}
+              label="Todos"
+              count={computedStates.length}
+              onClick={() => setFilter("all")}
+            />
+            <FilterPill
+              active={filter === "active"}
+              label="Activos"
+              count={activeStates.length}
+              onClick={() => setFilter("active")}
+            />
+            <FilterPill
+              active={filter === "paused"}
+              label="Pausados"
+              count={inactiveStates.length}
+              onClick={() => setFilter("paused")}
+            />
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {activeStates.map((state) => {
-              const { income, nextUpcoming, confirmedCount, pending } = state;
-              const wallet = income.wallet_id
-                ? walletsById.get(income.wallet_id)
-                : null;
-              const reserve = income.reserve_id
-                ? reservesById.get(income.reserve_id)
-                : null;
+        </div>
 
-              return (
-                <div
-                  key={income.id}
-                  className="rounded-2xl bg-surface border border-border p-4 flex flex-col justify-between gap-3"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <h3 className="text-sm font-semibold text-foreground truncate">
-                            {income.name}
-                          </h3>
-                          {income.category ? (
-                            <span className="px-2 py-0.5 rounded-md bg-pill text-[11px] font-medium text-muted">
-                              {income.category}
+        {showActiveSection ? (
+          activeStates.length === 0 ? (
+            <div className="glass-panel rounded-[var(--radius-lg)] p-8 text-center space-y-3">
+              <div className="mx-auto h-11 w-11 rounded-[14px] bg-pill flex items-center justify-center text-muted">
+                <CalendarClock className="h-5 w-5" strokeWidth={2} />
+              </div>
+              <div className="space-y-1">
+                <p className="text-[14px] font-bold text-foreground">
+                  Todavía no tenés ingresos programados activos
+                </p>
+                <p className="text-[12px] text-muted max-w-sm mx-auto leading-relaxed">
+                  Cargá tus becas, sueldos o cobros esperados con su fecha
+                  estimada. Al llegar el día aparecerán en Inicio para que
+                  confirmes cuando realmente entre el dinero.
+                </p>
+              </div>
+              <GlassButton
+                tone="primary"
+                size="md"
+                onClick={openCreate}
+                icon={<Plus className="h-4 w-4" strokeWidth={2.4} />}
+                label="Crear ingreso programado"
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-stretch">
+              {activeStates.map((state) => {
+                const { income, nextUpcoming, confirmedCount, pending } = state;
+                const wallet = income.wallet_id
+                  ? walletsById.get(income.wallet_id)
+                  : null;
+                const reserve = income.reserve_id
+                  ? reservesById.get(income.reserve_id)
+                  : null;
+                const firstPending = pending[0] ?? null;
+
+                return (
+                  <article
+                    key={income.id}
+                    className="glass-panel rounded-[var(--radius-lg)] p-4 sm:p-[18px] flex flex-col justify-between gap-3.5"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-[7px] flex-wrap">
+                            <h3 className="text-[15px] font-bold tracking-[-0.015em] text-foreground truncate">
+                              {income.name}
+                            </h3>
+                            {income.category ? (
+                              <span className="inline-flex items-center px-[9px] py-[3px] rounded-full bg-pill text-muted text-[11px] font-semibold leading-tight">
+                                {income.category}
+                              </span>
+                            ) : null}
+                            {pending.length > 0 ? (
+                              <span className="inline-flex items-center px-[9px] py-[3px] rounded-full bg-warning-soft text-warning text-[11px] font-semibold leading-tight">
+                                {pending.length} pend.
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-[9px] py-[3px] rounded-full bg-income-soft text-income text-[11px] font-semibold leading-tight">
+                                Activo
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[12px] text-muted mt-1">
+                            {formatFrequencyLabel(
+                              income.frequency_unit,
+                              income.frequency_interval
+                            )}
+                            {income.total_occurrences &&
+                            income.frequency_unit !== "once"
+                              ? ` · ${confirmedCount}/${income.total_occurrences} cobrados`
+                              : confirmedCount > 0
+                                ? ` · ${confirmedCount} ${
+                                    confirmedCount === 1 ? "cobrado" : "cobrados"
+                                  }`
+                                : ""}
+                          </p>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <div className="font-mono text-[16px] sm:text-[17px] font-bold text-income tabular-nums">
+                            +{formatMoney(income.amount, income.currency)}
+                          </div>
+                          {income.reminder_enabled ? (
+                            <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted">
+                              <Bell className="h-[11px] w-[11px]" strokeWidth={2.1} />
+                              <span>Aviso activo</span>
                             </span>
                           ) : null}
                         </div>
-                        <p className="text-xs text-muted mt-0.5">
-                          {formatFrequencyLabel(
-                            income.frequency_unit,
-                            income.frequency_interval
-                          )}
-                          {income.total_occurrences &&
-                          income.frequency_unit !== "once"
-                            ? ` · ${confirmedCount}/${income.total_occurrences} cobrados`
-                            : confirmedCount > 0
-                              ? ` · ${confirmedCount} ${confirmedCount === 1 ? "cobrado" : "cobrados"}`
-                              : ""}
-                        </p>
                       </div>
 
-                      <div className="text-right shrink-0">
-                        <p className="text-sm font-bold text-income tabular-nums">
-                          +{formatMoney(income.amount, income.currency)}
-                        </p>
-                        {income.reminder_enabled ? (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-muted">
-                            <Bell className="h-3 w-3" />
-                            <span>Aviso activo</span>
+                      <div className="flex items-center gap-2 text-[12px] text-muted">
+                        <span>Destino:</span>
+                        {wallet ? (
+                          <span className="inline-flex items-center gap-1.5 text-foreground font-semibold truncate">
+                            <span
+                              className="h-[7px] w-[7px] rounded-full shrink-0"
+                              style={{
+                                backgroundColor:
+                                  wallet.color || "var(--brand-red)",
+                              }}
+                            />
+                            <span className="truncate">
+                              {wallet.name}
+                              {reserve
+                                ? ` · ${reserve.name}`
+                                : " · Saldo disponible"}
+                            </span>
                           </span>
-                        ) : null}
+                        ) : (
+                          <span className="font-medium">
+                            elegir al confirmar
+                          </span>
+                        )}
                       </div>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                      {wallet ? (
-                        <span>
-                          Destino:{" "}
-                          <span className="text-foreground font-medium">
-                            {wallet.name}
-                            {reserve ? ` · ${reserve.name}` : ""}
-                          </span>
-                        </span>
-                      ) : (
-                        <span>Destino: elegir al confirmar</span>
-                      )}
-                    </div>
-
-                    {nextUpcoming ? (
-                      <div className="rounded-xl bg-background border border-border/80 px-3 py-2 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-[11px] text-muted">
-                            Próximo cobro estimado
-                          </p>
-                          <p className="text-xs font-semibold text-foreground truncate">
-                            {formatDate(nextUpcoming.expectedDate)} ·{" "}
-                            {nextUpcoming.periodLabel}
-                          </p>
+                      {firstPending ? (
+                        <div className="glass-well rounded-[14px] border-warning/35 px-3 py-2.5 flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-semibold text-warning">
+                              {firstPending.daysUntilExpected === 0
+                                ? "Cobro estimado hoy"
+                                : pending.length === 1
+                                  ? "1 cobro pendiente"
+                                  : `${pending.length} cobros pendientes`}
+                            </div>
+                            <div className="text-[13px] font-semibold text-foreground truncate mt-0.5">
+                              {formatDate(firstPending.expectedDate)} ·{" "}
+                              {firstPending.periodLabel}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openConfirm(firstPending)}
+                            disabled={isPending}
+                            className="h-8 px-3 rounded-[var(--radius-sm)] bg-income text-white text-[12px] font-semibold shadow-[0_4px_12px_rgba(30,107,69,0.22)] hover:opacity-92 transition-all cursor-pointer shrink-0 disabled:opacity-50"
+                          >
+                            Confirmar ahora
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => openConfirm(nextUpcoming)}
-                          disabled={isPending}
-                          className="h-8 px-2.5 rounded-lg bg-pill text-foreground text-[11px] font-semibold hover:bg-border transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-                        >
-                          Confirmar anticipado
-                        </button>
-                      </div>
-                    ) : pending.length > 0 ? (
-                      <p className="text-xs text-warning font-medium">
-                        Tiene {pending.length}{" "}
-                        {pending.length === 1
-                          ? "cobro pendiente"
-                          : "cobros pendientes"}{" "}
-                        arriba.
-                      </p>
-                    ) : null}
-                  </div>
+                      ) : nextUpcoming ? (
+                        <div className="glass-well rounded-[14px] px-3 py-2.5 flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-[11px] text-muted">
+                              Próximo cobro estimado
+                            </div>
+                            <div className="text-[13px] font-semibold text-foreground truncate mt-0.5">
+                              {formatDate(nextUpcoming.expectedDate)} ·{" "}
+                              {nextUpcoming.periodLabel}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openConfirm(nextUpcoming)}
+                            disabled={isPending}
+                            className="h-8 px-3 rounded-[var(--radius-sm)] bg-pill text-foreground text-[12px] font-semibold hover:bg-border transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                          >
+                            Confirmar anticipado
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
 
-                  <div className="flex items-center justify-end gap-1 pt-2 border-t border-border/60">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(income)}
-                      disabled={isPending}
-                      className="h-8 px-2.5 rounded-lg text-xs font-medium text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      <span>Editar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleToggleActive(income)}
-                      disabled={isPending}
-                      className="h-8 px-2.5 rounded-lg text-xs font-medium text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Pause className="h-3.5 w-3.5" />
-                      <span>Pausar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingIncome(income)}
-                      disabled={isPending}
-                      className="h-8 px-2.5 rounded-lg text-xs font-medium text-muted hover:text-brand-red hover:bg-brand-red-soft inline-flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Eliminar</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                    <div className="flex items-center justify-end gap-1 pt-2.5 border-t border-[var(--glass-divider)]">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(income)}
+                        disabled={isPending}
+                        className="h-8 px-2.5 rounded-[var(--radius-sm)] text-[12px] font-medium text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Pencil className="h-[13px] w-[13px]" strokeWidth={2} />
+                        <span>Editar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(income)}
+                        disabled={isPending}
+                        className="h-8 px-2.5 rounded-[var(--radius-sm)] text-[12px] font-medium text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <Pause className="h-[13px] w-[13px]" strokeWidth={2} />
+                        <span>Pausar</span>
+                      </button>
+                      <GlassButton
+                        tone="danger"
+                        size="sm"
+                        onClick={() => setDeletingIncome(income)}
+                        disabled={isPending}
+                        icon={
+                          <Trash2 className="h-[13px] w-[13px]" strokeWidth={2} />
+                        }
+                        label="Eliminar"
+                        className="!h-8 !px-3 !rounded-[var(--radius-sm)]"
+                      />
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )
+        ) : null}
       </section>
 
       {/* Sección 3: Pausados y finalizados */}
-      {inactiveStates.length > 0 ? (
-        <section aria-label="Pausados y finalizados" className="space-y-3">
-          <h2 className="text-sm font-semibold text-muted">
-            Pausados y finalizados ({inactiveStates.length})
-          </h2>
+      {showInactiveSection ? (
+        <section
+          aria-label="Pausados y finalizados"
+          className="space-y-2.5"
+        >
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-[14px] font-bold tracking-[-0.015em] text-muted">
+              Pausados y finalizados ({inactiveStates.length})
+            </h2>
+          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="space-y-2.5">
             {inactiveStates.map((state) => {
               const { income, isCompleted, confirmedCount } = state;
+              const wallet = income.wallet_id
+                ? walletsById.get(income.wallet_id)
+                : null;
+
               return (
-                <div
+                <article
                   key={income.id}
-                  className="rounded-2xl bg-surface/60 border border-border/70 p-4 flex flex-col justify-between gap-3 opacity-80"
+                  className="glass-well rounded-[var(--radius-lg)] p-4 sm:px-[18px] sm:py-4 opacity-85 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex items-center gap-3">
+                    <span className="h-[38px] w-[38px] rounded-[12px] bg-pill text-muted inline-flex items-center justify-center shrink-0">
+                      {isCompleted ? (
+                        <CheckCircle2 className="h-[17px] w-[17px]" strokeWidth={2} />
+                      ) : (
+                        <Pause className="h-[17px] w-[17px]" strokeWidth={2} />
+                      )}
+                    </span>
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="text-sm font-semibold text-foreground truncate">
+                      <div className="flex items-center gap-[7px] flex-wrap">
+                        <h3 className="text-[14px] font-bold text-foreground truncate">
                           {income.name}
                         </h3>
-                        <span className="px-2 py-0.5 rounded-md bg-pill text-[11px] font-medium text-muted">
+                        <span className="inline-flex items-center px-[9px] py-[2px] rounded-full bg-pill text-muted text-[11px] font-semibold">
                           {isCompleted ? "Finalizado" : "Pausado"}
                         </span>
+                        {income.category ? (
+                          <span className="inline-flex items-center px-[9px] py-[2px] rounded-full bg-glass-strong text-muted text-[11px] font-semibold">
+                            {income.category}
+                          </span>
+                        ) : null}
                       </div>
-                      <p className="text-xs text-muted mt-0.5">
+                      <p className="text-[12px] text-muted mt-0.5 truncate">
                         {formatFrequencyLabel(
                           income.frequency_unit,
                           income.frequency_interval
                         )}
                         {" · "}
-                        {confirmedCount}{" "}
-                        {confirmedCount === 1 ? "cobrado" : "cobrados"}
+                        {income.total_occurrences &&
+                        income.frequency_unit !== "once"
+                          ? `${confirmedCount}/${income.total_occurrences} cobrados`
+                          : `${confirmedCount} ${
+                              confirmedCount === 1 ? "cobrado" : "cobrados"
+                            }`}
+                        {wallet ? ` · ${wallet.name}` : ""}
                       </p>
                     </div>
-                    <span className="text-sm font-semibold text-muted tabular-nums shrink-0">
-                      {formatMoney(income.amount, income.currency)}
-                    </span>
                   </div>
 
-                  <div className="flex items-center justify-end gap-1 pt-2 border-t border-border/50">
-                    {!isCompleted ? (
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[var(--glass-divider)]">
+                    <span className="font-mono text-[14px] sm:text-[15px] font-bold text-muted tabular-nums">
+                      +{formatMoney(income.amount, income.currency)}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {!isCompleted ? (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(income)}
+                          disabled={isPending}
+                          className="h-8 px-3 rounded-[var(--radius-sm)] bg-pill text-foreground text-[12px] font-semibold hover:bg-border inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Play className="h-3 w-3" strokeWidth={2.2} />
+                          <span>Reactivar</span>
+                        </button>
+                      ) : null}
                       <button
                         type="button"
-                        onClick={() => handleToggleActive(income)}
+                        onClick={() => openEdit(income)}
                         disabled={isPending}
-                        className="h-8 px-2.5 rounded-lg text-xs font-medium text-foreground hover:bg-pill inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        className="h-8 px-2.5 rounded-[var(--radius-sm)] text-[12px] font-medium text-muted hover:text-foreground hover:bg-pill transition-colors cursor-pointer disabled:opacity-50"
                       >
-                        <Play className="h-3.5 w-3.5" />
-                        <span>Reactivar</span>
+                        Editar
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => openEdit(income)}
-                      disabled={isPending}
-                      className="h-8 px-2.5 rounded-lg text-xs font-medium text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      <span>Editar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeletingIncome(income)}
-                      disabled={isPending}
-                      className="h-8 px-2.5 rounded-lg text-xs font-medium text-muted hover:text-brand-red hover:bg-brand-red-soft inline-flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Eliminar</span>
-                    </button>
+                      <GlassButton
+                        tone="danger"
+                        size="sm"
+                        onClick={() => setDeletingIncome(income)}
+                        disabled={isPending}
+                        label="Eliminar"
+                        className="!h-8 !px-3 !rounded-[var(--radius-sm)]"
+                      />
+                    </div>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
         </section>
+      ) : filter === "paused" && inactiveStates.length === 0 ? (
+        <div className="glass-well rounded-[var(--radius-lg)] p-6 text-center text-[13px] text-muted">
+          No tenés ingresos programados pausados ni finalizados.
+        </div>
       ) : null}
 
       <ScheduledIncomeFormModal
@@ -594,13 +866,35 @@ export function ScheduledIncomesView({
       <ConfirmDialog
         open={Boolean(skippingItem)}
         title="Omitir este cobro"
+        subtitle="No impactará en tu saldo ni historial."
         description={
           skippingItem
             ? `Se descartará el cobro de "${skippingItem.scheduledIncome.name}" (${skippingItem.periodLabel}) sin crear ningún ingreso. Los cobros futuros no se verán afectados.`
             : ""
         }
+        preview={
+          skippingItem ? (
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-foreground truncate">
+                  {skippingItem.scheduledIncome.name}
+                </p>
+                <p className="text-[11px] text-muted mt-0.5">
+                  {skippingItem.periodLabel} ·{" "}
+                  {formatDate(skippingItem.expectedDate)}
+                </p>
+              </div>
+              <span className="font-mono text-[13px] font-bold text-warning tabular-nums shrink-0">
+                +{formatMoney(
+                  skippingItem.scheduledIncome.amount,
+                  skippingItem.scheduledIncome.currency
+                )}
+              </span>
+            </div>
+          ) : null
+        }
         confirmLabel="Omitir cobro"
-        variant="default"
+        variant="warning"
         loading={isPending}
         onConfirm={handleConfirmSkip}
         onCancel={() => setSkippingItem(null)}
@@ -611,8 +905,29 @@ export function ScheduledIncomesView({
         title="Eliminar ingreso programado"
         description={
           deletingIncome
-            ? `Se eliminará "${deletingIncome.name}" y dejará de generar cobros pendientes. Los ingresos ya confirmados en tu historial se mantienen intactos.`
+            ? `Se eliminará "${deletingIncome.name}" y dejará de generar cobros pendientes.`
             : ""
+        }
+        notice="Los ingresos ya confirmados en tu historial se mantienen intactos."
+        preview={
+          deletingIncome ? (
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-foreground truncate">
+                  {deletingIncome.name}
+                </p>
+                <p className="text-[11px] text-muted mt-0.5">
+                  {formatFrequencyLabel(
+                    deletingIncome.frequency_unit,
+                    deletingIncome.frequency_interval
+                  )}
+                </p>
+              </div>
+              <span className="font-mono text-[13px] font-bold text-income tabular-nums shrink-0">
+                +{formatMoney(deletingIncome.amount, deletingIncome.currency)}
+              </span>
+            </div>
+          ) : null
         }
         confirmLabel="Eliminar"
         variant="danger"

@@ -4,18 +4,35 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  ArrowDownLeft,
   CalendarClock,
   CheckCircle2,
   ChevronRight,
   DollarSign,
   PieChart,
   Plus,
+  Search,
+  ShieldCheck,
   Wallet,
+  X,
 } from "lucide-react";
-import { useHeaderAction } from "@/components/HeaderActionContext";
+import {
+  useHeaderAction,
+  useHeaderBack,
+} from "@/components/HeaderActionContext";
+import { PageHeader } from "@/components/PageHeader";
+import { WalletIcon } from "@/components/WalletIcon";
+import { ReserveActionModal } from "@/components/reserves/ReserveActionModal";
 import { ReserveFormModal } from "@/components/reserves/ReserveFormModal";
+import { FilterPill, GlassButton } from "@/components/ui";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type { DolarBlueQuote } from "@/lib/dolar";
-import { formatCurrency, formatUsd } from "@/lib/format";
+import {
+  formatCurrency,
+  formatUsd,
+  getTodayArgentinaIsoDate,
+} from "@/lib/format";
+import { summarizeTransactionsByCategory } from "@/lib/transactions";
 import {
   computeLedgerState,
   type Reserve,
@@ -23,12 +40,26 @@ import {
   type Wallet as WalletEntity,
 } from "@/lib/wallets";
 
+type ReserveFilterKey = "all" | "goal" | "limit" | "multi";
+
 interface ReservesViewProps {
   wallets: WalletEntity[];
   reserves: Reserve[];
   transactions: Transaction[];
   currentMonthKey: string;
   dolarBlue: DolarBlueQuote | null;
+}
+
+function formatMonthLabel(monthKey: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(monthKey);
+  if (!match) return "";
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const formatted = new Intl.DateTimeFormat("es-AR", {
+    month: "long",
+    year: "numeric",
+  }).format(new Date(year, month, 1));
+  return formatted.charAt(0).toUpperCase() + formatted.slice(1);
 }
 
 export function ReservesView({
@@ -40,10 +71,23 @@ export function ReservesView({
 }: ReservesViewProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalKey, setModalKey] = useState(0);
+  const [quickReserveOpen, setQuickReserveOpen] = useState(false);
+  const [quickReserveKey, setQuickReserveKey] = useState(0);
+  const [activeFilter, setActiveFilter] = useState<ReserveFilterKey>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
 
   const ledger = useMemo(
     () => computeLedgerState(wallets, reserves, transactions, currentMonthKey),
     [wallets, reserves, transactions, currentMonthKey]
+  );
+
+  const existingExpenseCategories = useMemo(
+    () =>
+      summarizeTransactionsByCategory(transactions, "expense").categories.map(
+        (c) => c.category
+      ),
+    [transactions]
   );
 
   const alertedReserves = useMemo(
@@ -54,6 +98,57 @@ export function ReservesView({
     [ledger.reserves]
   );
 
+  const completedThisMonthCount = useMemo(
+    () =>
+      ledger.reserves.filter(
+        (r) =>
+          Boolean(r.monthly_amount) &&
+          r.monthlyProgress !== null &&
+          r.monthlyProgress >= 100
+      ).length,
+    [ledger.reserves]
+  );
+
+  const filterCounts = useMemo(
+    () => ({
+      all: ledger.reserves.length,
+      goal: ledger.reserves.filter((r) => Boolean(r.goal_amount)).length,
+      limit: ledger.reserves.filter((r) => Boolean(r.spending_limit)).length,
+      multi: ledger.reserves.filter(
+        (r) =>
+          r.totalUsd > 0 ||
+          r.goal_currency === "USD" ||
+          r.monthly_currency === "USD"
+      ).length,
+    }),
+    [ledger.reserves]
+  );
+
+  const filteredReserves = useMemo(() => {
+    const q = debouncedSearchQuery.trim().toLowerCase();
+    return ledger.reserves.filter((r) => {
+      if (activeFilter === "goal" && !r.goal_amount) return false;
+      if (activeFilter === "limit" && !r.spending_limit) return false;
+      if (
+        activeFilter === "multi" &&
+        !(
+          r.totalUsd > 0 ||
+          r.goal_currency === "USD" ||
+          r.monthly_currency === "USD"
+        )
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      const inName = r.name.toLowerCase().includes(q);
+      const inNote = r.note?.toLowerCase().includes(q) ?? false;
+      const inWallets = r.positions.some((p) =>
+        p.walletName.toLowerCase().includes(q)
+      );
+      return inName || inNote || inWallets;
+    });
+  }, [ledger.reserves, activeFilter, debouncedSearchQuery]);
+
   const totalEquivUsd =
     dolarBlue && dolarBlue.venta > 0
       ? ledger.totalReservedUsd + ledger.totalReservedArs / dolarBlue.venta
@@ -63,108 +158,151 @@ export function ReservesView({
       ? ledger.totalReservedArs + ledger.totalReservedUsd * dolarBlue.compra
       : null;
 
+  const monthLabel = formatMonthLabel(currentMonthKey);
+
   function openNewReserve() {
     setModalKey((k) => k + 1);
     setModalOpen(true);
   }
 
+  function openQuickReserve() {
+    if (ledger.reserves.length === 0) {
+      openNewReserve();
+      return;
+    }
+    setQuickReserveKey((k) => k + 1);
+    setQuickReserveOpen(true);
+  }
+
+  useHeaderBack({ href: "/", label: "Inicio" });
   useHeaderAction({
     label: "Nueva reserva",
     onClick: openNewReserve,
   });
 
+  const summarySubtitle = `${ledger.reserves.length} ${
+    ledger.reserves.length === 1 ? "reserva activa" : "reservas activas"
+  } alojadas dentro de tus billeteras${monthLabel ? ` · ${monthLabel}` : ""}`;
+
   return (
-    <div className="space-y-6">
-      {/* Card resumen superior */}
+    <div className="space-y-5">
+      {/* Header */}
+      <PageHeader
+        title="Tus reservas"
+        description={summarySubtitle}
+        action={
+          ledger.reserves.length > 0 ? (
+            <GlassButton
+              tone="glass"
+              size="md"
+              onClick={openQuickReserve}
+              icon={<ArrowDownLeft className="h-4 w-4 text-income" />}
+              label="Apartar dinero"
+            />
+          ) : undefined
+        }
+      />
+
+      {/* Consolidated Summary Glass Panel */}
       <section
         aria-label="Resumen de reservas"
-        className="rounded-2xl bg-surface border border-border overflow-hidden"
+        className="glass-panel rounded-[var(--radius-xl)] overflow-hidden"
       >
-        <div className="grid grid-cols-2 sm:grid-cols-3">
+        <div className="grid grid-cols-2 sm:grid-cols-[1.25fr_1fr_1fr]">
           {/* Reservado ARS (Hero full-width en mobile) */}
-          <div className="col-span-2 sm:col-span-1 p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-border/80 min-w-0">
+          <div className="col-span-2 sm:col-span-1 p-4 sm:px-[22px] sm:py-[18px] border-b sm:border-b-0 sm:border-r border-[var(--glass-divider)] flex flex-col justify-between min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
+              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">
                 Reservado ARS
               </span>
-              <span className="inline-flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-income-soft text-income">
+              <span className="inline-flex h-[26px] w-[26px] sm:h-[30px] sm:w-[30px] shrink-0 items-center justify-center rounded-[8px] sm:rounded-[10px] bg-income-soft text-income">
                 <Wallet className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </span>
             </div>
-            <p className="mt-2 text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight text-foreground">
+            <p className="mt-2 sm:my-2.5 font-mono text-[28px] sm:text-[32px] font-bold tracking-[-0.04em] leading-[1.05] tabular-nums text-foreground">
               {formatCurrency(ledger.totalReservedArs)}
             </p>
-            <p className="mt-1.5 text-[11px] sm:text-xs text-muted tabular-nums">
+            <p className="mt-1 sm:mt-0 text-[11px] sm:text-[12px] text-muted tabular-nums">
               Libre en billeteras:{" "}
-              <span
-                className={
+              <strong
+                className={`font-mono font-bold ${
                   ledger.totalAvailableArs < 0
-                    ? "text-brand-red font-medium"
-                    : "text-income font-medium"
-                }
+                    ? "text-brand-red"
+                    : "text-income"
+                }`}
               >
                 {formatCurrency(ledger.totalAvailableArs)}
-              </span>
+              </strong>
             </p>
           </div>
 
           {/* Reservado USD */}
-          <div className="p-3.5 sm:p-5 border-r border-border/80 min-w-0">
+          <div className="p-3.5 sm:px-[22px] sm:py-[18px] border-r border-[var(--glass-divider)] flex flex-col justify-between min-w-0">
             <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
+              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
                 Reservado USD
               </span>
-              <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-warning-soft text-warning">
-                <DollarSign className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span className="hidden sm:inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] bg-warning-soft text-warning">
+                <DollarSign className="h-4 w-4" />
               </span>
             </div>
-            <p className="mt-2 text-lg sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight text-income">
+            <p className="mt-1.5 sm:my-2.5 font-mono text-[17px] sm:text-[28px] font-bold tracking-[-0.03em] sm:tracking-[-0.035em] leading-[1.05] tabular-nums text-income">
               {formatUsd(ledger.totalReservedUsd)}
             </p>
-            <p className="mt-1 text-[11px] sm:text-xs text-muted tabular-nums">
-              Libre: {formatUsd(ledger.totalAvailableUsd)}
+            <p className="mt-0.5 sm:mt-0 text-[10px] sm:text-[12px] text-muted tabular-nums">
+              Libre:{" "}
+              <strong className="font-mono font-semibold text-foreground">
+                {formatUsd(ledger.totalAvailableUsd)}
+              </strong>
             </p>
           </div>
 
-          {/* Plan mensual */}
-          <div className="p-3.5 sm:p-5 min-w-0">
+          {/* Aporte mensual */}
+          <div className="p-3.5 sm:px-[22px] sm:py-[18px] flex flex-col justify-between min-w-0">
             <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
-                Plan mensual
+              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
+                Aporte mensual
               </span>
-              <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-pill text-foreground">
-                <CalendarClock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              <span className="hidden sm:inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] bg-pill text-foreground">
+                <CalendarClock className="h-4 w-4" />
               </span>
             </div>
-            <p className="mt-2 text-lg sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight text-foreground">
+            <p className="mt-1.5 sm:my-2.5 font-mono text-[17px] sm:text-[28px] font-bold tracking-[-0.03em] sm:tracking-[-0.035em] leading-[1.05] tabular-nums text-foreground">
               {ledger.totalMonthlyReserveArs > 0
                 ? formatCurrency(ledger.totalMonthlyReserveArs)
                 : ledger.totalMonthlyReserveUsd > 0
                   ? formatUsd(ledger.totalMonthlyReserveUsd)
                   : formatCurrency(0)}
             </p>
-            <p className="mt-1 text-[11px] sm:text-xs text-muted">
-              {ledger.totalMonthlyReserveArs > 0 && ledger.totalMonthlyReserveUsd > 0
+            <p className="mt-0.5 sm:mt-0 text-[10px] sm:text-[12px] text-muted">
+              {ledger.totalMonthlyReserveArs > 0 &&
+              ledger.totalMonthlyReserveUsd > 0
                 ? `+ ${formatUsd(ledger.totalMonthlyReserveUsd)} / mes`
-                : `${ledger.reserves.length} ${ledger.reserves.length === 1 ? "reserva" : "reservas"}`}
+                : completedThisMonthCount > 0
+                  ? `${ledger.reserves.length} reservas · ${completedThisMonthCount} al 100%`
+                  : `${ledger.reserves.length} ${
+                      ledger.reserves.length === 1
+                        ? "reserva activa"
+                        : "reservas activas"
+                    }`}
             </p>
           </div>
         </div>
 
         {dolarBlue && totalEquivUsd !== null && totalEquivArs !== null ? (
-          <div className="px-4 sm:px-5 py-2.5 border-t border-border/80 bg-background/50 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
-            <span className="text-muted">
+          <div className="px-4 sm:px-[22px] py-2 sm:py-2.5 border-t border-[var(--glass-divider)] bg-background/45 flex flex-wrap items-center justify-between gap-2 text-[10.5px] sm:text-[12px] text-muted">
+            <span>
               Blue hoy:{" "}
-              <span className="font-semibold text-foreground tabular-nums">
+              <strong className="font-mono font-bold text-foreground tabular-nums">
                 {formatCurrency(dolarBlue.venta)}
-              </span>
+              </strong>
             </span>
-            <span className="text-muted tabular-nums">
+            <span className="tabular-nums">
               Total reservas ≈{" "}
-              <span className="font-semibold text-income">
+              <strong className="font-mono font-bold text-income">
                 {formatUsd(Math.round(totalEquivUsd * 100) / 100)}
-              </span>{" "}
-              <span className="hidden sm:inline">
+              </strong>{" "}
+              <span className="hidden sm:inline font-mono">
                 ({formatCurrency(Math.round(totalEquivArs))})
               </span>
             </span>
@@ -184,19 +322,29 @@ export function ReservesView({
               <Link
                 key={`alert-${r.id}`}
                 href={`/reservas/${r.id}`}
-                className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm transition-opacity hover:opacity-90 ${
+                className={`flex items-center justify-between gap-3 rounded-[18px] border px-4 py-3 text-[12px] sm:text-[13px] transition-all hover:-translate-y-px no-underline ${
                   isExceeded
-                    ? "bg-brand-red-soft border-brand-red/25 text-brand-red"
-                    : "bg-warning-soft border-warning/25 text-warning"
+                    ? "bg-brand-red-soft border-brand-red/25 text-brand-red shadow-[0_2px_8px_rgba(168,35,35,0.08)]"
+                    : "bg-warning-soft border-warning/28 text-warning shadow-[0_2px_8px_rgba(184,110,20,0.07)]"
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   <span className="truncate">
-                    <span className="font-semibold">{r.name}</span>:{" "}
+                    <strong className="font-bold">{r.name}</strong>:{" "}
                     {isExceeded
-                      ? `límite ${periodText} alcanzado (${pct}% · ${formatCurrency(r.limitSpentArs)} / ${formatCurrency(r.spending_limit ?? 0)})`
-                      : `cerca del límite ${periodText} (${pct}% · ${formatCurrency(r.limitSpentArs)} / ${formatCurrency(r.spending_limit ?? 0)})`}
+                      ? `límite ${periodText} alcanzado`
+                      : `cerca del límite ${periodText}`}{" "}
+                    (
+                    <span className="font-mono font-bold tabular-nums">
+                      {pct}%
+                    </span>
+                    <span className="hidden sm:inline font-mono tabular-nums">
+                      {" "}
+                      · {formatCurrency(r.limitSpentArs)} /{" "}
+                      {formatCurrency(r.spending_limit ?? 0)}
+                    </span>
+                    )
                   </span>
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0" />
@@ -206,44 +354,118 @@ export function ReservesView({
         </section>
       ) : null}
 
+      {/* Filter & Search Bar */}
+      {ledger.reserves.length > 0 ? (
+        <section
+          aria-label="Filtros de reservas"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-0.5"
+        >
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar -my-2 py-2 -mx-2 px-2">
+            <FilterPill
+              active={activeFilter === "all"}
+              label="Todas"
+              count={filterCounts.all}
+              onClick={() => setActiveFilter("all")}
+            />
+            <FilterPill
+              active={activeFilter === "goal"}
+              label="Con meta"
+              count={filterCounts.goal}
+              onClick={() => setActiveFilter("goal")}
+            />
+            <FilterPill
+              active={activeFilter === "limit"}
+              label="Con límite"
+              count={filterCounts.limit}
+              onClick={() => setActiveFilter("limit")}
+            />
+            <FilterPill
+              active={activeFilter === "multi"}
+              label="Multi-moneda"
+              onClick={() => setActiveFilter("multi")}
+            />
+          </div>
+
+          <div className="relative shrink-0 w-full sm:w-[208px]">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 z-10 h-3.5 w-3.5 text-muted"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar reserva..."
+              aria-label="Buscar reserva"
+              className="w-full h-9 pl-8 pr-8 rounded-full border border-glass-border bg-glass-strong backdrop-blur-[16px] text-[12px] font-medium text-foreground placeholder:text-muted shadow-[var(--glass-shadow-sm),0_0_0_1px_var(--glass-ring),inset_0_1px_0_var(--glass-inset)] focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red transition-all"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-foreground cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
       {/* Lista de Reservas */}
       <section aria-label="Tus reservas" className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-foreground">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <h2 className="text-[15px] font-bold text-foreground">
             Tus reservas
           </h2>
           {ledger.reserves.length > 0 ? (
-            <span className="text-xs text-muted">
+            <span className="hidden sm:inline text-[12px] text-muted">
               Tocá una reserva para apartar, liberar o gastar
             </span>
           ) : null}
         </div>
 
         {ledger.reserves.length === 0 ? (
-          <div className="rounded-2xl bg-surface border border-border p-8 text-center">
+          <div className="glass-panel rounded-[var(--radius-xl)] p-8 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-pill text-foreground">
               <PieChart className="h-6 w-6" />
             </div>
-            <h3 className="mt-4 text-base font-semibold text-foreground">
+            <h3 className="mt-4 text-base font-bold text-foreground">
               Todavía no tenés reservas creadas
             </h3>
-            <p className="mt-1 mx-auto max-w-sm text-sm text-muted">
+            <p className="mt-1.5 mx-auto max-w-sm text-[13px] text-muted">
               Creá una reserva (por ejemplo &ldquo;Vacaciones&rdquo; o
               &ldquo;Macbook&rdquo;) para apartar plata desde cualquiera de tus
               billeteras.
             </p>
-            <button
-              type="button"
+            <GlassButton
+              tone="primary"
+              size="md"
               onClick={openNewReserve}
-              className="mt-5 h-10 px-4 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center gap-2 hover:bg-ink-soft transition-colors cursor-pointer"
-            >
-              <Plus className="h-4 w-4 text-brand-red" strokeWidth={2.5} />
-              <span>Crear primera reserva</span>
-            </button>
+              icon={<Plus className="h-4 w-4 text-brand-red" strokeWidth={2.5} />}
+              label="Crear primera reserva"
+              className="mt-5"
+            />
+          </div>
+        ) : filteredReserves.length === 0 ? (
+          <div className="glass-panel rounded-[var(--radius-lg)] p-6 text-center space-y-2.5">
+            <p className="text-[13px] text-muted">
+              No hay reservas que coincidan con el filtro actual.
+            </p>
+            <GlassButton
+              tone="glass"
+              size="sm"
+              label="Ver todas"
+              onClick={() => {
+                setActiveFilter("all");
+                setSearchQuery("");
+              }}
+            />
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {ledger.reserves.map((reserve) => {
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4 items-stretch">
+            {filteredReserves.map((reserve) => {
               const monthDone =
                 Boolean(reserve.monthly_amount) &&
                 reserve.monthlyProgress !== null &&
@@ -277,102 +499,197 @@ export function ReservesView({
                     ? `Mes ${Math.round(reserve.monthlyProgress)}%`
                     : null;
 
+              const badgeColorStyle =
+                !hasLimitAlert && !monthDone ? { color: reserve.color } : undefined;
               const badgeClass = hasLimitAlert
                 ? reserve.limitStatus === "exceeded"
                   ? "text-brand-red"
                   : "text-warning"
                 : monthDone
                   ? "text-income"
-                  : "text-muted";
+                  : "";
 
-              const walletNames = reserve.positions.map((p) => p.walletName);
+              const stripColor = hasLimitAlert
+                ? reserve.limitStatus === "exceeded"
+                  ? "var(--brand-red)"
+                  : "var(--warning)"
+                : reserve.color;
 
               return (
                 <Link
                   key={reserve.id}
                   href={`/reservas/${reserve.id}`}
                   prefetch={true}
-                  className="group rounded-2xl bg-surface border border-border overflow-hidden hover:border-foreground/30 transition-all cursor-pointer flex flex-col"
+                  className={`group rounded-[var(--radius-lg)] bg-glass backdrop-blur-[24px] backdrop-saturate-[160%] border overflow-hidden flex flex-col no-underline transition-[transform,translate,scale,box-shadow,background-color] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-glass-strong shadow-[var(--glass-shadow-md),0_0_0_1px_var(--glass-ring),inset_0_1.5px_0_var(--glass-inset)] hover:shadow-[var(--glass-shadow-lg),0_0_0_1px_var(--glass-ring-hover),inset_0_1.5px_0_var(--glass-inset-strong)] ${
+                    hasLimitAlert
+                      ? reserve.limitStatus === "exceeded"
+                        ? "border-brand-red/35"
+                        : "border-warning/38"
+                      : "border-glass-border"
+                  }`}
                 >
                   <div
                     className="h-1 w-full"
-                    style={{ backgroundColor: reserve.color }}
+                    style={{ backgroundColor: stripColor }}
                     aria-hidden="true"
                   />
 
-                  <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                  <div className="p-4 sm:p-[18px] sm:pb-4 flex-1 flex flex-col justify-between gap-3 sm:gap-3.5">
+                    {/* Card Header */}
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center gap-2 sm:gap-[9px] min-w-0">
                         <span
-                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          className="h-2.5 w-2.5 sm:h-[11px] sm:w-[11px] rounded-full shrink-0"
                           style={{ backgroundColor: reserve.color }}
                         />
-                        <h3 className="text-sm font-semibold text-foreground truncate">
+                        <h3 className="text-[14px] sm:text-[15px] font-bold text-foreground truncate">
                           {reserve.name}
                         </h3>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {monthDone ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-income" />
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {hasLimitAlert ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-bold ${
+                              reserve.limitStatus === "exceeded"
+                                ? "bg-brand-red-soft text-brand-red"
+                                : "bg-warning-soft text-warning"
+                            }`}
+                          >
+                            <AlertTriangle className="h-3 w-3" />
+                            <span>
+                              <span className="hidden sm:inline">Alerta </span>
+                              {Math.round(reserve.limitProgress ?? 0)}%
+                            </span>
+                          </span>
+                        ) : monthDone ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-income-soft text-income text-[10.5px] sm:text-[11px] font-bold whitespace-nowrap">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
+                            <span className="sm:hidden">Aporte cumplido</span>
+                            <span className="hidden sm:inline">
+                              Aporte mensual cumplido
+                            </span>
+                          </span>
                         ) : null}
                         <ChevronRight className="h-4 w-4 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
                       </div>
                     </div>
 
-                    {/* Saldo real acumulado (ARS + USD) */}
+                    {/* Saldo real acumulado (ARS + USD) + wallet chips */}
                     <div>
-                      <p className="text-xl font-bold tracking-tight tabular-nums text-foreground truncate">
-                        {reserve.totalArs > 0 || reserve.totalUsd === 0
-                          ? formatCurrency(reserve.totalArs)
-                          : formatUsd(reserve.totalUsd)}
-                      </p>
-                      {reserve.totalArs > 0 && reserve.totalUsd > 0 ? (
-                        <p className="text-xs font-semibold text-income tabular-nums mt-0.5">
-                          + {formatUsd(reserve.totalUsd)}
+                      <div className="flex items-baseline gap-2.5 flex-wrap">
+                        <p className="font-mono text-[20px] sm:text-[24px] font-bold tracking-[-0.03em] tabular-nums text-foreground">
+                          {reserve.totalArs > 0 || reserve.totalUsd === 0
+                            ? formatCurrency(reserve.totalArs)
+                            : formatUsd(reserve.totalUsd)}
                         </p>
-                      ) : null}
+                        {reserve.totalArs > 0 && reserve.totalUsd > 0 ? (
+                          <p className="font-mono text-[12px] sm:text-[14px] font-bold text-income tabular-nums">
+                            + {formatUsd(reserve.totalUsd)}
+                          </p>
+                        ) : null}
+                      </div>
 
-                      {walletNames.length > 0 ? (
-                        <p className="mt-1 text-[11px] text-muted truncate">
-                          En: {walletNames.join(" · ")}
-                        </p>
+                      {reserve.positions.length > 0 ? (
+                        <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                          {reserve.positions.map((pos) => {
+                            const walletColor =
+                              ledger.walletsById.get(pos.walletId)?.color ??
+                              "#5C534E";
+                            return (
+                              <span
+                                key={pos.walletId}
+                                className="inline-flex items-center gap-1.5 py-0.5 pl-1 pr-2 rounded-full bg-glass-strong border border-border/85 text-[11px] font-semibold text-foreground"
+                              >
+                                <span
+                                  className="inline-flex h-4 w-4 items-center justify-center rounded-full text-[#FFFBF7] shrink-0 overflow-hidden"
+                                  style={{ backgroundColor: walletColor }}
+                                >
+                                  <WalletIcon
+                                    kind={pos.walletKind}
+                                    name={pos.walletName}
+                                    className="h-2.5 w-2.5"
+                                  />
+                                </span>
+                                <span className="truncate max-w-[130px]">
+                                  {pos.walletName}
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </div>
                       ) : (
-                        <p className="mt-1 text-[11px] text-muted">
+                        <p className="mt-1.5 text-[11px] text-muted">
                           Sin fondos apartados aún
                         </p>
                       )}
                     </div>
 
+                    {/* Progress section */}
                     <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                      <div className="flex items-center justify-between gap-2 text-[11px] sm:text-[11.5px] tabular-nums">
                         <span className="text-muted truncate">
-                          {reserve.monthly_amount
-                            ? `Plan: ${
-                                reserve.monthly_currency === "USD"
+                          {hasLimitAlert && reserve.spending_limit ? (
+                            <>
+                              Límite{" "}
+                              {reserve.spending_limit_period === "monthly"
+                                ? "mensual"
+                                : "total"}
+                              :{" "}
+                              <strong className="font-mono text-foreground">
+                                {formatCurrency(reserve.limitSpentArs)} /{" "}
+                                {formatCurrency(reserve.spending_limit)}
+                              </strong>
+                            </>
+                          ) : reserve.goal_amount ? (
+                            <>
+                              Meta:{" "}
+                              <strong className="font-mono text-foreground">
+                                {reserve.goal_currency === "USD"
+                                  ? formatUsd(reserve.goal_amount)
+                                  : formatCurrency(reserve.goal_amount)}
+                              </strong>
+                              {reserve.monthly_amount ? (
+                                <span className="hidden sm:inline">
+                                  {" "}
+                                  · Aporte mensual:{" "}
+                                  {reserve.monthly_currency === "USD"
+                                    ? formatUsd(reserve.monthly_amount)
+                                    : formatCurrency(reserve.monthly_amount)}
+                                  /mes
+                                </span>
+                              ) : null}
+                            </>
+                          ) : reserve.monthly_amount ? (
+                            <>
+                              Aporte mensual:{" "}
+                              <strong className="font-mono text-foreground">
+                                {reserve.monthly_currency === "USD"
                                   ? formatUsd(reserve.monthly_amount)
-                                  : formatCurrency(reserve.monthly_amount)
-                              }/mes`
-                            : reserve.goal_amount
-                              ? `Meta: ${
-                                  reserve.goal_currency === "USD"
-                                    ? formatUsd(reserve.goal_amount)
-                                    : formatCurrency(reserve.goal_amount)
-                                }`
-                              : `${reserve.transactionsCount} ${
-                                  reserve.transactionsCount === 1
-                                    ? "transacción"
-                                    : "transacciones"
-                                }`}
+                                  : formatCurrency(reserve.monthly_amount)}
+                                /mes
+                              </strong>
+                            </>
+                          ) : (
+                            `${reserve.transactionsCount} ${
+                              reserve.transactionsCount === 1
+                                ? "transacción"
+                                : "transacciones"
+                            }`
+                          )}
                         </span>
                         {badgeText ? (
-                          <span className={`font-semibold shrink-0 ${badgeClass}`}>
+                          <span
+                            className={`font-mono font-bold shrink-0 ${badgeClass}`}
+                            style={badgeColorStyle}
+                          >
                             {badgeText}
                           </span>
                         ) : null}
                       </div>
 
                       {barPct !== null ? (
-                        <div className="h-1.5 w-full rounded-full bg-pill overflow-hidden">
+                        <div className="h-[5px] sm:h-[6px] w-full rounded-full bg-pill overflow-hidden">
                           <div
                             className="h-full rounded-full transition-all duration-300"
                             style={{
@@ -391,12 +708,60 @@ export function ReservesView({
         )}
       </section>
 
+      {/* Calm Contextual Footer Strip (ADR 0001) */}
+      <section
+        aria-label="Cómo funcionan las reservas"
+        className="glass-panel rounded-[var(--radius-lg)] px-4 sm:px-[18px] py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4"
+      >
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <span className="inline-flex h-9 w-9 rounded-full bg-income-soft text-income items-center justify-center shrink-0">
+            <ShieldCheck className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[12.5px] sm:text-[13px] font-semibold text-foreground leading-snug">
+              Tus reservas viven dentro de tus billeteras (Saldo Total =
+              Disponible + Reservado)
+            </p>
+            <p className="text-[11.5px] sm:text-[12px] text-muted mt-0.5 leading-snug">
+              Si eliminás una reserva con saldo, sus fondos regresan
+              automáticamente al Saldo Disponible de cada billetera.
+            </p>
+          </div>
+        </div>
+
+        <Link href="/billeteras" className="shrink-0 no-underline">
+          <GlassButton
+            tone="glass"
+            size="sm"
+            label="Ver billeteras"
+            icon={<ChevronRight className="h-3.5 w-3.5" />}
+            className="flex-row-reverse"
+          />
+        </Link>
+      </section>
+
       <ReserveFormModal
         key={modalKey}
         open={modalOpen}
         wallets={ledger.wallets}
         onClose={() => setModalOpen(false)}
       />
+
+      {ledger.reserves.length > 0 ? (
+        <ReserveActionModal
+          key={`quick-reserve-${quickReserveKey}`}
+          open={quickReserveOpen}
+          mode="reserve"
+          reserve={ledger.reserves[0]}
+          reserves={ledger.reserves}
+          wallets={ledger.wallets}
+          positionsByKey={ledger.positionsByKey}
+          existingExpenseCategories={existingExpenseCategories}
+          defaultDate={getTodayArgentinaIsoDate()}
+          dolarBlue={dolarBlue}
+          onClose={() => setQuickReserveOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

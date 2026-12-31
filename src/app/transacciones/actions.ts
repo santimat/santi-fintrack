@@ -1,9 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { normalizeHexColor } from "@/lib/constants";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { mapReserveRow, mapTransactionRow, mapWalletRow } from "@/lib/transactions";
+import {
+  mapReserveRow,
+  mapTransactionCategoryRow,
+  mapTransactionRow,
+  mapWalletRow,
+  parseCategoryIconName,
+  type CategoryIconName,
+  type TransactionCategory,
+} from "@/lib/transactions";
 import {
   computeLedgerState,
   makePositionKey,
@@ -422,4 +431,111 @@ export async function deleteTransaction(
 
   revalidateAllMoneyPaths();
   return { error: null };
+}
+
+export interface CreateCategoryResult {
+  status: "success" | "error";
+  message: string | null;
+  persisted: boolean;
+  category: TransactionCategory | null;
+}
+
+export async function createTransactionCategory(input: {
+  kind: "expense" | "income";
+  name: string;
+  icon: CategoryIconName;
+  color: string;
+}): Promise<CreateCategoryResult> {
+  const cleanName = input.name.trim();
+  if (!cleanName) {
+    return {
+      status: "error",
+      message: "Ingresá un nombre para la categoría.",
+      persisted: false,
+      category: null,
+    };
+  }
+
+  const normalizedKind = input.kind === "income" ? "income" : "expense";
+  const normalizedIcon = parseCategoryIconName(input.icon);
+  const normalizedColor = normalizeHexColor(input.color, "#234E6B");
+
+  const fallbackCategory: TransactionCategory = {
+    id: `local-${normalizedKind}-${cleanName.toLocaleLowerCase("es-AR").replace(/\s+/g, "-")}-${Date.now()}`,
+    kind: normalizedKind,
+    name: cleanName,
+    icon: normalizedIcon,
+    color: normalizedColor,
+    created_at: new Date().toISOString(),
+  };
+
+  if (!isSupabaseConfigured()) {
+    return {
+      status: "success",
+      message: null,
+      persisted: false,
+      category: fallbackCategory,
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      status: "error",
+      message: "Tu sesión venció. Volvé a iniciar sesión.",
+      persisted: false,
+      category: null,
+    };
+  }
+
+  const { data, error } = await supabase
+    .from("transaction_categories")
+    .insert({
+      user_id: user.id,
+      kind: normalizedKind,
+      name: cleanName,
+      icon: normalizedIcon,
+      color: normalizedColor,
+    })
+    .select("id, kind, name, icon, color, created_at")
+    .single();
+
+  if (error) {
+    // Si la tabla todavía no fue migrada en el entorno remoto, permitimos uso local sin romper el flujo.
+    const errCode = (error as { code?: string }).code ?? "";
+    if (errCode === "42P01" || errCode === "PGRST205") {
+      return {
+        status: "success",
+        message: null,
+        persisted: false,
+        category: fallbackCategory,
+      };
+    }
+    if (errCode === "23505") {
+      return {
+        status: "error",
+        message: "Ya existe una categoría con ese nombre.",
+        persisted: false,
+        category: null,
+      };
+    }
+    return {
+      status: "error",
+      message: "No se pudo guardar la categoría. Intentá de nuevo.",
+      persisted: false,
+      category: null,
+    };
+  }
+
+  revalidatePath("/");
+  return {
+    status: "success",
+    message: null,
+    persisted: true,
+    category: mapTransactionCategoryRow(data as Record<string, unknown>),
+  };
 }

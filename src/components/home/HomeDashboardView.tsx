@@ -1,26 +1,30 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowLeftRight,
+  ArrowRight,
+  ArrowUpDown,
   ArrowUpRight,
   CalendarClock,
-  CheckCircle2,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   Clock,
   Handshake,
   Layers,
+  Loader2,
   Plus,
   RefreshCw,
-  SkipForward,
+  Search,
   TrendingUp,
   Upload,
   Wallet as WalletLucide,
+  X,
 } from "lucide-react";
 import { skipWalletYieldDay } from "@/app/billeteras/actions";
 import { skipScheduledIncomeOccurrence } from "@/app/ingresos-programados/actions";
@@ -28,15 +32,30 @@ import { deleteTransaction } from "@/app/transacciones/actions";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useHeaderAction } from "@/components/HeaderActionContext";
 import { HorizontalCardCarousel } from "@/components/HorizontalCardCarousel";
-import { ConfirmScheduledIncomeModal } from "@/components/scheduled-incomes/ConfirmScheduledIncomeModal";
-import { WalletIcon } from "@/components/WalletIcon";
+import {
+  ConfirmPendingModal,
+  type PendingConfirmTarget,
+} from "@/components/transactions/ConfirmPendingModal";
 import { TransactionDetailModal } from "@/components/transactions/TransactionDetailModal";
 import {
   TransactionFormModal,
   type TransactionFormPrefill,
 } from "@/components/transactions/TransactionFormModal";
 import { TransactionRow } from "@/components/transactions/TransactionRow";
-import { ConfirmWalletYieldModal } from "@/components/wallets/ConfirmWalletYieldModal";
+import {
+  TransferModal,
+  type TransferPrefill,
+} from "@/components/transactions/TransferModal";
+import {
+  FilterPill,
+  GlassButton,
+  PaginationBar,
+  PendingActionRow,
+  SegmentedControl,
+  StatusStripItem,
+  WalletCard,
+} from "@/components/ui";
+import { WalletIcon } from "@/components/WalletIcon";
 import { WalletFormModal } from "@/components/wallets/WalletFormModal";
 import {
   formatCurrency,
@@ -60,34 +79,45 @@ import {
   type ScheduledIncomeDueItem,
   type ScheduledIncomeOccurrence,
 } from "@/lib/scheduled-incomes";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import type {
+  TransactionsPageResult,
+  TransactionSort,
+} from "@/lib/queries/transactions-page";
 import type { TransactionOrigin } from "@/lib/transaction-origins";
-import {
-  collectPendingWalletYieldDays,
-  computeWalletMonthlyYield,
-  type PendingWalletYieldDay,
-  type YieldProviderRate,
-} from "@/lib/yields";
 import {
   getMonthLabel,
   groupTransactionsByMonth,
   sumExternalFlow,
   summarizeTransactionsByCategory,
+  type TransactionCategory,
 } from "@/lib/transactions";
 import {
   computeLedgerState,
   type Reserve,
   type Transaction,
   type Wallet,
+  type WalletKind,
   type WalletYieldDay,
 } from "@/lib/wallets";
+import {
+  collectPendingWalletYieldDays,
+  computeWalletMonthlyYield,
+  type PendingWalletYieldDay,
+  type YieldProviderRate,
+} from "@/lib/yields";
 
 type TxFilterTab = "all" | "expense" | "income" | "transfer" | "exchange";
 type PeriodScope = "month" | "all";
+
+const HISTORY_PAGE_SIZE = 20;
 
 interface HomeDashboardViewProps {
   wallets: Wallet[];
   reserves: Reserve[];
   transactions: Transaction[];
+  initialTransactionsPage: TransactionsPageResult;
+  categories?: TransactionCategory[];
   installments: Installment[];
   installmentPayments: InstallmentPayment[];
   scheduledIncomes: ScheduledIncome[];
@@ -102,10 +132,36 @@ interface HomeDashboardViewProps {
   usdRate: number | null;
 }
 
+const WALLET_KIND_LABELS: Record<WalletKind, string> = {
+  wallet: "Billetera virtual",
+  bank: "Cuenta bancaria",
+  cash: "Efectivo",
+  other: "Cuenta",
+};
+
+function formatCompactMoney(amount: number, currency: "ARS" | "USD"): string {
+  const abs = Math.abs(amount);
+  const sign = amount < 0 ? "−" : "";
+  const prefix = currency === "USD" ? "US$ " : "$";
+  if (abs >= 1_000_000) {
+    const val = (abs / 1_000_000).toLocaleString("es-AR", {
+      maximumFractionDigits: 1,
+    });
+    return `${sign}${prefix}${val}M`;
+  }
+  if (abs >= 1_000) {
+    const val = Math.round(abs / 1_000).toLocaleString("es-AR");
+    return `${sign}${prefix}${val}k`;
+  }
+  return currency === "USD" ? formatUsd(amount) : formatCurrency(amount);
+}
+
 export function HomeDashboardView({
   wallets,
   reserves,
   transactions,
+  initialTransactionsPage,
+  categories = [],
   installments,
   installmentPayments,
   scheduledIncomes,
@@ -121,6 +177,19 @@ export function HomeDashboardView({
 }: HomeDashboardViewProps) {
   const [period, setPeriod] = useState<PeriodScope>("month");
   const [txFilter, setTxFilter] = useState<TxFilterTab>("all");
+  const [txSort, setTxSort] = useState<TransactionSort>("date_desc");
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const sortMenuRef = useRef<HTMLDivElement | null>(null);
+  const [txSearch, setTxSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(txSearch, 300);
+  const normalizedSearch = debouncedSearch.trim();
+  const [pageState, setPageState] = useState<{ search: string; page: number }>({
+    search: "",
+    page: 1,
+  });
+  const txPage = pageState.search === normalizedSearch ? pageState.page : 1;
+  const setTxPage = (nextPage: number) =>
+    setPageState({ search: normalizedSearch, page: nextPage });
   const [isPending, startTransition] = useTransition();
 
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -131,18 +200,22 @@ export function HomeDashboardView({
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [txToDelete, setTxToDelete] = useState<Transaction | null>(null);
 
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferModalKey, setTransferModalKey] = useState(0);
+  const [transferPrefill, setTransferPrefill] = useState<TransferPrefill>({});
+
+  const [savedCategories, setSavedCategories] =
+    useState<TransactionCategory[]>(categories);
+
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletModalKey, setWalletModalKey] = useState(0);
 
-  const [confirmingScheduledIncome, setConfirmingScheduledIncome] =
-    useState<ScheduledIncomeDueItem | null>(null);
-  const [confirmSiModalKey, setConfirmSiModalKey] = useState(0);
+  const [pendingConfirmTarget, setPendingConfirmTarget] =
+    useState<PendingConfirmTarget | null>(null);
+  const [pendingConfirmKey, setPendingConfirmKey] = useState(0);
+
   const [skippingScheduledIncome, setSkippingScheduledIncome] =
     useState<ScheduledIncomeDueItem | null>(null);
-
-  const [confirmingYieldDay, setConfirmingYieldDay] =
-    useState<PendingWalletYieldDay | null>(null);
-  const [confirmYieldModalKey, setConfirmYieldModalKey] = useState(0);
   const [skippingYieldDay, setSkippingYieldDay] =
     useState<PendingWalletYieldDay | null>(null);
   const [showAllPendingYields, setShowAllPendingYields] = useState(false);
@@ -173,6 +246,9 @@ export function HomeDashboardView({
       ),
     [wallets, transactions, walletYieldDays, yieldRates, todayIso]
   );
+
+  const totalPendingCount =
+    pendingYieldDays.length + pendingScheduledIncomes.length;
 
   const visiblePendingYieldDays = showAllPendingYields
     ? pendingYieldDays
@@ -214,6 +290,11 @@ export function HomeDashboardView({
     [currentMonthKey]
   );
 
+  const currentMonthShortLabel = useMemo(
+    () => currentMonthLabel.split(" ")[0] ?? currentMonthLabel,
+    [currentMonthLabel]
+  );
+
   const alertedReserves = useMemo(
     () =>
       ledger.reserves.filter(
@@ -237,17 +318,134 @@ export function HomeDashboardView({
     [transactions]
   );
 
-  const filteredTransactions = useMemo(() => {
-    return transactions.filter((tx) => {
-      if (txFilter === "all") return true;
-      return tx.type === txFilter;
-    });
-  }, [transactions, txFilter]);
+  const initialHistoryKey = "all|date_desc||1";
+  const historyRequestKey = `${txFilter}|${txSort}|${normalizedSearch}|${txPage}`;
+  const isInitialHistory = historyRequestKey === initialHistoryKey;
 
-  const monthGroups = useMemo(
-    () => groupTransactionsByMonth(filteredTransactions),
-    [filteredTransactions]
-  );
+  const [fetchedHistory, setFetchedHistory] = useState<{
+    key: string;
+    version: TransactionsPageResult;
+    data: TransactionsPageResult;
+    error: string | null;
+  } | null>(null);
+
+  const hasFreshFetchedHistory =
+    fetchedHistory !== null &&
+    fetchedHistory.key === historyRequestKey &&
+    fetchedHistory.version === initialTransactionsPage;
+
+  const isHistoryLoading = !isInitialHistory && !hasFreshFetchedHistory;
+  const historyError = isInitialHistory
+    ? null
+    : hasFreshFetchedHistory
+      ? fetchedHistory.error
+      : null;
+
+  const displayedPage = isInitialHistory
+    ? initialTransactionsPage
+    : hasFreshFetchedHistory
+      ? fetchedHistory.data
+      : (fetchedHistory?.data ?? initialTransactionsPage);
+
+  useEffect(() => {
+    if (isInitialHistory) return;
+
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      page: String(txPage),
+      pageSize: String(HISTORY_PAGE_SIZE),
+      type: txFilter,
+      sort: txSort,
+    });
+    if (normalizedSearch) {
+      params.set("search", normalizedSearch);
+    }
+
+    fetch(`/api/transactions?${params.toString()}`, {
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error("No se pudieron cargar las transacciones.");
+        }
+        return (await res.json()) as TransactionsPageResult;
+      })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (data.items.length === 0 && data.totalCount > 0 && txPage > 1) {
+          const lastPage = Math.max(
+            1,
+            Math.ceil(data.totalCount / (data.pageSize || HISTORY_PAGE_SIZE))
+          );
+          setPageState({ search: normalizedSearch, page: lastPage });
+          return;
+        }
+        setFetchedHistory({
+          key: historyRequestKey,
+          version: initialTransactionsPage,
+          data,
+          error: null,
+        });
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        const message =
+          err instanceof Error
+            ? err.message
+            : "No se pudieron cargar las transacciones.";
+        setFetchedHistory((prev) => ({
+          key: historyRequestKey,
+          version: initialTransactionsPage,
+          data: prev?.data ?? initialTransactionsPage,
+          error: message,
+        }));
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [
+    isInitialHistory,
+    historyRequestKey,
+    txFilter,
+    txSort,
+    normalizedSearch,
+    txPage,
+    initialTransactionsPage,
+  ]);
+
+  const isAmountSort = txSort === "amount_desc" || txSort === "amount_asc";
+
+  useEffect(() => {
+    if (!sortMenuOpen) return;
+    function handlePointerDown(e: MouseEvent) {
+      if (
+        sortMenuRef.current &&
+        !sortMenuRef.current.contains(e.target as Node)
+      ) {
+        setSortMenuOpen(false);
+      }
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setSortMenuOpen(false);
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [sortMenuOpen]);
+
+  const monthGroups = useMemo(() => {
+    const groups = groupTransactionsByMonth(displayedPage.items);
+    if (txSort === "date_asc") {
+      return [...groups]
+        .reverse()
+        .map((group) => ({ ...group, items: [...group.items].reverse() }));
+    }
+    return groups;
+  }, [displayedPage.items, txSort]);
 
   function openNewTx(prefill: TransactionFormPrefill = {}) {
     setEditingTx(null);
@@ -257,9 +455,21 @@ export function HomeDashboardView({
     setTxModalOpen(true);
   }
 
+  function openTransferModal(prefill: TransferPrefill = {}) {
+    setTransferPrefill(prefill);
+    setTxDefaultDate(getTodayIsoDate());
+    setTransferModalKey((k) => k + 1);
+    setTransferModalOpen(true);
+  }
+
   function openNewWallet() {
     setWalletModalKey((k) => k + 1);
     setWalletModalOpen(true);
+  }
+
+  function openConfirmPending(target: PendingConfirmTarget) {
+    setPendingConfirmTarget(target);
+    setPendingConfirmKey((k) => k + 1);
   }
 
   useHeaderAction({
@@ -280,254 +490,331 @@ export function HomeDashboardView({
     installmentSummary.remainingArsSum > 0 ||
     installmentSummary.remainingUsdSum > 0;
 
+  // Proporción de la barra Libre vs Reservado en el hero
+  const positiveAvailable = Math.max(0, ledger.totalAvailableArs);
+  const positiveReserved = Math.max(0, ledger.totalReservedArs);
+  const barTotal = positiveAvailable + positiveReserved;
+  const availablePct = barTotal > 0 ? (positiveAvailable / barTotal) * 100 : 100;
+  const reservedPct = barTotal > 0 ? (positiveReserved / barTotal) * 100 : 0;
+
+  // Porcentaje de gastos respecto a ingresos
+  const expenseRatioPct =
+    flow.incomesArs > 0
+      ? Math.round((flow.expensesArs / flow.incomesArs) * 100)
+      : null;
+
+  // Resumen de deudas personales para StatusStripItem
+  const personalNetArs =
+    personalDebtsSummary.receivableArs - personalDebtsSummary.payableArs;
+  const personalDebtSubtitle = (() => {
+    if (personalDebtsSummary.activeCount === 0) {
+      return "A cobrar y a pagar";
+    }
+    const parts: string[] = [];
+    if (personalDebtsSummary.receivableArs > 0) {
+      parts.push(
+        `A cobrar ${formatCompactMoney(personalDebtsSummary.receivableArs, "ARS")}`
+      );
+    } else if (personalDebtsSummary.receivableUsd > 0) {
+      parts.push(
+        `A cobrar ${formatCompactMoney(personalDebtsSummary.receivableUsd, "USD")}`
+      );
+    }
+    if (personalDebtsSummary.payableArs > 0) {
+      parts.push(
+        `A pagar ${formatCompactMoney(personalDebtsSummary.payableArs, "ARS")}`
+      );
+    } else if (personalDebtsSummary.payableUsd > 0) {
+      parts.push(
+        `A pagar ${formatCompactMoney(personalDebtsSummary.payableUsd, "USD")}`
+      );
+    }
+    return parts.join(" · ") || `${personalDebtsSummary.activeCount} activas`;
+  })();
+
+  const personalDebtValue = (() => {
+    if (personalDebtsSummary.activeCount === 0) return "Gestionar";
+    if (
+      personalDebtsSummary.receivableArs > 0 ||
+      personalDebtsSummary.payableArs > 0
+    ) {
+      return `${personalNetArs > 0 ? "+" : ""}${formatCurrency(personalNetArs)}`;
+    }
+    const netUsd =
+      personalDebtsSummary.receivableUsd - personalDebtsSummary.payableUsd;
+    return `${netUsd > 0 ? "+" : ""}${formatUsd(netUsd)}`;
+  })();
+
+  const personalDebtTone =
+    personalDebtsSummary.activeCount === 0
+      ? "neutral"
+      : personalNetArs > 0
+        ? "income"
+        : personalNetArs < 0
+          ? "expense"
+          : "neutral";
+
+  const dueTodayCount = pendingScheduledIncomes.filter(
+    (item) => item.daysUntilExpected === 0
+  ).length;
+
   return (
-    <div className="space-y-5">
-      {/* Sección 1: Card Resumen Unificada */}
+    <div className="space-y-5 animate-glass-reveal">
+      {/* Barra superior contextual: mes + control segmentado */}
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13px] font-medium text-muted truncate">
+          <span className="hidden sm:inline">Resumen financiero · </span>
+          {period === "month" ? currentMonthLabel : "Histórico"}
+        </span>
+
+        <SegmentedControl
+          ariaLabel="Período del resumen"
+          className="shrink-0"
+          value={period}
+          onChange={setPeriod}
+          options={[
+            { value: "month", label: "Este mes" },
+            { value: "all", label: "Histórico" },
+          ]}
+        />
+      </div>
+
+      {/* Sección 1: Hero Summary Liquid Glass */}
       <section
         aria-label="Resumen financiero"
-        className="rounded-2xl bg-surface border border-border overflow-hidden"
+        className="glass-card rounded-[var(--radius-xl)] p-4 sm:p-5"
       >
-        <div className="px-4 sm:px-5 py-2.5 border-b border-border/80 flex items-center justify-between gap-2 bg-background/40">
-          <span className="text-xs font-medium text-muted truncate">
-            Flujo externo · {period === "month" ? currentMonthLabel : "Histórico"}
-          </span>
-          <div className="inline-flex rounded-lg bg-pill p-0.5 text-[11px] font-semibold shrink-0">
-            <button
-              type="button"
-              onClick={() => setPeriod("month")}
-              className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-                period === "month"
-                  ? "bg-foreground text-background shadow-xs"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              Este mes
-            </button>
-            <button
-              type="button"
-              onClick={() => setPeriod("all")}
-              className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
-                period === "all"
-                  ? "bg-foreground text-background shadow-xs"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              Histórico
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3">
-          {/* Balance Total (Hero full-width en mobile, col 1 en sm+) */}
-          <div className="col-span-2 sm:col-span-1 p-4 sm:p-5 border-b sm:border-b-0 sm:border-r border-border/80 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
-                Balance
-              </span>
-              <span className="inline-flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg bg-pill text-foreground">
-                <WalletLucide className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-              </span>
-            </div>
-            <p
-              className={`mt-2 text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight ${
-                ledger.totalBalanceArs < 0 ? "text-brand-red" : "text-foreground"
-              }`}
-            >
-              {formatCurrency(ledger.totalBalanceArs)}
-            </p>
-            {ledger.totalBalanceUsd !== 0 ? (
-              <p className="mt-0.5 text-sm font-semibold text-income tabular-nums">
-                + {formatUsd(ledger.totalBalanceUsd)}
-              </p>
-            ) : null}
-            <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted tabular-nums">
-              <span>Libre {formatCurrency(ledger.totalAvailableArs)}</span>
-              <span aria-hidden="true">·</span>
-              <span>Reservado {formatCurrency(ledger.totalReservedArs)}</span>
-            </p>
-          </div>
-
-          {/* Ingresos externos */}
-          <div className="p-3.5 sm:p-5 border-r border-border/80 min-w-0">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
-                Ingresos
-              </span>
-              <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-income-soft text-income">
-                <ArrowDownLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-              </span>
-            </div>
-            <p className="mt-2 text-lg sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight text-income">
-              {formatCurrency(flow.incomesArs)}
-            </p>
-            {flow.incomesUsd > 0 ? (
-              <p className="mt-0.5 text-xs font-semibold text-income tabular-nums">
-                + {formatUsd(flow.incomesUsd)}
-              </p>
-            ) : null}
-            <p className="mt-1 text-[11px] sm:text-xs text-muted">
-              {flow.incomesCount} {flow.incomesCount === 1 ? "ingreso" : "ingresos"}
-            </p>
-          </div>
-
-          {/* Gastos externos */}
-          <div className="p-3.5 sm:p-5 min-w-0">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
-                Gastos
-              </span>
-              <span className="inline-flex h-6 w-6 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-md sm:rounded-lg bg-brand-red-soft text-brand-red">
-                <ArrowUpRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-              </span>
-            </div>
-            <p className="mt-2 text-lg sm:text-2xl md:text-3xl font-bold tracking-tight tabular-nums leading-tight text-brand-red">
-              {formatCurrency(flow.expensesArs)}
-            </p>
-            {flow.expensesUsd > 0 ? (
-              <p className="mt-0.5 text-xs font-semibold text-brand-red tabular-nums">
-                + {formatUsd(flow.expensesUsd)}
-              </p>
-            ) : null}
-            <p className="mt-1 text-[11px] sm:text-xs text-muted">
-              {flow.expensesCount} {flow.expensesCount === 1 ? "gasto" : "gastos"}
-            </p>
-          </div>
-        </div>
-
-        {/* Barra inferior: Deuda en cuotas (separada del saldo líquido) */}
-        {hasDebt ? (
-          <Link
-            href="/cuotas"
-            className="px-4 sm:px-5 py-2.5 border-t border-border/80 bg-background/50 flex items-center justify-between gap-2 text-xs hover:bg-pill/40 transition-colors"
-          >
-            <span className="flex items-center gap-2 text-muted min-w-0">
-              <Layers className="h-3.5 w-3.5 text-warning shrink-0" />
-              <span className="truncate">
-                Deuda en cuotas ({installmentSummary.activePlansCount}{" "}
-                {installmentSummary.activePlansCount === 1 ? "compra" : "compras"} ·{" "}
-                {installmentSummary.totalRemainingInstallments} cuotas rest.)
-              </span>
-            </span>
-            <span className="flex items-center gap-1 font-semibold text-foreground tabular-nums shrink-0">
-              <span>
-                {installmentSummary.remainingArsSum > 0
-                  ? formatCurrency(installmentSummary.remainingArsSum)
-                  : formatUsd(installmentSummary.remainingUsdSum)}
-                {installmentSummary.remainingArsSum > 0 &&
-                installmentSummary.remainingUsdSum > 0
-                  ? ` + ${formatUsd(installmentSummary.remainingUsdSum)}`
-                  : ""}
-              </span>
-              <ChevronRight className="h-3.5 w-3.5 text-muted" />
-            </span>
-          </Link>
-        ) : null}
-
-        <Link
-          href="/deudas"
-          className="px-4 sm:px-5 py-2.5 border-t border-border/80 bg-background/50 flex items-center justify-between gap-2 text-xs hover:bg-pill/40 transition-colors"
-        >
-          <span className="flex items-center gap-2 text-muted min-w-0">
-            <Handshake className="h-3.5 w-3.5 text-foreground shrink-0" />
-            <span className="truncate">
-              Deudas personales
-              {personalDebtsSummary.activeCount > 0
-                ? ` (${personalDebtsSummary.activeCount} ${personalDebtsSummary.activeCount === 1 ? "activa" : "activas"})`
-                : " · A cobrar y a pagar"}
-            </span>
-          </span>
-          <span className="flex items-center gap-2 font-semibold tabular-nums shrink-0">
-            {personalDebtsSummary.activeCount > 0 ? (
-              <span className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-0.5 text-[11px]">
-                {personalDebtsSummary.receivableArs > 0 ||
-                personalDebtsSummary.receivableUsd > 0 ? (
-                  <span className="text-income">
-                    A cobrar{" "}
-                    {personalDebtsSummary.receivableArs > 0
-                      ? formatCurrency(personalDebtsSummary.receivableArs)
-                      : formatUsd(personalDebtsSummary.receivableUsd)}
-                    {personalDebtsSummary.receivableArs > 0 &&
-                    personalDebtsSummary.receivableUsd > 0
-                      ? ` + ${formatUsd(personalDebtsSummary.receivableUsd)}`
-                      : ""}
+        <div className="grid grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr] gap-3 sm:gap-4">
+          {/* Hero: Libre para gastar */}
+          <div className="col-span-2 lg:col-span-1 flex flex-col justify-between gap-3.5 px-1 py-1 sm:px-2 sm:py-1.5 min-w-0">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">
+                  Libre para gastar
+                </span>
+                {ledger.totalBalanceUsd !== 0 ? (
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-income-soft text-income font-mono text-[11px] font-bold tabular-nums shrink-0">
+                    {ledger.totalBalanceUsd > 0 ? "+ " : ""}
+                    {formatUsd(ledger.totalBalanceUsd)}
                   </span>
                 ) : null}
-                {personalDebtsSummary.payableArs > 0 ||
-                personalDebtsSummary.payableUsd > 0 ? (
-                  <span className="text-brand-red">
-                    A pagar{" "}
-                    {personalDebtsSummary.payableArs > 0
-                      ? formatCurrency(personalDebtsSummary.payableArs)
-                      : formatUsd(personalDebtsSummary.payableUsd)}
-                    {personalDebtsSummary.payableArs > 0 &&
-                    personalDebtsSummary.payableUsd > 0
-                      ? ` + ${formatUsd(personalDebtsSummary.payableUsd)}`
-                      : ""}
-                  </span>
+              </div>
+
+              <p
+                className={`font-mono text-[34px] sm:text-[40px] font-bold tracking-[-0.035em] leading-[1.06] tabular-nums truncate ${
+                  ledger.totalAvailableArs < 0
+                    ? "text-brand-red"
+                    : "text-foreground"
+                }`}
+              >
+                {formatCurrency(ledger.totalAvailableArs)}
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <div
+                className="h-[6px] w-full rounded-full bg-pill overflow-hidden flex gap-0.5"
+                aria-hidden="true"
+              >
+                <div
+                  className="h-full bg-foreground rounded-full transition-all duration-500"
+                  style={{ width: `${Math.max(availablePct, 0)}%` }}
+                />
+                {reservedPct > 0 ? (
+                  <div
+                    className="h-full bg-income rounded-full transition-all duration-500"
+                    style={{ width: `${reservedPct}%` }}
+                  />
                 ) : null}
-              </span>
-            ) : (
-              <span className="text-muted font-medium">Gestionar</span>
-            )}
-            <ChevronRight className="h-3.5 w-3.5 text-muted" />
-          </span>
-        </Link>
+              </div>
 
-        <Link
-          href="/ingresos-programados"
-          className="px-4 sm:px-5 py-2.5 border-t border-border/80 bg-background/50 flex items-center justify-between gap-2 text-xs hover:bg-pill/40 transition-colors"
-        >
-          <span className="flex items-center gap-2 text-muted min-w-0">
-            <CalendarClock className="h-3.5 w-3.5 text-income shrink-0" />
-            <span className="truncate">
-              Ingresos programados
-              {activeScheduledIncomesCount > 0
-                ? ` (${activeScheduledIncomesCount} ${activeScheduledIncomesCount === 1 ? "activo" : "activos"})`
-                : " · Becas, sueldos y cobros esperados"}
-            </span>
-          </span>
-          <span className="flex items-center gap-1 font-semibold text-foreground shrink-0">
-            {pendingScheduledIncomes.length > 0 ? (
-              <span className="px-2 py-0.5 rounded-md bg-warning-soft text-warning text-[11px]">
-                {pendingScheduledIncomes.length}{" "}
-                {pendingScheduledIncomes.length === 1 ? "pendiente" : "pendientes"}
-              </span>
-            ) : (
-              <span className="text-muted font-medium">Gestionar</span>
-            )}
-            <ChevronRight className="h-3.5 w-3.5 text-muted" />
-          </span>
-        </Link>
-      </section>
-
-      {/* Cobros pendientes de confirmar (Ingresos Programados) */}
-      {pendingScheduledIncomes.length > 0 ? (
-        <section
-          aria-label="Cobros pendientes de confirmar"
-          className="rounded-2xl bg-surface border border-warning/35 p-4 space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Clock className="h-4 w-4 text-warning shrink-0" />
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-foreground truncate">
-                  Cobros pendientes de confirmar ({pendingScheduledIncomes.length})
-                </h2>
-                <p className="text-[11px] text-muted">
-                  No se suman a tus saldos hasta que confirmes que ingresó el dinero.
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px] tabular-nums">
+                <span className="text-muted">
+                  Total{" "}
+                  <strong className="font-mono font-bold text-foreground">
+                    {formatCurrency(ledger.totalBalanceArs)}
+                  </strong>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-income font-medium">
+                  <span
+                    className="h-2 w-2 rounded-full bg-income shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>Reservado</span>
+                  <strong className="font-mono font-bold">
+                    {formatCurrency(ledger.totalReservedArs)}
+                  </strong>
+                </span>
               </div>
             </div>
-            <Link
-              href="/ingresos-programados"
-              className="text-xs font-semibold text-muted hover:text-foreground shrink-0 inline-flex items-center gap-0.5"
-            >
-              <span>Ver todos</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Link>
+          </div>
+
+          {/* Card Ingresos */}
+          <div className="glass-well rounded-[var(--radius-lg)] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
+                Ingresos
+              </span>
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-income-soft text-income">
+                <ArrowDownLeft className="h-3.5 w-3.5" strokeWidth={2.2} />
+              </span>
+            </div>
+
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-mono text-[20px] sm:text-[24px] font-bold tracking-[-0.025em] leading-tight text-income tabular-nums truncate">
+                {formatCurrency(flow.incomesArs)}
+              </p>
+              {flow.incomesUsd > 0 ? (
+                <p className="font-mono text-[11px] font-semibold text-income tabular-nums">
+                  + {formatUsd(flow.incomesUsd)}
+                </p>
+              ) : null}
+            </div>
+
+            <p className="text-[11px] sm:text-[12px] text-muted">
+              {flow.incomesCount}{" "}
+              {flow.incomesCount === 1 ? "ingreso" : "ingresos"}
+              <span className="hidden sm:inline">
+                {period === "month" ? " este mes" : " en total"}
+              </span>
+            </p>
+          </div>
+
+          {/* Card Gastos */}
+          <div className="glass-well rounded-[var(--radius-lg)] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
+                Gastos
+              </span>
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-red-soft text-brand-red">
+                <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2.2} />
+              </span>
+            </div>
+
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-mono text-[20px] sm:text-[24px] font-bold tracking-[-0.025em] leading-tight text-brand-red tabular-nums truncate">
+                {formatCurrency(flow.expensesArs)}
+              </p>
+              {flow.expensesUsd > 0 ? (
+                <p className="font-mono text-[11px] font-semibold text-brand-red tabular-nums">
+                  + {formatUsd(flow.expensesUsd)}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="space-y-0.5">
+              {expenseRatioPct !== null ? (
+                <p className="hidden sm:block text-[11px] text-muted tabular-nums">
+                  {expenseRatioPct}% de tus ingresos
+                </p>
+              ) : null}
+              <p className="text-[11px] sm:text-[12px] text-muted">
+                {flow.expensesCount}{" "}
+                {flow.expensesCount === 1 ? "gasto" : "gastos"}
+                <span className="hidden sm:inline">
+                  {period === "month" ? " este mes" : " en total"}
+                </span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Sección 2: Status Strip (Cuotas, Deudas Personales, Ingresos Programados) */}
+      <section
+        aria-label="Resumen de compromisos e ingresos programados"
+        className={`grid grid-cols-1 gap-2.5 sm:gap-3 ${
+          hasDebt ? "md:grid-cols-3" : "md:grid-cols-2"
+        }`}
+      >
+        {hasDebt ? (
+          <StatusStripItem
+            href="/cuotas"
+            tone="warning"
+            icon={<Layers className="h-[17px] w-[17px]" strokeWidth={2} />}
+            title="Deuda en cuotas"
+            subtitle={`${installmentSummary.activePlansCount} ${installmentSummary.activePlansCount === 1 ? "compra" : "compras"} · ${installmentSummary.totalRemainingInstallments} cuotas rest.`}
+            value={
+              installmentSummary.remainingArsSum > 0
+                ? formatCurrency(installmentSummary.remainingArsSum)
+                : formatUsd(installmentSummary.remainingUsdSum)
+            }
+          />
+        ) : null}
+
+        <StatusStripItem
+          href="/deudas"
+          tone={personalDebtTone}
+          icon={<Handshake className="h-[17px] w-[17px]" strokeWidth={2} />}
+          title="Deudas personales"
+          subtitle={personalDebtSubtitle}
+          value={personalDebtValue}
+        />
+
+        <StatusStripItem
+          href="/ingresos-programados"
+          tone={pendingScheduledIncomes.length > 0 ? "warning" : "income"}
+          icon={<CalendarClock className="h-[17px] w-[17px]" strokeWidth={2} />}
+          title="Ingresos programados"
+          subtitle={
+            activeScheduledIncomesCount > 0
+              ? `${activeScheduledIncomesCount} ${activeScheduledIncomesCount === 1 ? "activo" : "activos"}${dueTodayCount > 0 ? ` · ${dueTodayCount} ${dueTodayCount === 1 ? "cobro hoy" : "cobros hoy"}` : ""}`
+              : "Becas, sueldos y cobros"
+          }
+          value={
+            pendingScheduledIncomes.length > 0
+              ? `${pendingScheduledIncomes.length} pend.`
+              : "Gestionar"
+          }
+        />
+      </section>
+
+      {/* Sección 3: Pendientes de confirmar (Rendimientos + Ingresos programados) */}
+      {totalPendingCount > 0 ? (
+        <section
+          aria-label="Pendientes de confirmar"
+          className="space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-[15px] font-bold tracking-[-0.015em] text-foreground truncate">
+                Pendientes de confirmar
+              </h2>
+              <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-warning-soft text-warning font-mono text-[11px] font-bold tabular-nums shrink-0">
+                {totalPendingCount}
+              </span>
+            </div>
+            <span className="hidden sm:inline text-[12px] text-muted shrink-0">
+              No impactan tu saldo hasta confirmar
+            </span>
           </div>
 
           <div className="space-y-2">
+            {visiblePendingYieldDays.map((item) => (
+              <PendingActionRow
+                key={`home-pending-yield-${item.walletId}-${item.yieldDate}`}
+                tone="income"
+                icon={
+                  <TrendingUp className="h-[17px] w-[17px]" strokeWidth={2.1} />
+                }
+                title={`Rendimiento ${item.walletName}`}
+                badge={
+                  item.daysAgo === 0
+                    ? "Hoy"
+                    : item.daysAgo === 1
+                      ? "Ayer"
+                      : `Hace ${item.daysAgo}d`
+                }
+                meta={`${item.tna.toFixed(1)}% TNA · Base ${formatCurrency(item.baseBalanceArs)} · ${formatDate(item.yieldDate)}`}
+                amount={`+${formatCurrency(item.estimatedAmountArs)}`}
+                loading={isPending}
+                onSkip={() => setSkippingYieldDay(item)}
+                onConfirm={() =>
+                  openConfirmPending({ kind: "yield", item })
+                }
+              />
+            ))}
+
             {pendingScheduledIncomes.map((item) => {
               const inc = item.scheduledIncome;
               const overdueDays = Math.abs(item.daysUntilExpected);
@@ -537,170 +824,47 @@ export function HomeDashboardView({
                   : formatCurrency(inc.amount);
 
               return (
-                <div
+                <PendingActionRow
                   key={`home-pending-si-${inc.id}-${item.occurrenceIndex}`}
-                  className="rounded-xl bg-background border border-border/80 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="text-sm font-semibold text-foreground truncate">
-                        {inc.name}
-                      </p>
-                      <span className="px-1.5 py-0.5 rounded bg-warning-soft text-warning text-[10px] font-semibold">
-                        {overdueDays === 0
-                          ? "Estimado hoy"
-                          : `Hace ${overdueDays}d`}
-                      </span>
-                    </div>
-                    <p className="text-xs text-muted truncate">
-                      {item.periodLabel} · Estimado {formatDate(item.expectedDate)}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                    <span className="text-sm font-bold text-income tabular-nums">
-                      +{formattedAmt}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setSkippingScheduledIncome(item)}
-                        disabled={isPending}
-                        title="Omitir este cobro"
-                        className="h-8 px-2 rounded-lg border border-border bg-surface text-xs font-medium text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                      >
-                        <SkipForward className="h-3.5 w-3.5" />
-                        <span className="sr-only sm:not-sr-only">Omitir</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfirmingScheduledIncome(item);
-                          setConfirmSiModalKey((k) => k + 1);
-                        }}
-                        disabled={isPending}
-                        className="h-8 px-2.5 rounded-lg bg-income text-white text-xs font-semibold inline-flex items-center gap-1 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span>Confirmar</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                  tone="warning"
+                  icon={<Clock className="h-[17px] w-[17px]" strokeWidth={2.1} />}
+                  title={inc.name}
+                  badge={
+                    overdueDays === 0
+                      ? "Estimado hoy"
+                      : `Hace ${overdueDays}d`
+                  }
+                  meta={`Ingreso programado · ${item.periodLabel}`}
+                  amount={`+${formattedAmt}`}
+                  loading={isPending}
+                  onSkip={() => setSkippingScheduledIncome(item)}
+                  onConfirm={() =>
+                    openConfirmPending({ kind: "scheduled_income", item })
+                  }
+                />
               );
             })}
           </div>
-        </section>
-      ) : null}
-
-      {/* Rendimientos diarios pendientes de confirmar */}
-      {pendingYieldDays.length > 0 ? (
-        <section
-          aria-label="Rendimientos diarios pendientes de confirmar"
-          className="rounded-2xl bg-surface border border-income/35 p-4 space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <TrendingUp className="h-4 w-4 text-income shrink-0" />
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-foreground truncate">
-                  Rendimientos diarios pendientes de confirmar (
-                  {pendingYieldDays.length})
-                </h2>
-                <p className="text-[11px] text-muted">
-                  Confirmá o ajustá el monto acreditado cada día para asentarlo
-                  en tu saldo.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            {visiblePendingYieldDays.map((item) => (
-              <div
-                key={`home-pending-yield-${item.walletId}-${item.yieldDate}`}
-                className="rounded-xl bg-background border border-border/80 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: item.walletColor }}
-                    />
-                    <Link
-                      href={`/billeteras/${item.walletId}`}
-                      className="text-sm font-semibold text-foreground truncate hover:underline"
-                    >
-                      {item.walletName}
-                    </Link>
-                    <span className="px-1.5 py-0.5 rounded bg-income-soft text-income text-[10px] font-semibold">
-                      {item.daysAgo === 0
-                        ? "Hoy"
-                        : item.daysAgo === 1
-                          ? "Ayer"
-                          : `Hace ${item.daysAgo}d`}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted truncate">
-                    {formatDate(item.yieldDate)} · Base{" "}
-                    {formatCurrency(item.baseBalanceArs)} ·{" "}
-                    {item.tna.toFixed(1)}% TNA
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
-                  <span className="text-sm font-bold text-income tabular-nums">
-                    +{formatCurrency(item.estimatedAmountArs)}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSkippingYieldDay(item)}
-                      disabled={isPending}
-                      title="Omitir este día"
-                      className="h-8 px-2 rounded-lg border border-border bg-surface text-xs font-medium text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                    >
-                      <SkipForward className="h-3.5 w-3.5" />
-                      <span className="sr-only sm:not-sr-only">Omitir</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmingYieldDay(item);
-                        setConfirmYieldModalKey((k) => k + 1);
-                      }}
-                      disabled={isPending}
-                      className="h-8 px-2.5 rounded-lg bg-income text-white text-xs font-semibold inline-flex items-center gap-1 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Confirmar</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
 
           {pendingYieldDays.length > 5 ? (
-            <button
-              type="button"
+            <GlassButton
+              tone="glass"
+              size="sm"
+              fullWidth
               onClick={() => setShowAllPendingYields((prev) => !prev)}
-              className="w-full h-9 rounded-xl border border-border bg-background text-xs font-semibold text-muted hover:text-foreground hover:bg-pill inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
-            >
-              {showAllPendingYields ? (
-                <>
+              icon={
+                showAllPendingYields ? (
                   <ChevronUp className="h-3.5 w-3.5" />
-                  <span>Mostrar menos</span>
-                </>
-              ) : (
-                <>
+                ) : (
                   <ChevronDown className="h-3.5 w-3.5" />
-                  <span>
-                    Ver {pendingYieldDays.length - 5} días pendientes más
-                  </span>
-                </>
-              )}
-            </button>
+                )
+              }
+              label={
+                showAllPendingYields
+                  ? "Mostrar menos"
+                  : `Ver ${pendingYieldDays.length - 5} días pendientes más`
+              }
+            />
           ) : null}
         </section>
       ) : null}
@@ -715,7 +879,7 @@ export function HomeDashboardView({
               <Link
                 key={`home-alert-${r.id}`}
                 href={`/reservas/${r.id}`}
-                className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm ${
+                className={`flex items-center justify-between gap-3 rounded-[var(--radius-lg)] border backdrop-blur-[18px] px-4 py-3 text-xs sm:text-[13px] transition-all hover:-translate-y-0.5 ${
                   isExceeded
                     ? "bg-brand-red-soft border-brand-red/25 text-brand-red"
                     : "bg-warning-soft border-warning/25 text-warning"
@@ -737,235 +901,314 @@ export function HomeDashboardView({
         </section>
       ) : null}
 
-      {/* Sección 2: Billeteras reales (Disponible + Reservado = Total) */}
+      {/* Sección 4: Tus billeteras (WalletCard + Carrusel Liquid Glass) */}
       <section aria-label="Tus billeteras" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-foreground">
-              Tus billeteras
-            </h2>
-            <p className="text-xs text-muted">
-              Saldo Total = Disponible + Reservado en cada billetera
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-[15px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground">
+                Tus billeteras
+              </h2>
+              <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full bg-pill text-muted font-mono text-[11px] font-bold tabular-nums">
+                {ledger.activeWallets.length}
+              </span>
+              <Link
+                href="/billeteras"
+                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-full bg-glass border border-glass-border text-[11px] font-semibold text-foreground hover:bg-glass-strong transition-colors shadow-[var(--glass-shadow-sm),inset_0_1px_0_var(--glass-inset)]"
+              >
+                <span>Ver todas</span>
+                <ArrowRight className="h-3 w-3 text-muted" />
+              </Link>
+            </div>
+            <p className="hidden sm:block text-[12px] text-muted mt-0.5">
+              Saldo total = Disponible + Reservado en cada cuenta
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {ledger.activeWallets.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => openNewTx({ type: "transfer" })}
-                className="h-9 px-3 rounded-xl bg-pill text-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-border transition-colors cursor-pointer"
-              >
-                <ArrowLeftRight className="h-3.5 w-3.5" />
-                <span>Transferir / Reservar</span>
-              </button>
+              <GlassButton
+                tone="glass"
+                size="sm"
+                className="hidden sm:inline-flex"
+                onClick={() => openTransferModal()}
+                icon={<ArrowLeftRight className="h-3.5 w-3.5" />}
+                label="Transferir / Reservar"
+              />
             ) : null}
-            <button
-              type="button"
+            <GlassButton
+              tone="glass"
+              size="sm"
+              className="sm:hidden"
               onClick={openNewWallet}
-              className="h-9 px-3 rounded-xl bg-foreground text-background text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-ink-soft transition-colors cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
-              <span>Billetera</span>
-            </button>
+              icon={<Plus className="h-3.5 w-3.5" strokeWidth={2.5} />}
+              label="Nueva"
+            />
+            <GlassButton
+              tone="primary"
+              size="sm"
+              className="hidden sm:inline-flex"
+              onClick={openNewWallet}
+              icon={<Plus className="h-3.5 w-3.5" strokeWidth={2.5} />}
+              label="Billetera"
+            />
           </div>
         </div>
 
         {ledger.activeWallets.length === 0 ? (
-          <div className="rounded-2xl bg-surface border border-border p-8 text-center">
-            <div className="mx-auto mb-3 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-pill text-foreground">
+          <div className="glass-card rounded-[var(--radius-xl)] p-8 text-center">
+            <div className="mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center rounded-[14px] bg-pill text-foreground">
               <WalletLucide className="h-5 w-5" />
             </div>
-            <h3 className="text-base font-semibold text-foreground">
+            <h3 className="text-base font-bold text-foreground">
               Creá tu primera billetera
             </h3>
             <p className="mt-1 mx-auto max-w-sm text-sm text-muted">
               Agregá Mercado Pago, Efectivo o tu Banco con su saldo inicial para
               llevar control real de tu dinero disponible y reservado.
             </p>
-            <button
-              type="button"
-              onClick={openNewWallet}
-              className="mt-5 h-10 px-4 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center gap-1.5 hover:bg-ink-soft transition-colors cursor-pointer"
-            >
-              <Plus className="h-4 w-4" strokeWidth={2.5} />
-              <span>Crear billetera</span>
-            </button>
+            <div className="mt-5 flex justify-center">
+              <GlassButton
+                tone="primary"
+                size="md"
+                onClick={openNewWallet}
+                icon={<Plus className="h-4 w-4" strokeWidth={2.5} />}
+                label="Crear billetera"
+              />
+            </div>
           </div>
         ) : (
           <HorizontalCardCarousel variant="wide" ariaLabel="Tus billeteras">
-            {ledger.activeWallets.map((w) => (
-              <div
-                key={w.id}
-                className="rounded-2xl bg-surface border border-border p-4 flex flex-col justify-between gap-3 hover:border-foreground/25 transition-colors"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Link
-                      href={`/billeteras/${w.id}`}
-                      className="group flex items-center gap-2 min-w-0 hover:opacity-80 transition-opacity"
-                    >
-                      <span
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white"
-                        style={{ backgroundColor: w.color }}
-                      >
-                        <WalletIcon kind={w.kind} className="h-4 w-4" />
-                      </span>
-                      <span className="text-sm font-semibold text-foreground truncate">
-                        {w.name}
-                      </span>
-                      <ChevronRight className="h-3.5 w-3.5 text-muted shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-                    </Link>
-                  </div>
+            {ledger.activeWallets.map((w) => {
+              const y = computeWalletMonthlyYield(
+                w,
+                transactions,
+                yieldRates,
+                todayIso,
+                walletYieldDays
+              );
+              const showUsdPrimary = !w.hasArsActivity && w.hasUsdActivity;
+              const kindSubtitle =
+                w.hasArsActivity && w.hasUsdActivity
+                  ? "ARS y USD"
+                  : WALLET_KIND_LABELS[w.kind];
 
-                  {/* Saldo Total */}
-                  <div>
-                    <p className="text-[10px] font-medium uppercase tracking-wide text-muted">
-                      Saldo total
-                    </p>
-                    <p
-                      className={`text-xl font-bold tracking-tight tabular-nums truncate ${
-                        w.totalArs < 0 ? "text-brand-red" : "text-foreground"
-                      }`}
-                    >
-                      {w.hasArsActivity || !w.hasUsdActivity
-                        ? formatCurrency(w.totalArs)
-                        : formatUsd(w.totalUsd)}
-                    </p>
-                    {w.hasArsActivity && w.hasUsdActivity ? (
-                      <p className="text-xs font-semibold text-income tabular-nums">
-                        + {formatUsd(w.totalUsd)}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  {/* Desglose Disponible vs Reservado */}
-                  <div className="rounded-xl bg-background/70 border border-border/70 px-3 py-2 space-y-1 text-xs tabular-nums">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-muted">Disponible</span>
-                      <span className="font-semibold text-foreground">
-                        {w.hasArsActivity || !w.hasUsdActivity
-                          ? formatCurrency(w.availableArs)
-                          : formatUsd(w.availableUsd)}
-                        {w.hasArsActivity && w.hasUsdActivity
-                          ? ` · ${formatUsd(w.availableUsd)}`
-                          : ""}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-muted">
-                        Reservado
-                        {w.reservesBreakdown.length > 0
-                          ? ` (${w.reservesBreakdown.length})`
-                          : ""}
-                      </span>
-                      <span className="font-semibold text-income">
-                        {w.hasArsActivity || !w.hasUsdActivity
-                          ? formatCurrency(w.reservedArs)
-                          : formatUsd(w.reservedUsd)}
-                        {w.hasArsActivity && w.hasUsdActivity && w.reservedUsd > 0
-                          ? ` · ${formatUsd(w.reservedUsd)}`
-                          : ""}
-                      </span>
-                    </div>
-                  </div>
-
-                  {(() => {
-                    const y = computeWalletMonthlyYield(
-                      w,
-                      transactions,
-                      yieldRates,
-                      todayIso,
-                      walletYieldDays
-                    );
-                    if (!y) return null;
-                    return (
-                      <Link
-                        href={`/billeteras/${w.id}`}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-income-soft/70 border border-income/20 px-2.5 py-1.5 text-[11px] hover:bg-income-soft transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-1 font-semibold text-income truncate">
-                          <TrendingUp className="h-3 w-3 shrink-0" />
-                          <span>
-                            {y.tna !== null
-                              ? `${y.tna.toFixed(1)}% TNA`
-                              : y.providerLabel}
-                          </span>
-                        </span>
-                        {y.tna !== null ? (
-                          <span className="font-semibold text-foreground tabular-nums shrink-0">
-                            ~{formatCurrency(y.projectedFullMonthArs)}/mes
-                          </span>
-                        ) : (
-                          <span className="text-muted shrink-0">Sin tasa</span>
-                        )}
-                      </Link>
-                    );
-                  })()}
-                </div>
-
-                {/* Acciones rápidas en la card */}
-                <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openNewTx({
-                        type: "transfer",
-                        fromWalletId: w.id,
-                        toWalletId: w.id,
-                        toReserveId: ledger.reserves[0]?.id ?? "",
-                      })
-                    }
-                    className="h-8 px-2.5 rounded-lg bg-pill text-[11px] font-semibold text-foreground hover:bg-border transition-colors cursor-pointer"
-                  >
-                    Reservar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openNewTx({
-                        type: "expense",
-                        fromWalletId: w.id,
-                      })
-                    }
-                    className="h-8 px-2.5 rounded-lg bg-brand-red-soft text-[11px] font-semibold text-brand-red hover:opacity-90 transition-opacity cursor-pointer"
-                  >
-                    Gastar
-                  </button>
-                </div>
-              </div>
-            ))}
+              return (
+                <WalletCard
+                  key={w.id}
+                  name={w.name}
+                  kind={kindSubtitle}
+                  href={`/billeteras/${w.id}`}
+                  accentColor={w.color}
+                  icon={<WalletIcon kind={w.kind} name={w.name} className="h-[18px] w-[18px]" />}
+                  balanceLabel="Libre para gastar"
+                  balance={
+                    showUsdPrimary
+                      ? formatUsd(w.availableUsd)
+                      : formatCurrency(w.availableArs)
+                  }
+                  subbalance={
+                    w.hasArsActivity && w.hasUsdActivity
+                      ? `+ ${formatUsd(w.availableUsd)}`
+                      : undefined
+                  }
+                  totalLabel="Total"
+                  available={
+                    showUsdPrimary
+                      ? formatUsd(w.totalUsd)
+                      : formatCurrency(w.totalArs)
+                  }
+                  reservedLabel={
+                    w.reservesBreakdown.length > 0
+                      ? `Reservado (${w.reservesBreakdown.length})`
+                      : "Reservado"
+                  }
+                  reserved={
+                    showUsdPrimary
+                      ? formatUsd(w.reservedUsd)
+                      : formatCurrency(w.reservedArs)
+                  }
+                  showYield={Boolean(y)}
+                  yieldRate={
+                    y
+                      ? y.tna !== null
+                        ? `${y.tna.toFixed(1)}% TNA`
+                        : y.providerLabel
+                      : undefined
+                  }
+                  yieldProjection={
+                    y
+                      ? y.tna !== null
+                        ? `~${formatCurrency(y.projectedFullMonthArs)}/mes`
+                        : "Sin tasa"
+                      : undefined
+                  }
+                  onReserve={() =>
+                    openTransferModal({
+                      fromWalletId: w.id,
+                      toWalletId: w.id,
+                      toReserveId: ledger.reserves[0]?.id ?? "",
+                    })
+                  }
+                  onSpend={() =>
+                    openNewTx({
+                      type: "expense",
+                      fromWalletId: w.id,
+                    })
+                  }
+                />
+              );
+            })}
           </HorizontalCardCarousel>
         )}
       </section>
 
-      {/* Sección 3: Historial unificado de Transacciones */}
+      {/* Sección 5: Historial unificado de Transacciones */}
       <section aria-label="Historial de transacciones" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-foreground">
-            Transacciones
-          </h2>
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
+            <h2 className="text-[15px] sm:text-[16px] font-bold tracking-[-0.015em] text-foreground">
+              Transacciones
+            </h2>
+            {isHistoryLoading ? (
+              <Loader2
+                className="h-3.5 w-3.5 animate-spin text-muted"
+                aria-label="Cargando transacciones"
+              />
+            ) : null}
+          </div>
+
+          <span className="sm:hidden text-[12px] font-medium text-muted">
+            {currentMonthShortLabel}
+          </span>
+
+          <div className="hidden sm:flex items-center gap-2">
             <Link
               href="/importar"
-              className="h-8 px-2.5 rounded-lg bg-pill text-xs font-medium text-foreground inline-flex items-center gap-1.5 hover:bg-border transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 h-[34px] px-[13px] rounded-full border border-glass-border bg-glass-strong backdrop-blur-[16px] text-[12px] font-semibold text-foreground shadow-[var(--glass-shadow-sm),0_0_0_1px_var(--glass-ring),inset_0_1px_0_var(--glass-inset)] hover:bg-surface hover:-translate-y-px transition-all"
             >
               <Upload className="h-3.5 w-3.5" />
               <span>Importar CSV</span>
             </Link>
-            <button
-              type="button"
+            <GlassButton
+              tone="glass"
+              size="sm"
               onClick={() => openNewTx({ type: "exchange" })}
-              className="h-8 px-2.5 rounded-lg bg-pill text-xs font-medium text-foreground inline-flex items-center gap-1.5 hover:bg-border transition-colors cursor-pointer"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Cambio USD</span>
-            </button>
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
+              label="Cambio USD"
+            />
           </div>
         </div>
 
-        {/* Filtros por tipo */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {/* Búsqueda y ordenamiento (Liquid Glass) */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted z-10"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={txSearch}
+              onChange={(e) => setTxSearch(e.target.value)}
+              placeholder="Buscar por nombre, categoría o nota..."
+              aria-label="Buscar transacciones"
+              className="w-full h-10 pl-10 pr-9 rounded-[14px] bg-glass-subtle border border-glass-border backdrop-blur-[16px] shadow-[var(--glass-shadow-sm),inset_0_1px_0_var(--glass-inset)] text-[13px] text-foreground placeholder:text-muted transition-all focus:outline-none focus:border-brand-red focus:ring-2 focus:ring-brand-red/30"
+            />
+            {txSearch ? (
+              <button
+                type="button"
+                onClick={() => setTxSearch("")}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full text-muted hover:text-foreground hover:bg-pill transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
+
+          <div ref={sortMenuRef} className="relative shrink-0 sm:w-[192px]">
+            <button
+              type="button"
+              onClick={() => setSortMenuOpen((prev) => !prev)}
+              aria-haspopup="listbox"
+              aria-expanded={sortMenuOpen}
+              aria-label="Ordenar transacciones"
+              className={`w-full h-10 px-3 rounded-[14px] bg-glass-subtle border backdrop-blur-[16px] shadow-[var(--glass-shadow-sm),inset_0_1px_0_var(--glass-inset)] text-[13px] font-medium text-foreground flex items-center justify-between gap-2 transition-all cursor-pointer hover:bg-glass-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red/30 ${
+                sortMenuOpen
+                  ? "border-brand-red/60 bg-glass-strong"
+                  : "border-glass-border"
+              }`}
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <ArrowUpDown
+                  className="h-3.5 w-3.5 text-muted shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="truncate">
+                  {txSort === "date_desc"
+                    ? "Más recientes"
+                    : txSort === "date_asc"
+                      ? "Más antiguos"
+                      : txSort === "amount_desc"
+                        ? "Mayor monto"
+                        : "Menor monto"}
+                </span>
+              </span>
+              <ChevronDown
+                className={`h-4 w-4 text-muted shrink-0 transition-transform duration-200 ${
+                  sortMenuOpen ? "rotate-180 text-foreground" : ""
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {sortMenuOpen ? (
+              <div
+                role="listbox"
+                aria-label="Ordenar transacciones"
+                className="animate-grow-up absolute right-0 top-[calc(100%+6px)] z-30 w-full min-w-[192px] glass-popover rounded-[16px] p-1.5 space-y-0.5"
+              >
+                {(
+                  [
+                    { value: "date_desc", label: "Más recientes" },
+                    { value: "date_asc", label: "Más antiguos" },
+                    { value: "amount_desc", label: "Mayor monto" },
+                    { value: "amount_asc", label: "Menor monto" },
+                  ] as const
+                ).map((opt) => {
+                  const selected = txSort === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      onClick={() => {
+                        setTxSort(opt.value);
+                        setTxPage(1);
+                        setSortMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-[11px] text-left text-[12.5px] font-medium transition-colors cursor-pointer ${
+                        selected
+                          ? "bg-foreground text-background font-semibold"
+                          : "text-foreground hover:bg-pill/80"
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {selected ? (
+                        <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2.5} />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Filtros por tipo (FilterPill Liquid Glass) */}
+        <div className="flex items-center gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap no-scrollbar -mt-4 mb-0 py-4 -mx-4 px-4">
           {(
             [
               { id: "all", label: "Todas" },
@@ -974,60 +1217,69 @@ export function HomeDashboardView({
               { id: "transfer", label: "Transferencias" },
               { id: "exchange", label: "Cambios" },
             ] as const
-          ).map((tab) => {
-            const active = txFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setTxFilter(tab.id)}
-                className={`h-8 px-3 rounded-full text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
-                  active
-                    ? "bg-foreground text-background"
-                    : "bg-pill text-muted hover:text-foreground"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+          ).map((tab) => (
+            <FilterPill
+              key={tab.id}
+              active={txFilter === tab.id}
+              label={tab.label}
+              onClick={() => {
+                setTxFilter(tab.id);
+                setTxPage(1);
+              }}
+              className="shrink-0"
+            />
+          ))}
         </div>
 
-        {monthGroups.length === 0 ? (
-          <div className="rounded-2xl bg-surface border border-border p-8 text-center">
-            <p className="text-sm font-medium text-foreground">
-              Sin transacciones para este filtro
+        {historyError ? (
+          <div
+            role="alert"
+            className="rounded-[14px] bg-brand-red-soft border border-brand-red/20 px-4 py-2.5 text-xs text-brand-red font-medium"
+          >
+            {historyError}
+          </div>
+        ) : null}
+
+        {displayedPage.items.length === 0 ? (
+          <div
+            className={`glass-card rounded-[var(--radius-xl)] p-8 text-center transition-opacity ${
+              isHistoryLoading ? "opacity-60 pointer-events-none" : ""
+            }`}
+          >
+            <p className="text-sm font-semibold text-foreground">
+              {normalizedSearch
+                ? "Sin resultados para tu búsqueda"
+                : "Sin transacciones para este filtro"}
             </p>
             <p className="mt-1 text-xs text-muted">
-              Registrá un gasto, un ingreso, una transferencia o un cambio de moneda.
+              {normalizedSearch
+                ? "Probá con otro nombre, categoría o nota."
+                : "Registrá un gasto, un ingreso, una transferencia o un cambio de moneda."}
             </p>
           </div>
         ) : (
-          <div className="space-y-4">
-            {monthGroups.map((group) => (
-              <div
-                key={group.key}
-                className="rounded-2xl bg-surface border border-border overflow-hidden"
-              >
-                <div className="px-4 py-2.5 bg-background/50 border-b border-border/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-foreground">
-                    {group.label}
+          <div
+            className={`space-y-4 transition-opacity ${
+              isHistoryLoading ? "opacity-60 pointer-events-none" : ""
+            }`}
+          >
+            {isAmountSort ? (
+              <div className="glass-card rounded-[var(--radius-xl)] overflow-hidden">
+                <div className="px-4 py-2.5 bg-glass-subtle border-b border-[var(--glass-divider)] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                  <span className="font-bold text-foreground">
+                    {txSort === "amount_desc"
+                      ? "Ordenado por mayor monto"
+                      : "Ordenado por menor monto"}
                   </span>
-                  <div className="flex items-center gap-3 tabular-nums text-muted">
-                    {group.incomesArs > 0 ? (
-                      <span className="text-income font-medium">
-                        +{formatCurrency(group.incomesArs)}
-                      </span>
-                    ) : null}
-                    {group.expensesArs > 0 ? (
-                      <span className="text-brand-red font-medium">
-                        −{formatCurrency(group.expensesArs)}
-                      </span>
-                    ) : null}
-                  </div>
+                  <span className="font-mono tabular-nums text-muted">
+                    {displayedPage.totalCount}{" "}
+                    {displayedPage.totalCount === 1
+                      ? "resultado"
+                      : "resultados"}
+                  </span>
                 </div>
-                <div className="divide-y divide-border/70">
-                  {group.items.map((tx) => (
+                <div className="divide-y divide-[var(--glass-divider)]">
+                  {displayedPage.items.map((tx) => (
                     <TransactionRow
                       key={tx.id}
                       transaction={tx}
@@ -1045,7 +1297,57 @@ export function HomeDashboardView({
                   ))}
                 </div>
               </div>
-            ))}
+            ) : (
+              monthGroups.map((group) => (
+                <div
+                  key={group.key}
+                  className="glass-card rounded-[var(--radius-xl)] overflow-hidden"
+                >
+                  <div className="px-4 py-2.5 bg-glass-subtle border-b border-[var(--glass-divider)] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                    <span className="font-bold text-foreground">
+                      {group.label}
+                    </span>
+                    <div className="flex items-center gap-3 font-mono tabular-nums">
+                      {group.incomesArs > 0 ? (
+                        <span className="text-income font-bold">
+                          +{formatCurrency(group.incomesArs)}
+                        </span>
+                      ) : null}
+                      {group.expensesArs > 0 ? (
+                        <span className="text-brand-red font-bold">
+                          −{formatCurrency(group.expensesArs)}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="divide-y divide-[var(--glass-divider)]">
+                    {group.items.map((tx) => (
+                      <TransactionRow
+                        key={tx.id}
+                        transaction={tx}
+                        walletsById={ledger.walletsById}
+                        reservesById={ledger.reservesById}
+                        onSelect={setSelectedTx}
+                        onEdit={(item) => {
+                          setEditingTx(item);
+                          setTxPrefill({});
+                          setTxModalKey((k) => k + 1);
+                          setTxModalOpen(true);
+                        }}
+                        onDelete={setTxToDelete}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+            <PaginationBar
+              page={txPage}
+              totalItems={displayedPage.totalCount}
+              pageSize={displayedPage.pageSize || HISTORY_PAGE_SIZE}
+              onPageChange={setTxPage}
+              itemLabel="transacciones"
+            />
           </div>
         )}
       </section>
@@ -1074,9 +1376,26 @@ export function HomeDashboardView({
         positionsByKey={ledger.positionsByKey}
         existingIncomeTags={existingIncomeTags}
         existingExpenseCategories={existingExpenseCategories}
+        savedCategories={savedCategories}
+        onCategoryCreated={(cat) =>
+          setSavedCategories((prev) =>
+            prev.some((c) => c.id === cat.id) ? prev : [cat, ...prev]
+          )
+        }
         prefill={txPrefill}
         editingTransaction={editingTx}
         onClose={() => setTxModalOpen(false)}
+      />
+
+      <TransferModal
+        key={`transfer-${transferModalKey}`}
+        open={transferModalOpen}
+        defaultDate={txDefaultDate}
+        wallets={ledger.wallets}
+        reserves={ledger.reserves}
+        positionsByKey={ledger.positionsByKey}
+        prefill={transferPrefill}
+        onClose={() => setTransferModalOpen(false)}
       />
 
       <WalletFormModal
@@ -1086,19 +1405,20 @@ export function HomeDashboardView({
         onClose={() => setWalletModalOpen(false)}
       />
 
-      <ConfirmScheduledIncomeModal
-        key={`confirm-si-${confirmSiModalKey}`}
-        item={confirmingScheduledIncome}
+      <ConfirmPendingModal
+        key={`pending-confirm-${pendingConfirmKey}`}
+        target={pendingConfirmTarget}
         todayIso={todayIso}
-        wallets={wallets}
+        wallets={ledger.wallets}
         reserves={reserves}
-        onClose={() => setConfirmingScheduledIncome(null)}
-      />
-
-      <ConfirmWalletYieldModal
-        key={`confirm-yield-${confirmYieldModalKey}`}
-        item={confirmingYieldDay}
-        onClose={() => setConfirmingYieldDay(null)}
+        onClose={() => setPendingConfirmTarget(null)}
+        onRequestSkip={(target) => {
+          if (target.kind === "yield") {
+            setSkippingYieldDay(target.item);
+          } else {
+            setSkippingScheduledIncome(target.item);
+          }
+        }}
       />
 
       <ConfirmDialog
@@ -1110,7 +1430,7 @@ export function HomeDashboardView({
             : ""
         }
         confirmLabel="Omitir día"
-        variant="default"
+        variant="warning"
         loading={isPending}
         onConfirm={() => {
           if (!skippingYieldDay) return;
@@ -1136,7 +1456,7 @@ export function HomeDashboardView({
             : ""
         }
         confirmLabel="Omitir cobro"
-        variant="default"
+        variant="warning"
         loading={isPending}
         onConfirm={() => {
           if (!skippingScheduledIncome) return;

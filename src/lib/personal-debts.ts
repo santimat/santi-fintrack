@@ -373,3 +373,23 @@ export function collectUniquePersonNames(debts: PersonalDebt[]): string[] {
   }
   return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, "es-AR"));
 }
+
+export function getPersonInitials(name: string): string {
+  const cleaned = name
+    .replace(/[()]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (cleaned.length === 0) return "?";
+  if (cleaned.length === 1) return cleaned[0].slice(0, 2).toUpperCase();
+  return `${cleaned[0][0] ?? ""}${cleaned[1][0] ?? ""}`.toUpperCase();
+}
+
+export function getDaysDifferenceIso(targetIso: string, fromIso: string): number {
+  const [ty, tm, td] = targetIso.slice(0, 10).split("-").map(Number);
+  const [fy, fm, fd] = fromIso.slice(0, 10).split("-").map(Number);
+  if (!ty || !tm || !td || !fy || !fm || !fd) return 0;
+  const targetUtc = Date.UTC(ty, tm - 1, td);
+  const fromUtc = Date.UTC(fy, fm - 1, fd);
+  return Math.round((targetUtc - fromUtc) / 86_400_000);
+}

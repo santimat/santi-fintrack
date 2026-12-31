@@ -34,7 +34,9 @@ export async function signInWithGoogle(
   if (!isSupabaseConfigured()) {
     return {
       error:
-        "Todavía no se cargaron las credenciales de Supabase en .env.local.",
+        process.env.NODE_ENV === "development"
+          ? "Todavía no se cargaron las credenciales de Supabase en .env.local."
+          : "El servicio de acceso no está disponible en este momento. Intentá más tarde.",
     };
   }
 
@@ -61,7 +63,9 @@ export async function signInWithGoogle(
   if (error || !data.url) {
     return {
       error:
-        "No se pudo iniciar el acceso con Google. Revisá la configuración OAuth en Supabase.",
+        process.env.NODE_ENV === "development"
+          ? "No se pudo iniciar el acceso con Google. Revisá la configuración OAuth en Supabase."
+          : "No pudimos iniciar el acceso con Google. Intentá de nuevo en unos minutos.",
     };
   }
 

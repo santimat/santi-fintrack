@@ -115,6 +115,78 @@ export function formatArsInput(raw: string): string {
 }
 
 /**
+ * Formatea un monto en vivo preservando la posición exacta del cursor (caret)
+ * para evitar saltos visuales al insertar o quitar separadores de miles.
+ */
+export function formatArsInputWithCaret(
+  raw: string,
+  caret: number | null
+): { value: string; caret: number | null } {
+  const value = formatArsInput(raw);
+  if (caret === null) return { value, caret: null };
+
+  const beforeCaret = raw.slice(0, caret);
+  let meaningfulBefore = 0;
+  let seenComma = false;
+  for (let i = 0; i < beforeCaret.length; i++) {
+    const ch = beforeCaret[i];
+    if (ch >= "0" && ch <= "9") {
+      meaningfulBefore++;
+    } else if (ch === "," && !seenComma) {
+      seenComma = true;
+      meaningfulBefore++;
+    }
+  }
+
+  if (meaningfulBefore === 0) {
+    return { value, caret: 0 };
+  }
+
+  let seen = 0;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if ((ch >= "0" && ch <= "9") || ch === ",") {
+      seen++;
+      if (seen === meaningfulBefore) {
+        return { value, caret: i + 1 };
+      }
+    }
+  }
+
+  return { value, caret: value.length };
+}
+
+/**
+ * Valida si una inserción de texto en un input de monto ARS es válida antes
+ * de que el navegador la pinte (evita el flash de caracteres rechazados).
+ */
+export function isValidArsBeforeInput(
+  currentValue: string,
+  selectionStart: number | null,
+  selectionEnd: number | null,
+  insertedData: string
+): boolean {
+  if (!insertedData) return true;
+  if (!/^[\d,]+$/.test(insertedData)) return false;
+
+  const start = selectionStart ?? currentValue.length;
+  const end = selectionEnd ?? start;
+  const candidate =
+    currentValue.slice(0, start) + insertedData + currentValue.slice(end);
+
+  const commas = candidate.match(/,/g);
+  if (commas && commas.length > 1) return false;
+
+  const commaIdx = candidate.indexOf(",");
+  if (commaIdx !== -1) {
+    const decimals = candidate.slice(commaIdx + 1).replace(/\./g, "");
+    if (decimals.length > 2) return false;
+  }
+
+  return true;
+}
+
+/**
  * Convierte un monto formateado en formato argentino ("1.250,50")
  * a string numérico estándar ("1250.50") para enviar al servidor.
  */

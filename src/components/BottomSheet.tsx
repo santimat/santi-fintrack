@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 const EXIT_DURATION_MS = 230;
@@ -16,6 +17,7 @@ interface BottomSheetProps {
   title: string;
   description?: string;
   disabled?: boolean;
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -25,12 +27,14 @@ export function BottomSheet({
   title,
   description,
   disabled = false,
+  footer,
   children,
 }: BottomSheetProps) {
   const titleId = useId();
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const [rendered, setRendered] = useState(open);
   const [hasEntered, setHasEntered] = useState(false);
@@ -146,7 +150,6 @@ export function BottomSheet({
     const backdropEl = backdropRef.current;
     if (!sheetEl) return;
 
-    // Limpiar cualquier transform/opacity/animation residual al abrir
     sheetEl.style.animation = "";
     sheetEl.style.transition = "";
     sheetEl.style.transform = "";
@@ -167,7 +170,7 @@ export function BottomSheet({
         handleRef.current && target && handleRef.current.contains(target)
       );
 
-      if (!startedInHandle && sheetEl && sheetEl.scrollTop > 0) {
+      if (!startedInHandle && scrollRef.current && scrollRef.current.scrollTop > 0) {
         touchStateRef.current.active = false;
         return;
       }
@@ -192,7 +195,6 @@ export function BottomSheet({
       const deltaY = touch.clientY - state.startY;
 
       if (!state.dragging) {
-        // Si el usuario desliza hacia arriba o en horizontal, dejamos el scroll normal
         if (deltaY < 0 || Math.abs(deltaX) > Math.abs(deltaY)) {
           if (!state.startedInHandle) {
             state.active = false;
@@ -202,14 +204,13 @@ export function BottomSheet({
 
         if (deltaY < DRAG_START_THRESHOLD_PX) return;
 
-        if (!state.startedInHandle && sheetEl && sheetEl.scrollTop > 0) {
+        if (!state.startedInHandle && scrollRef.current && scrollRef.current.scrollTop > 0) {
           state.active = false;
           return;
         }
 
         state.dragging = true;
         setHasEntered(true);
-        // Cancelar animaciones CSS en curso directamente en el DOM para evitar parpadeos
         if (sheetEl) {
           sheetEl.style.animation = "none";
           sheetEl.style.transition = "none";
@@ -252,7 +253,7 @@ export function BottomSheet({
     };
   }, [rendered, open, disabled, finishSwipe]);
 
-  if (!rendered) return null;
+  if (!rendered || typeof document === "undefined") return null;
 
   const isClosing = !open;
 
@@ -272,10 +273,10 @@ export function BottomSheet({
       ? ""
       : "animate-sheet-modal";
 
-  return (
+  return createPortal(
     <div
       ref={backdropRef}
-      className={`${backdropAnimationClass} fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px] sm:p-4`}
+      className={`${backdropAnimationClass} fixed inset-0 z-[60] flex items-end sm:items-center justify-center glass-scrim sm:p-4`}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -292,25 +293,29 @@ export function BottomSheet({
             setHasEntered(true);
           }
         }}
-        className={`${sheetAnimationClass} w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-surface border border-border px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:pt-5 sm:pb-6 shadow-2xl max-h-[calc(100dvh-var(--pwa-top-inset)-1.5rem)] overflow-y-auto overscroll-y-contain will-change-transform`}
+        className={`${sheetAnimationClass} glass-dialog w-full sm:max-w-[460px] rounded-t-[32px] sm:rounded-[var(--radius-xl)] max-h-[calc(100dvh-var(--pwa-top-inset)-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden will-change-transform`}
       >
-        {/* Zona superior arrastrable (handle + header) en móvil */}
-        <div ref={handleRef} className="touch-none sm:touch-auto">
-          {/* Handle visual móvil */}
+        {/* Zona superior fija y arrastrable (handle + header) */}
+        <div
+          ref={handleRef}
+          className="shrink-0 touch-none sm:touch-auto px-5 sm:px-[22px] pt-2.5 sm:pt-[22px] pb-3"
+        >
           <div className="sm:hidden flex justify-center pb-3" aria-hidden="true">
-            <span className="h-1 w-10 rounded-full bg-border" />
+            <span className="h-1 w-[38px] rounded-full bg-muted/30" />
           </div>
 
           <div className="flex items-start justify-between gap-3">
-            <div>
+            <div className="min-w-0">
               <h2
                 id={titleId}
-                className="text-lg font-bold tracking-tight text-foreground"
+                className="text-[18px] font-bold tracking-[-0.02em] leading-[1.2] text-foreground"
               >
                 {title}
               </h2>
               {description ? (
-                <p className="text-xs text-muted mt-0.5">{description}</p>
+                <p className="text-[12px] sm:text-[13px] text-muted mt-1 leading-snug">
+                  {description}
+                </p>
               ) : null}
             </div>
             <button
@@ -318,15 +323,33 @@ export function BottomSheet({
               onClick={onClose}
               disabled={disabled || isClosing}
               aria-label="Cerrar"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-glass-subtle text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
             >
-              <X className="h-4 w-4" />
+              <X className="h-[15px] w-[15px]" strokeWidth={2.2} />
             </button>
           </div>
         </div>
 
-        <div className="mt-5">{children}</div>
+        {/* Cuerpo scrolleable contenido dentro de los bordes redondeados del modal */}
+        <div
+          ref={scrollRef}
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-y-contain px-5 sm:px-[22px] pt-1 ${
+            footer
+              ? "pb-4"
+              : "pb-[calc(env(safe-area-inset-bottom)+1.5rem)] sm:pb-[22px]"
+          }`}
+        >
+          {children}
+        </div>
+
+        {/* Footer fijo en la parte inferior del modal (siempre visible) */}
+        {footer ? (
+          <div className="shrink-0 border-t border-[var(--glass-divider)] px-5 sm:px-[22px] pt-3 pb-[calc(env(safe-area-inset-bottom)+1rem)] sm:pb-[18px]">
+            {footer}
+          </div>
+        ) : null}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

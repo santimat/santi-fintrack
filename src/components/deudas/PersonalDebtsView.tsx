@@ -1,27 +1,26 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import {
   AlertCircle,
   ArrowDownLeft,
   ArrowUpRight,
   Calendar,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  Check,
+  ChevronRight,
   Handshake,
+  Info,
   List,
   Pencil,
   Plus,
   RotateCcw,
   Trash2,
   Users,
-  Wallet as WalletIconLucide,
   X,
 } from "lucide-react";
 import {
   deletePersonalDebt,
-  deletePersonalDebtPayment,
   forgivePersonalDebt,
   reopenPersonalDebt,
 } from "@/app/deudas/actions";
@@ -33,15 +32,19 @@ import {
   useHeaderBack,
 } from "@/components/HeaderActionContext";
 import { PageHeader } from "@/components/PageHeader";
+import { FilterPill } from "@/components/ui/FilterPill";
+import { GlassButton } from "@/components/ui/GlassButton";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { formatCurrency, formatDate, formatUsd } from "@/lib/format";
 import {
   collectUniquePersonNames,
   computePersonalDebtState,
+  getPersonInitials,
   groupPersonalDebtsByPerson,
+  roundMoney,
   summarizePersonalDebts,
   type PersonalDebt,
   type PersonalDebtComputed,
-  type PersonalDebtDirection,
   type PersonalDebtPayment,
 } from "@/lib/personal-debts";
 import type { Currency, Reserve, Wallet } from "@/lib/wallets";
@@ -56,8 +59,7 @@ interface PersonalDebtsViewProps {
   todayIso: string;
 }
 
-type DirectionFilter = "all" | PersonalDebtDirection;
-type StatusFilter = "active" | "closed" | "all";
+type QuickFilter = "all" | "receivable" | "payable" | "settled";
 type ViewMode = "list" | "by_person";
 
 function formatMoney(amount: number, currency: Currency): string {
@@ -66,6 +68,12 @@ function formatMoney(amount: number, currency: Currency): string {
 
 function normalizePersonKey(name: string): string {
   return name.trim().replace(/\s+/g, " ").toLocaleLowerCase("es-AR");
+}
+
+function formatSignedArs(value: number): string {
+  const abs = Math.abs(value);
+  if (abs === 0) return formatCurrency(0);
+  return `${value > 0 ? "+" : "−"}${formatCurrency(abs)}`;
 }
 
 export function PersonalDebtsView({
@@ -77,14 +85,9 @@ export function PersonalDebtsView({
   usdRateLabel,
   todayIso,
 }: PersonalDebtsViewProps) {
-  const [directionFilter, setDirectionFilter] =
-    useState<DirectionFilter>("all");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [selectedPersonKey, setSelectedPersonKey] = useState<string>("all");
-  const [expandedDebtIds, setExpandedDebtIds] = useState<Record<string, boolean>>(
-    {}
-  );
 
   const [formOpen, setFormOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
@@ -98,10 +101,6 @@ export function PersonalDebtsView({
   const [forgivingTarget, setForgivingTarget] =
     useState<PersonalDebtComputed | null>(null);
   const [deletingDebt, setDeletingDebt] = useState<PersonalDebt | null>(null);
-  const [deletingPayment, setDeletingPayment] = useState<{
-    payment: PersonalDebtPayment;
-    debt: PersonalDebt;
-  } | null>(null);
 
   const [actionError, setActionError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -136,25 +135,81 @@ export function PersonalDebtsView({
     [debts]
   );
 
-  const allComputed = useMemo(
-    () => debts.map((debt) => computePersonalDebtState(debt, payments)),
-    [debts, payments]
-  );
+  const allComputed = useMemo(() => {
+    const items = debts.map((debt) => computePersonalDebtState(debt, payments));
+    return items.sort((a, b) => {
+      const aActive = a.effectiveStatus === "active" ? 0 : 1;
+      const bActive = b.effectiveStatus === "active" ? 0 : 1;
+      if (aActive !== bActive) return aActive - bActive;
+      return b.debt.origin_date.localeCompare(a.debt.origin_date);
+    });
+  }, [debts, payments]);
+
+  const activeStats = useMemo(() => {
+    let receivableActive = 0;
+    let receivableOverdue = 0;
+    let payableActive = 0;
+    let payableOverdue = 0;
+
+    for (const item of allComputed) {
+      if (item.effectiveStatus !== "active") continue;
+      const isOverdue = Boolean(
+        item.debt.due_date && item.debt.due_date < todayIso
+      );
+      if (item.debt.direction === "receivable") {
+        receivableActive += 1;
+        if (isOverdue) receivableOverdue += 1;
+      } else {
+        payableActive += 1;
+        if (isOverdue) payableOverdue += 1;
+      }
+    }
+
+    return {
+      receivableActive,
+      receivableOverdue,
+      payableActive,
+      payableOverdue,
+    };
+  }, [allComputed, todayIso]);
+
+  const netArs = roundMoney(summary.receivableArs - summary.payableArs);
+  const netUsd = roundMoney(summary.receivableUsd - summary.payableUsd);
+  const totalArsGross = summary.receivableArs + summary.payableArs;
+  const receivableBarPct =
+    totalArsGross > 0
+      ? Math.round((summary.receivableArs / totalArsGross) * 100)
+      : summary.receivableUsd > 0 || summary.payableUsd > 0
+        ? Math.round(
+            (summary.receivableUsd /
+              Math.max(1, summary.receivableUsd + summary.payableUsd)) *
+              100
+          )
+        : 50;
+  const payableBarPct = Math.max(0, 100 - receivableBarPct);
 
   const filteredComputed = useMemo(() => {
     return allComputed.filter((item) => {
-      if (
-        directionFilter !== "all" &&
-        item.debt.direction !== directionFilter
-      ) {
-        return false;
+      if (quickFilter === "receivable") {
+        if (
+          item.debt.direction !== "receivable" ||
+          item.effectiveStatus !== "active"
+        ) {
+          return false;
+        }
+      } else if (quickFilter === "payable") {
+        if (
+          item.debt.direction !== "payable" ||
+          item.effectiveStatus !== "active"
+        ) {
+          return false;
+        }
+      } else if (quickFilter === "settled") {
+        if (item.effectiveStatus === "active") {
+          return false;
+        }
       }
-      if (statusFilter === "active" && item.effectiveStatus !== "active") {
-        return false;
-      }
-      if (statusFilter === "closed" && item.effectiveStatus === "active") {
-        return false;
-      }
+
       if (
         selectedPersonKey !== "all" &&
         normalizePersonKey(item.debt.person_name) !== selectedPersonKey
@@ -163,19 +218,17 @@ export function PersonalDebtsView({
       }
       return true;
     });
-  }, [allComputed, directionFilter, statusFilter, selectedPersonKey]);
+  }, [allComputed, quickFilter, selectedPersonKey]);
 
   const groupedByPerson = useMemo(() => {
     const filteredDebts = filteredComputed.map((item) => item.debt);
     return groupPersonalDebtsByPerson(filteredDebts, payments);
   }, [filteredComputed, payments]);
 
-  function toggleExpanded(debtId: string) {
-    setExpandedDebtIds((prev) => ({
-      ...prev,
-      [debtId]: !prev[debtId],
-    }));
-  }
+  const allPersonGroups = useMemo(
+    () => groupPersonalDebtsByPerson(debts, payments),
+    [debts, payments]
+  );
 
   function handleConfirmForgive() {
     if (!forgivingTarget) return;
@@ -205,16 +258,6 @@ export function PersonalDebtsView({
     });
   }
 
-  function handleConfirmDeletePayment() {
-    if (!deletingPayment) return;
-    setActionError(null);
-    startTransition(async () => {
-      const res = await deletePersonalDebtPayment(deletingPayment.payment.id);
-      if (res.error) setActionError(res.error);
-      else setDeletingPayment(null);
-    });
-  }
-
   function renderDebtCard(item: PersonalDebtComputed) {
     const { debt, paidAmount, remainingAmount, progressPct, effectiveStatus } =
       item;
@@ -224,87 +267,110 @@ export function PersonalDebtsView({
     const isForgiven = effectiveStatus === "forgiven";
     const isOverdue =
       isActive && Boolean(debt.due_date && debt.due_date < todayIso);
-    const isExpanded = Boolean(expandedDebtIds[debt.id]);
+    const initials = getPersonInitials(debt.person_name);
 
     return (
       <article
         key={debt.id}
-        className={`rounded-2xl bg-surface border p-4 space-y-3.5 ${
+        className={`glass-panel rounded-[var(--radius-lg)] p-4 sm:p-[18px] flex flex-col gap-3 transition-shadow ${
           isOverdue
-            ? "border-brand-red/40"
-            : isActive
-              ? "border-border"
-              : "border-border/70 opacity-85"
+            ? "!border-brand-red/35 shadow-[0_4px_12px_rgba(168,35,35,0.07),0_1px_3px_rgba(74,62,54,0.04),0_0_0_1px_rgba(168,35,35,0.14),inset_0_1.5px_0_var(--glass-inset)]"
+            : !isActive
+              ? "opacity-90"
+              : ""
         }`}
       >
-        {/* Cabecera */}
+        {/* Header */}
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold ${
-                  isReceivable
-                    ? "bg-income-soft text-income"
-                    : "bg-brand-red-soft text-brand-red"
-                }`}
-              >
-                {isReceivable ? (
-                  <ArrowDownLeft className="h-3 w-3" />
-                ) : (
-                  <ArrowUpRight className="h-3 w-3" />
-                )}
-                <span>{isReceivable ? "A cobrar" : "A pagar"}</span>
-              </span>
-
-              <span
-                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
-                  isSettled
-                    ? "bg-income-soft text-income"
-                    : isForgiven
-                      ? "bg-pill text-muted"
-                      : "bg-pill text-foreground"
-                }`}
-              >
-                {isSettled
-                  ? "Saldada"
-                  : isForgiven
-                    ? "Condonada"
-                    : "Activa"}
-              </span>
-
-              <span className="px-2 py-0.5 rounded-md bg-background border border-border/70 text-[10px] font-medium text-foreground">
-                {debt.person_name}
-              </span>
+          <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
+            <div
+              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-xs sm:text-[13px] font-bold shrink-0 border ${
+                !isActive
+                  ? "bg-pill text-foreground border-border"
+                  : isOverdue
+                    ? "bg-brand-red-soft text-brand-red border-brand-red/20"
+                    : isReceivable
+                      ? "bg-income-soft text-income border-income/20"
+                      : "bg-brand-red-soft text-brand-red border-brand-red/20"
+              }`}
+            >
+              {initials}
             </div>
 
-            <h3 className="text-sm font-semibold text-foreground truncate">
-              {debt.title}
-            </h3>
-
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted">
-              <span>Origen: {formatDate(debt.origin_date)}</span>
-              {debt.due_date ? (
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span
-                  className={`inline-flex items-center gap-1 font-medium ${
-                    isOverdue ? "text-brand-red" : ""
+                  className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    isReceivable
+                      ? "bg-income-soft text-income"
+                      : "bg-brand-red-soft text-brand-red"
                   }`}
                 >
-                  <Calendar className="h-3 w-3" />
-                  <span>
-                    {isOverdue ? "Vencida el" : "Límite:"}{" "}
-                    {formatDate(debt.due_date)}
-                  </span>
+                  {isReceivable ? (
+                    <ArrowDownLeft className="h-2.5 w-2.5" strokeWidth={2.5} />
+                  ) : (
+                    <ArrowUpRight className="h-2.5 w-2.5" strokeWidth={2.5} />
+                  )}
+                  <span>{isReceivable ? "A cobrar" : "A pagar"}</span>
                 </span>
-              ) : null}
+
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    isOverdue
+                      ? "bg-brand-red-soft text-brand-red"
+                      : isSettled
+                        ? "bg-income-soft text-income"
+                        : isForgiven
+                          ? "bg-pill text-muted"
+                          : "bg-pill text-foreground"
+                  }`}
+                >
+                  {isOverdue
+                    ? "Vencida"
+                    : isSettled
+                      ? "Saldada"
+                      : isForgiven
+                        ? "Condonada"
+                        : "Activa"}
+                </span>
+
+                <span className="text-[11px] font-semibold text-muted truncate">
+                  {debt.person_name}
+                </span>
+              </div>
+
+              <Link
+                href={`/deudas/${debt.id}`}
+                className="mt-1 block text-[14px] sm:text-[15px] font-bold tracking-[-0.015em] text-foreground hover:underline decoration-border underline-offset-2 truncate"
+              >
+                {debt.title}
+              </Link>
+
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted">
+                <span>Origen: {formatDate(debt.origin_date)}</span>
+                {debt.due_date ? (
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      isOverdue ? "text-brand-red font-semibold" : ""
+                    }`}
+                  >
+                    <Calendar className="h-[11px] w-[11px]" strokeWidth={2} />
+                    <span>
+                      {isOverdue ? "Vencida el" : "Límite:"}{" "}
+                      {formatDate(debt.due_date)}
+                    </span>
+                  </span>
+                ) : null}
+              </div>
             </div>
           </div>
 
-          <div className="text-right shrink-0 tabular-nums">
-            <p className="text-[10px] uppercase tracking-wide text-muted">
+          <div className="text-right shrink-0">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.05em] text-muted">
               {isActive ? "Pendiente" : isForgiven ? "Condonado" : "Total"}
             </p>
             <p
-              className={`text-base font-bold ${
+              className={`font-mono text-[17px] sm:text-[20px] font-bold tracking-[-0.03em] tabular-nums ${
                 isActive
                   ? isReceivable
                     ? "text-income"
@@ -321,11 +387,11 @@ export function PersonalDebtsView({
           </div>
         </div>
 
-        {/* Barra de progreso */}
+        {/* Progress */}
         <div className="space-y-1.5">
-          <div className="h-1.5 rounded-full bg-pill overflow-hidden">
+          <div className="h-[6px] rounded-full bg-pill overflow-hidden">
             <div
-              className={`h-full rounded-full transition-all ${
+              className={`h-full rounded-full transition-all duration-300 ${
                 isSettled
                   ? "bg-income"
                   : isForgiven
@@ -339,75 +405,80 @@ export function PersonalDebtsView({
           </div>
           <div className="flex items-center justify-between text-[11px] text-muted tabular-nums">
             <span>
-              Pagado {formatMoney(paidAmount, debt.currency)} de{" "}
-              {formatMoney(debt.total_amount, debt.currency)} ({progressPct}%)
+              {isReceivable ? "Cobrado" : "Pagado"}{" "}
+              <strong className="font-mono text-foreground">
+                {formatMoney(paidAmount, debt.currency)}
+              </strong>{" "}
+              de{" "}
+              <strong className="font-mono text-foreground">
+                {formatMoney(debt.total_amount, debt.currency)}
+              </strong>
             </span>
-            {isForgiven && debt.forgiven_amount > 0 ? (
-              <span>
-                Condonado: {formatMoney(debt.forgiven_amount, debt.currency)}
-              </span>
-            ) : null}
+            <span
+              className={`font-mono font-bold ${
+                isSettled || (isActive && isReceivable)
+                  ? "text-income"
+                  : isActive
+                    ? "text-brand-red"
+                    : "text-muted"
+              }`}
+            >
+              {progressPct}%
+            </span>
           </div>
         </div>
 
+        {/* Note */}
         {debt.note ? (
-          <p className="text-xs text-muted bg-background/70 border border-border/60 rounded-xl px-3 py-2">
+          <p className="text-[12px] text-muted glass-subtle rounded-[var(--radius-sm)] border border-border/75 px-3 py-2 line-clamp-2">
             {debt.note}
           </p>
         ) : null}
 
-        {/* Acciones */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/70">
+        {/* Footer Actions */}
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-border/65">
           <div className="flex flex-wrap items-center gap-1.5">
             {isActive ? (
-              <button
-                type="button"
+              <GlassButton
+                size="sm"
+                tone={isReceivable ? "soft-income" : "soft-red"}
                 onClick={() => openPayment(item)}
                 disabled={isPending}
-                className={`h-8 px-3 rounded-lg text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50 ${
-                  isReceivable ? "bg-income" : "bg-brand-red"
-                }`}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>Registrar pago</span>
-              </button>
+                icon={
+                  <Check className="h-[13px] w-[13px]" strokeWidth={2.4} />
+                }
+                label={isReceivable ? "Registrar cobro" : "Registrar pago"}
+              />
             ) : isForgiven ? (
-              <button
-                type="button"
+              <GlassButton
+                size="sm"
+                tone="primary"
                 onClick={() => handleReopen(debt.id)}
                 disabled={isPending}
-                className="h-8 px-3 rounded-lg bg-foreground text-background text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reabrir</span>
-              </button>
+                icon={
+                  <RotateCcw className="h-[13px] w-[13px]" strokeWidth={2.2} />
+                }
+                label="Reabrir"
+              />
             ) : null}
 
-            <button
-              type="button"
-              onClick={() => toggleExpanded(debt.id)}
-              className="h-8 px-2.5 rounded-lg bg-pill text-foreground text-xs font-medium inline-flex items-center gap-1 hover:bg-border transition-colors cursor-pointer"
+            <Link
+              href={`/deudas/${debt.id}`}
+              className="h-8 px-2.5 rounded-full text-[12px] font-semibold text-muted hover:text-foreground hover:bg-pill inline-flex items-center gap-1 transition-colors"
             >
-              <span>
-                {isExpanded ? "Ocultar pagos" : "Ver pagos"} (
-                {item.payments.length})
-              </span>
-              {isExpanded ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-            </button>
+              <span>Ver detalle</span>
+              <ChevronRight className="h-3 w-3" strokeWidth={2.2} />
+            </Link>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             {isActive ? (
               <button
                 type="button"
                 onClick={() => setForgivingTarget(item)}
                 disabled={isPending}
                 title="Condonar saldo restante"
-                className="h-8 px-2 rounded-lg text-[11px] font-medium text-muted hover:text-foreground hover:bg-pill transition-colors cursor-pointer"
+                className="hidden sm:inline-flex h-8 px-2.5 rounded-full text-[11px] font-semibold text-muted hover:text-foreground hover:bg-pill transition-colors cursor-pointer items-center"
               >
                 Condonar
               </button>
@@ -417,289 +488,284 @@ export function PersonalDebtsView({
               onClick={() => openEdit(item)}
               disabled={isPending}
               aria-label="Editar deuda"
-              className="h-8 w-8 rounded-lg bg-pill text-muted hover:text-foreground inline-flex items-center justify-center cursor-pointer"
+              className="w-8 h-8 rounded-full border border-border/80 bg-glass-subtle text-muted hover:bg-glass-strong hover:text-foreground inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
             >
-              <Pencil className="h-3.5 w-3.5" />
+              <Pencil className="h-[13px] w-[13px]" strokeWidth={2} />
             </button>
             <button
               type="button"
               onClick={() => setDeletingDebt(debt)}
               disabled={isPending}
               aria-label="Eliminar deuda"
-              className="h-8 w-8 rounded-lg bg-pill text-muted hover:bg-brand-red-soft hover:text-brand-red inline-flex items-center justify-center cursor-pointer"
+              className="w-8 h-8 rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-white shadow-[0_5px_12px_rgba(168,35,35,0.24),inset_0_1px_0_rgba(255,255,255,0.20)] hover:bg-brand-red-hover inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-[13px] w-[13px]" strokeWidth={2} />
             </button>
           </div>
         </div>
-
-        {/* Historial de pagos expandible */}
-        {isExpanded ? (
-          <div className="pt-2 border-t border-border/60 space-y-2">
-            <p className="text-[11px] font-semibold text-muted uppercase tracking-wide">
-              Historial de pagos
-            </p>
-            {item.payments.length === 0 ? (
-              <p className="text-xs text-muted py-2">
-                Todavía no hay pagos registrados para esta deuda.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {item.payments.map((payment) => {
-                  const isMulti = payment.paid_currency !== debt.currency;
-                  const withoutWallet = payment.transaction_id === null;
-
-                  return (
-                    <div
-                      key={payment.id}
-                      className="rounded-xl bg-background border border-border/80 px-3 py-2.5 flex items-start justify-between gap-3"
-                    >
-                      <div className="min-w-0 space-y-0.5 text-xs">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-foreground tabular-nums">
-                            {formatMoney(
-                              payment.paid_amount,
-                              payment.paid_currency
-                            )}
-                          </span>
-                          <span className="text-muted">
-                            · {formatDate(payment.payment_date)}
-                          </span>
-                          {withoutWallet ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-pill text-[10px] font-medium text-muted">
-                              <WalletIconLucide className="h-2.5 w-2.5" />
-                              <span>Sin billetera</span>
-                            </span>
-                          ) : null}
-                        </div>
-
-                        {isMulti && payment.exchange_rate ? (
-                          <p className="text-[11px] text-muted tabular-nums">
-                            TC: {formatCurrency(payment.exchange_rate)} ·
-                            Aplicado:{" "}
-                            <span className="text-foreground font-medium">
-                              {formatMoney(
-                                payment.applied_amount,
-                                debt.currency
-                              )}
-                            </span>
-                          </p>
-                        ) : null}
-
-                        {payment.surplus_amount > 0 ? (
-                          <p className="text-[11px] text-warning font-medium tabular-nums">
-                            Sobrante por redondeo:{" "}
-                            {formatMoney(
-                              payment.surplus_amount,
-                              payment.paid_currency
-                            )}
-                          </p>
-                        ) : null}
-
-                        {payment.note ? (
-                          <p className="text-[11px] text-muted">
-                            {payment.note}
-                          </p>
-                        ) : null}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDeletingPayment({ payment, debt })
-                        }
-                        disabled={isPending}
-                        aria-label="Eliminar pago"
-                        className="h-7 w-7 rounded-lg text-muted hover:bg-brand-red-soft hover:text-brand-red inline-flex items-center justify-center shrink-0 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        ) : null}
       </article>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="Deudas personales"
-        description="Seguimiento de acuerdos informales A cobrar y A pagar fuera del Saldo Total de tus Billeteras."
+        description="Acuerdos A cobrar y A pagar fuera del Saldo Total de tus billeteras."
         action={
-          <button
-            type="button"
-            onClick={openCreate}
-            className="hidden sm:inline-flex h-10 px-4 rounded-xl bg-foreground text-background text-xs font-semibold items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nueva deuda</span>
-          </button>
+          <div className="hidden sm:block">
+            <GlassButton
+              tone="primary"
+              size="md"
+              onClick={openCreate}
+              icon={<Plus className="h-4 w-4" strokeWidth={2.4} />}
+              label="Nueva deuda"
+            />
+          </div>
         }
       />
 
-      {/* Resumen superior */}
-      <section className="space-y-2.5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="rounded-2xl bg-surface border border-border p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-                A cobrar (me deben)
-              </span>
-              <span className="h-7 w-7 rounded-lg bg-income-soft text-income inline-flex items-center justify-center">
-                <ArrowDownLeft className="h-4 w-4" />
-              </span>
-            </div>
-            <p className="mt-2 text-2xl font-bold text-income tabular-nums">
-              {formatCurrency(summary.receivableArs)}
-            </p>
-            {summary.receivableUsd > 0 ? (
-              <p className="text-sm font-semibold text-income tabular-nums mt-0.5">
-                + {formatUsd(summary.receivableUsd)}
-              </p>
-            ) : null}
-            <p className="mt-1.5 text-[11px] text-muted">
-              Monto pendiente fuera del Saldo Total de Billeteras
-            </p>
+      {/* Hero Summary Glass Panel */}
+      <section
+        aria-label="Resumen de deudas"
+        className="glass-panel animate-glass-reveal rounded-[var(--radius-xl)] p-3 sm:p-3.5 grid grid-cols-1 lg:grid-cols-[1.35fr_1fr_1fr] gap-3 items-stretch"
+      >
+        {/* Balance Neto */}
+        <div className="flex flex-col justify-between p-2 sm:p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">
+              Balance neto
+            </span>
+            <span
+              className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                netArs > 0 || (netArs === 0 && netUsd > 0)
+                  ? "bg-income-soft text-income"
+                  : netArs < 0 || (netArs === 0 && netUsd < 0)
+                    ? "bg-brand-red-soft text-brand-red"
+                    : "bg-pill text-muted"
+              }`}
+            >
+              {netArs > 0 || (netArs === 0 && netUsd > 0)
+                ? "A tu favor"
+                : netArs < 0 || (netArs === 0 && netUsd < 0)
+                  ? "En contra"
+                  : "Al día"}
+            </span>
           </div>
 
-          <div className="rounded-2xl bg-surface border border-border p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-                A pagar (debo)
-              </span>
-              <span className="h-7 w-7 rounded-lg bg-brand-red-soft text-brand-red inline-flex items-center justify-center">
-                <ArrowUpRight className="h-4 w-4" />
-              </span>
+          <div className="my-2.5 sm:my-3">
+            <div
+              className={`font-mono text-[32px] sm:text-[38px] font-bold tracking-[-0.04em] leading-[1.05] tabular-nums ${
+                netArs > 0
+                  ? "text-income"
+                  : netArs < 0
+                    ? "text-brand-red"
+                    : "text-foreground"
+              }`}
+            >
+              {formatSignedArs(netArs)}
             </div>
-            <p className="mt-2 text-2xl font-bold text-brand-red tabular-nums">
-              {formatCurrency(summary.payableArs)}
-            </p>
-            {summary.payableUsd > 0 ? (
-              <p className="text-sm font-semibold text-brand-red tabular-nums mt-0.5">
-                + {formatUsd(summary.payableUsd)}
+            {netUsd !== 0 ? (
+              <p
+                className={`mt-1 font-mono text-sm font-bold tabular-nums ${
+                  netUsd > 0 ? "text-income" : "text-brand-red"
+                }`}
+              >
+                {netUsd > 0 ? "+" : "−"}
+                {formatUsd(Math.abs(netUsd))}
               </p>
             ) : null}
-            <p className="mt-1.5 text-[11px] text-muted">
-              Monto pendiente fuera del Saldo Total de Billeteras
-            </p>
+          </div>
+
+          <div>
+            <div className="h-[6px] rounded-full bg-pill overflow-hidden flex gap-0.5">
+              <div
+                className="h-full bg-income rounded-full transition-all duration-300"
+                style={{ width: `${receivableBarPct}%` }}
+              />
+              <div
+                className="h-full bg-brand-red rounded-full transition-all duration-300"
+                style={{ width: `${payableBarPct}%` }}
+              />
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-2 text-[11px] sm:text-[12px] text-muted">
+              <span>
+                {summary.activeCount}{" "}
+                {summary.activeCount === 1 ? "activa" : "activas"} ·{" "}
+                {summary.settledCount}{" "}
+                {summary.settledCount === 1 ? "saldada" : "saldadas"} ·{" "}
+                {summary.forgivenCount}{" "}
+                {summary.forgivenCount === 1 ? "condonada" : "condonadas"}
+              </span>
+              <span className="font-mono font-semibold text-foreground shrink-0">
+                ARS
+              </span>
+            </div>
           </div>
         </div>
 
-        <p className="text-[11px] text-muted px-1">
-          {summary.activeCount}{" "}
-          {summary.activeCount === 1 ? "activa" : "activas"} ·{" "}
-          {summary.settledCount}{" "}
-          {summary.settledCount === 1 ? "saldada" : "saldadas"} ·{" "}
-          {summary.forgivenCount}{" "}
-          {summary.forgivenCount === 1 ? "condonada" : "condonadas"}
-        </p>
+        {/* Sub-grid for mobile 2-col */}
+        <div className="grid grid-cols-2 lg:contents gap-2.5">
+          {/* A cobrar */}
+          <div className="glass-well rounded-[var(--radius-md)] p-3 sm:p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted truncate">
+                <span className="hidden sm:inline">Me deben (A cobrar)</span>
+                <span className="sm:hidden">A cobrar</span>
+              </span>
+              <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-income-soft text-income inline-flex items-center justify-center shrink-0">
+                <ArrowDownLeft
+                  className="h-3.5 w-3.5 sm:h-4 sm:w-4"
+                  strokeWidth={2.2}
+                />
+              </span>
+            </div>
+            <div className="my-2 sm:my-3">
+              <div className="font-mono text-[18px] sm:text-[26px] font-bold tracking-[-0.03em] text-income tabular-nums">
+                {formatCurrency(summary.receivableArs)}
+              </div>
+              {summary.receivableUsd > 0 ? (
+                <p className="font-mono text-xs font-semibold text-income tabular-nums mt-0.5">
+                  + {formatUsd(summary.receivableUsd)}
+                </p>
+              ) : null}
+              <p className="mt-1 text-[11px] sm:text-[12px] text-muted">
+                {activeStats.receivableActive}{" "}
+                {activeStats.receivableActive === 1 ? "activa" : "activas"}
+                {activeStats.receivableOverdue > 0 ? (
+                  <span className="text-brand-red font-semibold">
+                    {" "}
+                    · {activeStats.receivableOverdue}{" "}
+                    {activeStats.receivableOverdue === 1
+                      ? "vencida"
+                      : "vencidas"}
+                  </span>
+                ) : null}
+              </p>
+            </div>
+            <p className="hidden sm:block text-[11px] text-muted">
+              Fuera del saldo de billeteras
+            </p>
+          </div>
+
+          {/* A pagar */}
+          <div className="glass-well rounded-[var(--radius-md)] p-3 sm:p-4 flex flex-col justify-between">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted truncate">
+                <span className="hidden sm:inline">Debo (A pagar)</span>
+                <span className="sm:hidden">A pagar</span>
+              </span>
+              <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-brand-red-soft text-brand-red inline-flex items-center justify-center shrink-0">
+                <ArrowUpRight
+                  className="h-3.5 w-3.5 sm:h-4 sm:w-4"
+                  strokeWidth={2.2}
+                />
+              </span>
+            </div>
+            <div className="my-2 sm:my-3">
+              <div className="font-mono text-[18px] sm:text-[26px] font-bold tracking-[-0.03em] text-brand-red tabular-nums">
+                {formatCurrency(summary.payableArs)}
+              </div>
+              {summary.payableUsd > 0 ? (
+                <p className="font-mono text-xs font-semibold text-brand-red tabular-nums mt-0.5">
+                  + {formatUsd(summary.payableUsd)}
+                </p>
+              ) : null}
+              <p className="mt-1 text-[11px] sm:text-[12px] text-muted">
+                {activeStats.payableActive}{" "}
+                {activeStats.payableActive === 1 ? "activa" : "activas"}
+                {activeStats.payableOverdue > 0 ? (
+                  <span className="text-brand-red font-semibold">
+                    {" "}
+                    · {activeStats.payableOverdue}{" "}
+                    {activeStats.payableOverdue === 1 ? "vencida" : "vencidas"}
+                  </span>
+                ) : null}
+              </p>
+            </div>
+            <p className="hidden sm:block text-[11px] text-muted">
+              Fuera del saldo de billeteras
+            </p>
+          </div>
+        </div>
       </section>
 
       {actionError ? (
-        <div className="flex items-start gap-2 rounded-xl bg-brand-red-soft border border-brand-red/20 px-4 py-3 text-xs text-brand-red">
+        <div className="flex items-start gap-2 rounded-[var(--radius-md)] bg-brand-red-soft border border-brand-red/20 px-4 py-3 text-xs font-medium text-brand-red">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>{actionError}</span>
         </div>
       ) : null}
 
-      {/* Controles de filtros y vista */}
-      <section className="space-y-3">
+      {/* Filters, View Mode & Quick Person Chips */}
+      <section aria-label="Filtros" className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Dirección */}
-          <div className="inline-flex rounded-xl bg-pill p-1 text-xs font-semibold">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar -my-2 py-2 -mx-2 px-2">
             {(
               [
-                { id: "all", label: "Todas" },
-                { id: "receivable", label: "A cobrar" },
-                { id: "payable", label: "A pagar" },
+                { id: "all", label: "Todas", count: allComputed.length },
+                {
+                  id: "receivable",
+                  label: "A cobrar",
+                  count: activeStats.receivableActive,
+                },
+                {
+                  id: "payable",
+                  label: "A pagar",
+                  count: activeStats.payableActive,
+                },
+                {
+                  id: "settled",
+                  label: "Saldadas",
+                  count: summary.settledCount + summary.forgivenCount,
+                },
               ] as const
             ).map((opt) => (
-              <button
+              <FilterPill
                 key={opt.id}
-                type="button"
-                onClick={() => setDirectionFilter(opt.id)}
-                className={`h-8 px-3 rounded-lg transition-colors cursor-pointer ${
-                  directionFilter === opt.id
-                    ? "bg-foreground text-background"
-                    : "text-muted hover:text-foreground"
-                }`}
-              >
-                {opt.label}
-              </button>
+                active={quickFilter === opt.id}
+                onClick={() => setQuickFilter(opt.id)}
+                label={opt.label}
+                count={opt.count > 0 ? opt.count : undefined}
+              />
             ))}
           </div>
 
-          {/* Estado */}
-          <div className="inline-flex rounded-xl bg-pill p-1 text-xs font-semibold">
-            {(
-              [
-                { id: "active", label: "Activas" },
-                { id: "closed", label: "Saldadas / Cerradas" },
-                { id: "all", label: "Todas" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setStatusFilter(opt.id)}
-                className={`h-8 px-3 rounded-lg transition-colors cursor-pointer ${
-                  statusFilter === opt.id
-                    ? "bg-foreground text-background"
-                    : "text-muted hover:text-foreground"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Toggle de vista */}
-          <div className="inline-flex rounded-xl bg-pill p-1 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setViewMode("list")}
-              className={`h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                viewMode === "list"
-                  ? "bg-foreground text-background"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              <List className="h-3.5 w-3.5" />
-              <span>Lista</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("by_person")}
-              className={`h-8 px-2.5 rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                viewMode === "by_person"
-                  ? "bg-foreground text-background"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span>Por persona</span>
-            </button>
-          </div>
+          <SegmentedControl
+            ariaLabel="Modo de visualización de deudas"
+            value={viewMode}
+            onChange={setViewMode}
+            options={[
+              {
+                value: "list",
+                label: "Lista",
+                icon: <List className="h-[13px] w-[13px]" strokeWidth={2.1} />,
+              },
+              {
+                value: "by_person",
+                label: "Por persona",
+                icon: <Users className="h-[13px] w-[13px]" strokeWidth={2} />,
+              },
+            ]}
+          />
         </div>
 
-        {/* Filtro rápido por persona */}
+        {/* Person Chips */}
         {existingPersonNames.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[11px] font-semibold text-muted mr-0.5">
+              Persona:
+            </span>
             <button
               type="button"
               onClick={() => setSelectedPersonKey("all")}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+              className={`h-7 px-3 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
                 selectedPersonKey === "all"
                   ? "bg-foreground text-background border-foreground"
-                  : "bg-surface text-muted border-border hover:text-foreground"
+                  : "glass-subtle text-muted border-border/85 hover:text-foreground"
               }`}
             >
-              Todas las personas
+              Todas
             </button>
             {existingPersonNames.map((name) => {
               const key = normalizePersonKey(name);
@@ -711,10 +777,10 @@ export function PersonalDebtsView({
                   onClick={() =>
                     setSelectedPersonKey(isSelected ? "all" : key)
                   }
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                  className={`h-7 px-3 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer inline-flex items-center gap-1 ${
                     isSelected
                       ? "bg-foreground text-background border-foreground"
-                      : "bg-surface text-muted border-border hover:text-foreground"
+                      : "glass-subtle text-muted border-border/85 hover:text-foreground"
                   }`}
                 >
                   <span>{name}</span>
@@ -726,14 +792,14 @@ export function PersonalDebtsView({
         ) : null}
       </section>
 
-      {/* Listado / Agrupado por persona */}
+      {/* Main List / Grouped View */}
       {debts.length === 0 ? (
-        <div className="rounded-2xl bg-surface border border-dashed border-border p-8 text-center space-y-3">
+        <div className="glass-panel rounded-[var(--radius-xl)] p-8 text-center space-y-3">
           <div className="mx-auto h-12 w-12 rounded-2xl bg-pill flex items-center justify-center text-muted">
             <Handshake className="h-6 w-6" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-base font-semibold text-foreground">
+            <h2 className="text-base font-bold text-foreground">
               Todavía no tenés deudas personales
             </h2>
             <p className="text-xs sm:text-sm text-muted max-w-md mx-auto">
@@ -742,58 +808,64 @@ export function PersonalDebtsView({
               pago.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex h-10 px-4 rounded-xl bg-foreground text-background text-xs font-semibold items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Nueva deuda</span>
-          </button>
+          <div className="pt-1">
+            <GlassButton
+              tone="primary"
+              size="md"
+              onClick={openCreate}
+              icon={<Plus className="h-4 w-4" strokeWidth={2.4} />}
+              label="Nueva deuda"
+            />
+          </div>
         </div>
       ) : filteredComputed.length === 0 ? (
-        <div className="rounded-2xl bg-surface border border-border p-8 text-center space-y-2">
-          <p className="text-sm font-semibold text-foreground">
+        <div className="glass-panel rounded-[var(--radius-xl)] p-8 text-center space-y-2.5">
+          <p className="text-sm font-bold text-foreground">
             No hay deudas con estos filtros
           </p>
           <p className="text-xs text-muted">
-            Probá cambiar el estado, la dirección o la persona seleccionada.
+            Probá cambiar el filtro rápido o la persona seleccionada.
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setDirectionFilter("all");
-              setStatusFilter("all");
-              setSelectedPersonKey("all");
-            }}
-            className="mt-2 h-9 px-3.5 rounded-xl bg-pill text-foreground text-xs font-semibold hover:bg-border transition-colors cursor-pointer"
-          >
-            Limpiar filtros
-          </button>
+          <div className="pt-1">
+            <GlassButton
+              tone="glass"
+              size="sm"
+              onClick={() => {
+                setQuickFilter("all");
+                setSelectedPersonKey("all");
+              }}
+              label="Limpiar filtros"
+            />
+          </div>
         </div>
       ) : viewMode === "by_person" ? (
         <div className="space-y-4">
           {groupedByPerson.map((group) => (
             <section
               key={group.normalizedKey}
-              className="rounded-2xl bg-surface/60 border border-border p-4 space-y-3"
+              className="glass-panel rounded-[var(--radius-xl)] p-4 space-y-3"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/70">
-                <div>
-                  <h2 className="text-base font-bold text-foreground">
-                    {group.personName}
-                  </h2>
-                  <p className="text-[11px] text-muted">
-                    {group.debts.length}{" "}
-                    {group.debts.length === 1 ? "deuda" : "deudas"} ·{" "}
-                    {group.activeCount}{" "}
-                    {group.activeCount === 1 ? "activa" : "activas"}
-                  </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-border/65">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-9 h-9 rounded-full bg-pill text-foreground inline-flex items-center justify-center text-xs font-bold shrink-0">
+                    {getPersonInitials(group.personName)}
+                  </span>
+                  <div>
+                    <h2 className="text-[15px] font-bold text-foreground">
+                      {group.personName}
+                    </h2>
+                    <p className="text-[11px] text-muted">
+                      {group.debts.length}{" "}
+                      {group.debts.length === 1 ? "deuda" : "deudas"} ·{" "}
+                      {group.activeCount}{" "}
+                      {group.activeCount === 1 ? "activa" : "activas"}
+                    </p>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
                   {group.receivableArs > 0 || group.receivableUsd > 0 ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-income-soft text-income font-semibold">
+                    <span className="px-2.5 py-1 rounded-full bg-income-soft text-income font-bold font-mono">
                       Te debe:{" "}
                       {[
                         group.receivableArs > 0
@@ -808,7 +880,7 @@ export function PersonalDebtsView({
                     </span>
                   ) : null}
                   {group.payableArs > 0 || group.payableUsd > 0 ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-brand-red-soft text-brand-red font-semibold">
+                    <span className="px-2.5 py-1 rounded-full bg-brand-red-soft text-brand-red font-bold font-mono">
                       Le debés:{" "}
                       {[
                         group.payableArs > 0
@@ -825,17 +897,153 @@ export function PersonalDebtsView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-stretch">
                 {group.debts.map(renderDebtCard)}
               </div>
             </section>
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-stretch">
           {filteredComputed.map(renderDebtCard)}
         </div>
       )}
+
+      {/* Resumen por persona */}
+      {viewMode === "list" && allPersonGroups.length > 0 ? (
+        <section aria-label="Resumen por persona" className="space-y-2.5 pt-1">
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-[15px] font-bold tracking-[-0.015em] text-foreground">
+              Resumen por persona
+            </h2>
+            <span className="text-[12px] text-muted">
+              {allPersonGroups.length}{" "}
+              {allPersonGroups.length === 1 ? "contacto" : "contactos"} · saldo
+              agrupado
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {allPersonGroups.map((group) => {
+              const personNetArs = roundMoney(
+                group.receivableArs - group.payableArs
+              );
+              const personNetUsd = roundMoney(
+                group.receivableUsd - group.payableUsd
+              );
+              const hasOverdue = group.debts.some(
+                (item) =>
+                  item.effectiveStatus === "active" &&
+                  Boolean(item.debt.due_date && item.debt.due_date < todayIso)
+              );
+              const isSelected = selectedPersonKey === group.normalizedKey;
+
+              return (
+                <button
+                  key={group.normalizedKey}
+                  type="button"
+                  onClick={() =>
+                    setSelectedPersonKey(
+                      isSelected ? "all" : group.normalizedKey
+                    )
+                  }
+                  className={`glass-well text-left rounded-[var(--radius-md)] p-3 sm:p-3.5 flex flex-col gap-1.5 cursor-pointer ${
+                    isSelected ? "!border-foreground" : ""
+                  } ${group.activeCount === 0 ? "opacity-85" : ""}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`w-7 h-7 rounded-full inline-flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                        group.activeCount === 0
+                          ? "bg-pill text-foreground"
+                          : hasOverdue || personNetArs < 0
+                            ? "bg-brand-red-soft text-brand-red"
+                            : "bg-income-soft text-income"
+                      }`}
+                    >
+                      {getPersonInitials(group.personName)}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold ${
+                        hasOverdue
+                          ? "text-brand-red"
+                          : group.activeCount === 0
+                            ? "text-income"
+                            : "text-muted"
+                      }`}
+                    >
+                      {hasOverdue
+                        ? "Vencida"
+                        : group.activeCount === 0
+                          ? "Saldada"
+                          : `${group.activeCount} ${
+                              group.activeCount === 1 ? "activa" : "activas"
+                            }`}
+                    </span>
+                  </div>
+
+                  <div className="text-[13px] font-bold text-foreground truncate">
+                    {group.personName}
+                  </div>
+
+                  <div
+                    className={`font-mono text-[14px] font-bold tabular-nums ${
+                      personNetArs > 0
+                        ? "text-income"
+                        : personNetArs < 0
+                          ? "text-brand-red"
+                          : "text-foreground"
+                    }`}
+                  >
+                    {formatSignedArs(personNetArs)}
+                  </div>
+                  {personNetUsd !== 0 ? (
+                    <div
+                      className={`font-mono text-[11px] font-semibold tabular-nums ${
+                        personNetUsd > 0 ? "text-income" : "text-brand-red"
+                      }`}
+                    >
+                      {personNetUsd > 0 ? "+" : "−"}
+                      {formatUsd(Math.abs(personNetUsd))}
+                    </div>
+                  ) : null}
+
+                  <div className="text-[11px] text-muted">
+                    {personNetArs > 0 || (personNetArs === 0 && personNetUsd > 0)
+                      ? "Te debe"
+                      : personNetArs < 0 ||
+                          (personNetArs === 0 && personNetUsd < 0)
+                        ? "Le debés"
+                        : "Al día"}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Bottom Tip Bar */}
+      <div className="glass-well rounded-[var(--radius-md)] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-[12px] text-muted">
+        <div className="flex items-center gap-2 min-w-0">
+          <Info
+            className="h-[15px] w-[15px] text-foreground shrink-0"
+            strokeWidth={2}
+          />
+          <span>
+            También podés registrar pagos parciales en{" "}
+            <strong className="text-foreground">
+              otra moneda (ARS ↔ USD)
+            </strong>{" "}
+            con cotización del día y ajuste automático de sobrante.
+          </span>
+        </div>
+        {usdRate ? (
+          <span className="font-mono text-[11px] font-semibold text-foreground whitespace-nowrap shrink-0">
+            {usdRateLabel ?? "Dólar Blue"} {formatCurrency(usdRate)}
+          </span>
+        ) : null}
+      </div>
 
       <PersonalDebtFormModal
         key={`pd-form-${formKey}`}
@@ -888,25 +1096,6 @@ export function PersonalDebtsView({
         loading={isPending}
         onConfirm={handleConfirmDeleteDebt}
         onCancel={() => setDeletingDebt(null)}
-      />
-
-      <ConfirmDialog
-        open={Boolean(deletingPayment)}
-        title="Eliminar pago de deuda"
-        description={
-          deletingPayment
-            ? `Se eliminará el pago de ${formatMoney(deletingPayment.payment.paid_amount, deletingPayment.payment.paid_currency)} del ${formatDate(deletingPayment.payment.payment_date)}.${
-                deletingPayment.payment.transaction_id
-                  ? " También se revertirá la transacción vinculada en tu billetera."
-                  : ""
-              }`
-            : ""
-        }
-        confirmLabel="Eliminar pago"
-        variant="danger"
-        loading={isPending}
-        onConfirm={handleConfirmDeletePayment}
-        onCancel={() => setDeletingPayment(null)}
       />
     </div>
   );

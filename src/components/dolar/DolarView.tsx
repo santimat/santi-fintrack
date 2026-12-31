@@ -4,13 +4,13 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
-  ArrowLeftRight,
+  ArrowUpDown,
   ChevronRight,
   Clock,
-  DollarSign,
-  PieChart,
   RefreshCw,
 } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
+import { GlassButton } from "@/components/ui";
 import type { DolarQuote } from "@/lib/dolar";
 import {
   formatArsFromNumber,
@@ -22,8 +22,8 @@ import {
 
 type RateSide = "venta" | "compra" | "promedio";
 
-const FEATURED_CASAS = ["oficial", "bolsa", "cripto", "tarjeta"] as const;
-const QUICK_USD_AMOUNTS = [50, 100, 200, 500, 1000] as const;
+const FEATURED_CASAS = ["oficial", "bolsa", "tarjeta", "cripto"] as const;
+const QUICK_USD_AMOUNTS = [50, 100, 500, 1000] as const;
 
 interface DolarViewProps {
   initialQuotes: DolarQuote[];
@@ -39,8 +39,6 @@ function formatUpdatedAt(iso: string): string {
 
   return new Intl.DateTimeFormat("es-AR", {
     timeZone: "America/Argentina/Buenos_Aires",
-    day: "2-digit",
-    month: "short",
     hour: "2-digit",
     minute: "2-digit",
   }).format(date);
@@ -49,7 +47,24 @@ function formatUpdatedAt(iso: string): string {
 function getDisplayName(quote: DolarQuote): string {
   if (quote.casa === "bolsa") return "MEP (Bolsa)";
   if (quote.casa === "contadoconliqui") return "CCL";
+  if (quote.casa === "oficial") return "Dólar Oficial";
+  if (quote.casa === "tarjeta") return "Dólar Tarjeta";
+  if (quote.casa === "cripto") return "Dólar Cripto";
   return quote.nombre;
+}
+
+function getShortTag(casa: string): { label: string; tone: string } {
+  if (casa === "oficial") return { label: "BNA", tone: "text-muted" };
+  if (casa === "bolsa") return { label: "MEP", tone: "text-income" };
+  if (casa === "tarjeta") return { label: "+30%", tone: "text-warning" };
+  if (casa === "cripto") return { label: "USDT", tone: "text-muted" };
+  return { label: "REF", tone: "text-muted" };
+}
+
+function getSideLabel(side: RateSide): string {
+  if (side === "compra") return "Compra";
+  if (side === "promedio") return "Promedio";
+  return "Venta";
 }
 
 export function DolarView({
@@ -90,7 +105,10 @@ export function DolarView({
 
   const activeQuote = useMemo(
     () =>
-      quotes.find((q) => q.casa === selectedCasa) ?? blueQuote ?? quotes[0] ?? null,
+      quotes.find((q) => q.casa === selectedCasa) ??
+      blueQuote ??
+      quotes[0] ??
+      null,
     [quotes, selectedCasa, blueQuote]
   );
 
@@ -137,7 +155,9 @@ export function DolarView({
     const nextRate = computeRateFor(activeQuote, nextSide);
     const numUsd = Number(parseArsInput(usdInput));
     if (numUsd > 0 && nextRate > 0) {
-      setArsInput(formatArsFromNumber(Math.round(numUsd * nextRate * 100) / 100));
+      setArsInput(
+        formatArsFromNumber(Math.round(numUsd * nextRate * 100) / 100)
+      );
     }
   }
 
@@ -147,7 +167,9 @@ export function DolarView({
     const nextRate = computeRateFor(nextQuote, rateSide);
     const numUsd = Number(parseArsInput(usdInput));
     if (numUsd > 0 && nextRate > 0) {
-      setArsInput(formatArsFromNumber(Math.round(numUsd * nextRate * 100) / 100));
+      setArsInput(
+        formatArsFromNumber(Math.round(numUsd * nextRate * 100) / 100)
+      );
     }
   }
 
@@ -195,145 +217,267 @@ export function DolarView({
       ? ((blueQuote.venta - oficialQuote.venta) / oficialQuote.venta) * 100
       : null;
 
+  const currentUsdNumeric = Number(parseArsInput(usdInput));
+  const updatedTimeLabel = blueQuote?.fechaActualizacion
+    ? formatUpdatedAt(blueQuote.fechaActualizacion)
+    : null;
+
+  const glassPanelClass =
+    "rounded-[24px] sm:rounded-[var(--radius-xl)] bg-glass-strong border border-glass-border backdrop-blur-[20px] backdrop-saturate-[160%] shadow-[var(--glass-shadow-md),0_0_0_1px_var(--glass-ring),inset_0_1.5px_0_var(--glass-inset)]";
+  const glassWellClass =
+    "rounded-[14px] sm:rounded-[var(--radius-md)] bg-glass-subtle border border-border/80 shadow-[inset_0_1px_0_var(--glass-inset)]";
+
   return (
-    <div className="space-y-5">
-      {/* Sección 1: Card principal Dólar Blue */}
-      <section
-        aria-label="Cotización Dólar Blue"
-        className="rounded-2xl bg-surface border border-border overflow-hidden"
-      >
-        <div className="px-4 sm:px-5 py-3 border-b border-border/80 flex items-center justify-between gap-2 bg-background/40">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="h-2 w-2 rounded-full bg-income shrink-0" />
-            <span className="text-xs sm:text-sm font-semibold text-foreground truncate">
-              Dólar Blue
-            </span>
-            {blueQuote?.fechaActualizacion ? (
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-muted">
-                <Clock className="h-3 w-3" />
-                {formatUpdatedAt(blueQuote.fechaActualizacion)}
+    <div className="space-y-3.5 sm:space-y-4">
+      <PageHeader
+        title="Dólar hoy"
+        description={
+          updatedTimeLabel
+            ? `Actualizado ${updatedTimeLabel}${brechaOficialPct !== null ? ` · Brecha ${brechaOficialPct >= 0 ? "+" : ""}${brechaOficialPct.toFixed(1)}%` : ""}`
+            : "Cotizaciones en vivo, conversor rápido y valuación de tu tenencia en USD."
+        }
+        action={
+          <div className="flex items-center gap-2.5">
+            {updatedTimeLabel ? (
+              <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-glass-subtle border border-border text-[11px] font-semibold text-muted">
+                <span className="h-1.5 w-1.5 rounded-full bg-income" />
+                Actualizado {updatedTimeLabel}
+              </span>
+            ) : null}
+            <GlassButton
+              tone="glass"
+              size="sm"
+              loading={refreshing}
+              onClick={handleRefresh}
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
+              label={refreshing ? "Actualizando..." : "Actualizar"}
+            />
+          </div>
+        }
+      />
+
+      {refreshError ? (
+        <div className="px-4 py-2.5 rounded-[var(--radius-md)] bg-brand-red-soft border border-brand-red/20 text-brand-red text-xs font-medium flex items-center gap-2">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          <span>{refreshError}</span>
+        </div>
+      ) : null}
+
+      {/* Hero Bento: Dólar Blue + Tenencia en USD */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-3.5 sm:gap-4">
+        {/* Dólar Blue Hero Card */}
+        <section
+          aria-label="Cotización Dólar Blue"
+          className={`${glassPanelClass} p-4 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4`}
+        >
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="h-8 w-8 sm:h-9 sm:w-9 rounded-[11px] bg-income-soft text-income inline-flex items-center justify-center font-mono text-sm sm:text-base font-extrabold shrink-0">
+                $
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-[15px] sm:text-[17px] font-bold tracking-[-0.02em] text-foreground truncate">
+                    Dólar Blue
+                  </h2>
+                  {updatedTimeLabel ? (
+                    <span className="sm:hidden inline-flex items-center gap-1 text-[10px] text-muted">
+                      <Clock className="h-2.5 w-2.5" />
+                      {updatedTimeLabel}
+                    </span>
+                  ) : null}
+                </div>
+                <p className="hidden sm:block text-[11px] text-muted truncate">
+                  Referencia usada en suscripciones, deudas y resumen
+                </p>
+              </div>
+            </div>
+
+            {brechaOficialPct !== null ? (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-pill text-[10px] sm:text-[11px] font-bold text-foreground shrink-0 tabular-nums">
+                Brecha {brechaOficialPct >= 0 ? "+" : ""}
+                {brechaOficialPct.toFixed(1)}%
               </span>
             ) : null}
           </div>
 
-          <button
-            type="button"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            className="h-8 px-3 rounded-lg bg-pill text-xs font-semibold text-foreground inline-flex items-center gap-1.5 hover:bg-border transition-colors disabled:opacity-60 cursor-pointer shrink-0"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
-            />
-            <span>{refreshing ? "Actualizando..." : "Actualizar"}</span>
-          </button>
-        </div>
-
-        {refreshError ? (
-          <div className="px-4 sm:px-5 py-2.5 bg-brand-red-soft text-brand-red text-xs flex items-center gap-2 border-b border-brand-red/20">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            <span>{refreshError}</span>
-          </div>
-        ) : null}
-
-        {!blueQuote ? (
-          <div className="p-6 text-center space-y-2">
-            <p className="text-sm font-medium text-foreground">
-              No pudimos cargar la cotización del Dólar Blue.
-            </p>
-            <p className="text-xs text-muted">
-              Verificá tu conexión e intentá tocar &ldquo;Actualizar&rdquo;.
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 divide-x divide-border/80">
-              {/* Compra */}
-              <div className="p-4 sm:p-6 min-w-0">
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
-                    Compra
-                  </span>
-                  <span className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-pill text-foreground shrink-0">
-                    <DollarSign className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                  </span>
-                </div>
-                <p className="mt-2 text-2xl sm:text-4xl font-bold tracking-tight tabular-nums text-foreground truncate">
+          {!blueQuote ? (
+            <div className="py-6 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-foreground">
+                No pudimos cargar la cotización del Dólar Blue.
+              </p>
+              <p className="text-xs text-muted">
+                Verificá tu conexión e intentá tocar &ldquo;Actualizar&rdquo;.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+              <div className={`${glassWellClass} p-3 sm:p-4 min-w-0`}>
+                <p className="text-[10px] font-bold uppercase tracking-[0.06em] text-muted">
+                  Compra
+                </p>
+                <p className="mt-1 sm:mt-1.5 font-mono text-2xl sm:text-[32px] font-extrabold tracking-[-0.03em] leading-none text-foreground tabular-nums truncate">
                   {formatCurrency(blueQuote.compra)}
                 </p>
-                <p className="mt-1 text-[11px] sm:text-xs text-muted">
-                  Si vendés dólares
+                <p className="mt-1.5 text-[10px] sm:text-[11px] text-muted">
+                  Para valuar tus USD
                 </p>
               </div>
 
-              {/* Venta */}
-              <div className="p-4 sm:p-6 min-w-0">
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="text-[11px] sm:text-xs font-medium uppercase tracking-wide text-muted">
-                    Venta
-                  </span>
-                  <span className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg bg-income-soft text-income shrink-0">
-                    <DollarSign className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                  </span>
-                </div>
-                <p className="mt-2 text-2xl sm:text-4xl font-bold tracking-tight tabular-nums text-income truncate">
+              <div className="rounded-[14px] sm:rounded-[var(--radius-md)] border border-income/30 bg-income-soft/45 p-3 sm:p-4 min-w-0 shadow-[inset_0_1px_0_var(--glass-inset)]">
+                <p className="text-[10px] font-bold uppercase tracking-[0.06em] text-income">
+                  Venta
+                </p>
+                <p className="mt-1 sm:mt-1.5 font-mono text-2xl sm:text-[32px] font-extrabold tracking-[-0.03em] leading-none text-income tabular-nums truncate">
                   {formatCurrency(blueQuote.venta)}
                 </p>
-                <p className="mt-1 text-[11px] sm:text-xs text-muted">
-                  Si comprás dólares
+                <p className="mt-1.5 text-[10px] sm:text-[11px] text-muted tabular-nums">
+                  {spreadArs !== null && spreadPct !== null
+                    ? `Spread ${formatCurrency(spreadArs)} (+${spreadPct.toFixed(1)}%)`
+                    : "Si comprás dólares"}
                 </p>
               </div>
             </div>
+          )}
+        </section>
 
-            <div className="px-4 sm:px-5 py-2.5 border-t border-border/80 bg-background/50 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-muted">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-                {spreadArs !== null && spreadPct !== null ? (
-                  <span>
-                    Spread:{" "}
-                    <span className="font-semibold text-foreground">
-                      {formatCurrency(spreadArs)} ({spreadPct.toFixed(1)}%)
-                    </span>
-                  </span>
-                ) : null}
-                {brechaOficialPct !== null ? (
-                  <span>
-                    Brecha vs Oficial:{" "}
-                    <span className="font-semibold text-foreground">
-                      {brechaOficialPct >= 0 ? "+" : ""}
-                      {brechaOficialPct.toFixed(1)}%
-                    </span>
-                  </span>
-                ) : null}
-              </div>
-
-              <span className="sm:hidden inline-flex items-center gap-1">
-                <Clock className="h-3 w-3" />
-                {formatUpdatedAt(blueQuote.fechaActualizacion)}
+        {/* Tu tenencia en dólares */}
+        {blueQuote ? (
+          <Link
+            href="/"
+            className={`${glassPanelClass} group p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition-[transform,translate,scale,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:shadow-[var(--glass-shadow-lg),0_0_0_1px_var(--glass-ring-hover),inset_0_1.5px_0_var(--glass-inset-strong)]`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+                Tu tenencia en dólares
+              </span>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-pill text-[10px] font-bold text-muted">
+                Al Blue compra
+                <ChevronRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
               </span>
             </div>
-          </>
-        )}
-      </section>
 
-      {/* Sección 2: Conversor rápido ARS <-> USD */}
+            <div>
+              <p className="font-mono text-[26px] sm:text-[34px] font-extrabold tracking-[-0.03em] leading-none text-foreground tabular-nums">
+                {formatUsd(totalUsdBalance)}
+              </p>
+              <p className="mt-1.5 font-mono text-xs sm:text-sm font-bold text-income tabular-nums">
+                ≈ {formatCurrency(Math.round(totalUsdBalance * blueQuote.compra))}{" "}
+                ARS
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+              <div className={`${glassWellClass} px-3 py-2.5`}>
+                <p className="text-[10px] font-bold uppercase text-muted">
+                  Libre
+                </p>
+                <p className="mt-0.5 font-mono text-sm sm:text-[15px] font-bold text-foreground tabular-nums">
+                  {formatUsd(availableUsdBalance)}
+                </p>
+              </div>
+              <div className={`${glassWellClass} px-3 py-2.5`}>
+                <p className="text-[10px] font-bold uppercase text-muted">
+                  Reservado
+                </p>
+                <p className="mt-0.5 font-mono text-sm sm:text-[15px] font-bold text-income tabular-nums">
+                  {formatUsd(reservedUsdBalance)}
+                </p>
+              </div>
+            </div>
+          </Link>
+        ) : null}
+      </div>
+
+      {/* Otras cotizaciones (4 cards) */}
+      {otherQuotes.length > 0 ? (
+        <section aria-label="Otras cotizaciones">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+            {otherQuotes.map((q) => {
+              const selected = activeQuote?.casa === q.casa;
+              const tag = getShortTag(q.casa);
+              return (
+                <button
+                  key={q.casa}
+                  type="button"
+                  onClick={() => handleSelectCasa(q.casa)}
+                  className={`text-left rounded-[16px] sm:rounded-[18px] p-3 sm:p-3.5 border backdrop-blur-[16px] backdrop-saturate-[160%] transition-all duration-200 cursor-pointer flex flex-col gap-2 ${
+                    selected
+                      ? "bg-foreground text-background border-transparent shadow-[0_3px_10px_rgba(74,62,54,0.12),inset_0_1px_0_rgba(255,255,255,0.2)]"
+                      : "bg-glass-strong text-foreground border-glass-border shadow-[var(--glass-shadow-sm),0_0_0_1px_var(--glass-ring),inset_0_1px_0_var(--glass-inset)] hover:-translate-y-0.5 hover:bg-surface"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs sm:text-[13px] font-bold truncate">
+                      {getDisplayName(q)}
+                    </span>
+                    <span
+                      className={`font-mono text-[10px] font-bold shrink-0 ${
+                        selected ? "text-background/70" : tag.tone
+                      }`}
+                    >
+                      {tag.label}
+                    </span>
+                  </div>
+
+                  <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                    <div>
+                      <p
+                        className={`text-[10px] ${
+                          selected ? "text-background/65" : "text-muted"
+                        }`}
+                      >
+                        Compra
+                      </p>
+                      <p className="font-mono text-sm sm:text-[15px] font-bold">
+                        {formatCurrency(q.compra)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p
+                        className={`text-[10px] ${
+                          selected ? "text-background/65" : "text-muted"
+                        }`}
+                      >
+                        Venta
+                      </p>
+                      <p
+                        className={`font-mono text-sm sm:text-[15px] font-bold ${
+                          selected ? "text-background" : "text-income"
+                        }`}
+                      >
+                        {formatCurrency(q.venta)}
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {/* Conversor rápido */}
       {activeQuote ? (
         <section
           aria-label="Conversor rápido"
-          className="rounded-2xl bg-surface border border-border p-5 space-y-4"
+          className={`${glassPanelClass} p-4 sm:p-5 space-y-3.5`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ArrowLeftRight className="h-4 w-4 text-muted" />
-              <h2 className="text-sm font-semibold text-foreground">
+            <div>
+              <h2 className="text-sm font-bold text-foreground">
                 Conversor · {getDisplayName(activeQuote)}
               </h2>
+              <p className="text-[11px] text-muted mt-0.5 tabular-nums">
+                1 USD = {formatCurrency(activeRate)} ARS ({getSideLabel(rateSide)})
+              </p>
             </div>
 
-            <div className="inline-flex rounded-lg bg-pill p-0.5 text-[11px] font-semibold">
+            <div className="inline-flex p-0.5 rounded-full bg-pill gap-0.5">
               {(
                 [
-                  { id: "venta", label: "Venta" },
                   { id: "compra", label: "Compra" },
+                  { id: "venta", label: "Venta" },
                   { id: "promedio", label: "Prom." },
                 ] as const
               ).map((option) => (
@@ -341,9 +485,9 @@ export function DolarView({
                   key={option.id}
                   type="button"
                   onClick={() => handleChangeSide(option.id)}
-                  className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                  className={`h-[26px] px-2.5 rounded-full font-mono text-[11px] font-bold transition-colors cursor-pointer ${
                     rateSide === option.id
-                      ? "bg-foreground text-background shadow-xs"
+                      ? "bg-foreground text-background"
                       : "text-muted hover:text-foreground"
                   }`}
                 >
@@ -353,178 +497,111 @@ export function DolarView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-2 md:gap-3">
             {/* Input USD */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="conv-usd"
-                className="block text-xs font-medium text-muted"
-              >
-                Dólares (USD)
-              </label>
-              <div className="relative">
-                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted">
-                  US$
+            <label
+              htmlFor="conv-usd"
+              className="rounded-[14px] sm:rounded-[var(--radius-md)] bg-surface border border-border px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-text focus-within:ring-2 focus-within:ring-brand-red/35 focus-within:border-brand-red transition-all"
+            >
+              <div className="min-w-0 flex-1">
+                <span className="block text-[10px] font-bold uppercase text-muted">
+                  Dólares (USD)
                 </span>
-                <input
-                  id="conv-usd"
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={usdInput}
-                  onChange={(e) =>
-                    recalculateFromUsd(e.target.value, activeRate)
-                  }
-                  placeholder="0"
-                  className="w-full h-11 pl-12 pr-3.5 rounded-xl bg-background border border-border text-sm font-semibold tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
-                />
+                <div className="mt-0.5 flex items-baseline gap-1.5">
+                  <span className="font-mono text-sm font-bold text-muted">
+                    US$
+                  </span>
+                  <input
+                    id="conv-usd"
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={usdInput}
+                    onChange={(e) =>
+                      recalculateFromUsd(e.target.value, activeRate)
+                    }
+                    placeholder="0"
+                    className="w-full bg-transparent font-mono text-xl sm:text-[22px] font-extrabold text-foreground tabular-nums focus:outline-none"
+                  />
+                </div>
               </div>
+              <span className="px-2.5 py-1 rounded-full bg-pill font-mono text-[11px] font-bold text-foreground shrink-0">
+                USD
+              </span>
+            </label>
+
+            {/* Swap badge */}
+            <div className="flex justify-center -my-3 md:my-0 z-10">
+              <span className="h-8 w-8 rounded-full bg-foreground text-background inline-flex items-center justify-center shadow-[0_2px_8px_rgba(74,62,54,0.12)]">
+                <ArrowUpDown className="h-3.5 w-3.5" strokeWidth={2.2} />
+              </span>
             </div>
 
             {/* Input ARS */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="conv-ars"
-                className="block text-xs font-medium text-muted"
-              >
-                Pesos argentinos (ARS)
-              </label>
-              <div className="relative">
-                <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-muted">
-                  $
+            <label
+              htmlFor="conv-ars"
+              className={`${glassWellClass} px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-text focus-within:ring-2 focus-within:ring-brand-red/35 focus-within:border-brand-red transition-all`}
+            >
+              <div className="min-w-0 flex-1">
+                <span className="block text-[10px] font-bold uppercase text-muted">
+                  Pesos argentinos (ARS)
                 </span>
-                <input
-                  id="conv-ars"
-                  type="text"
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={arsInput}
-                  onChange={(e) =>
-                    recalculateFromArs(e.target.value, activeRate)
-                  }
-                  placeholder="0"
-                  className="w-full h-11 pl-8 pr-3.5 rounded-xl bg-background border border-border text-sm font-semibold tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
-                />
+                <div className="mt-0.5 flex items-baseline gap-1">
+                  <span className="font-mono text-sm font-bold text-income">
+                    $
+                  </span>
+                  <input
+                    id="conv-ars"
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={arsInput}
+                    onChange={(e) =>
+                      recalculateFromArs(e.target.value, activeRate)
+                    }
+                    placeholder="0"
+                    className="w-full bg-transparent font-mono text-xl sm:text-[22px] font-extrabold text-income tabular-nums focus:outline-none"
+                  />
+                </div>
               </div>
-            </div>
+              <span className="px-2.5 py-1 rounded-full bg-pill font-mono text-[11px] font-bold text-foreground shrink-0">
+                ARS
+              </span>
+            </label>
           </div>
 
-          {/* Atajos rápidos en USD */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_USD_AMOUNTS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() =>
-                    recalculateFromUsd(String(preset), activeRate)
-                  }
-                  className="px-2.5 py-1 rounded-full bg-pill text-xs font-medium text-foreground hover:bg-border transition-colors cursor-pointer tabular-nums"
-                >
-                  US$ {preset}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {QUICK_USD_AMOUNTS.map((preset) => {
+                const isActive = currentUsdNumeric === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() =>
+                      recalculateFromUsd(String(preset), activeRate)
+                    }
+                    className={`h-[26px] px-2.5 rounded-full border font-mono text-[11px] font-semibold transition-colors cursor-pointer tabular-nums ${
+                      isActive
+                        ? "bg-foreground text-background border-foreground"
+                        : "bg-surface text-muted border-border hover:text-foreground hover:border-foreground/30"
+                    }`}
+                  >
+                    US$ {preset.toLocaleString("es-AR")}
+                  </button>
+                );
+              })}
             </div>
-            <span className="text-[11px] text-muted tabular-nums">
-              1 USD = {formatCurrency(activeRate)}
-            </span>
-          </div>
-        </section>
-      ) : null}
 
-      {/* Sección 3: Tus dólares totales en Billeteras y Reservas (si > 0) */}
-      {totalUsdBalance > 0 && blueQuote ? (
-        <Link
-          href="/"
-          className="group rounded-2xl bg-surface border border-border p-4 sm:p-5 flex items-center justify-between gap-3 hover:border-foreground/30 transition-all cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-income-soft text-income shrink-0">
-              <PieChart className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-muted">
-                Tus dólares totales
-              </p>
-              <p className="text-base sm:text-lg font-bold tabular-nums text-foreground truncate">
-                {formatUsd(totalUsdBalance)}{" "}
-                <span className="text-xs sm:text-sm font-semibold text-income">
-                  ≈ {formatCurrency(Math.round(totalUsdBalance * blueQuote.compra))}
-                </span>
-              </p>
-              <p className="text-[11px] text-muted tabular-nums">
-                Libre {formatUsd(availableUsdBalance)} · Reservado{" "}
-                {formatUsd(reservedUsdBalance)} · Blue compra (
-                {formatCurrency(blueQuote.compra)})
-              </p>
-            </div>
-          </div>
-          <ChevronRight className="h-4 w-4 text-muted shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
-        </Link>
-      ) : null}
-
-      {/* Sección 4: Otras cotizaciones de referencia */}
-      {otherQuotes.length > 0 ? (
-        <section aria-label="Otras cotizaciones" className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-foreground">
-              Otras referencias
-            </h2>
-            <span className="text-xs text-muted">
-              Tocá una para usarla en el conversor
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {[...(blueQuote ? [blueQuote] : []), ...otherQuotes].map((q) => {
-              const selected = activeQuote?.casa === q.casa;
-              return (
-                <button
-                  key={q.casa}
-                  type="button"
-                  onClick={() => handleSelectCasa(q.casa)}
-                  className={`text-left rounded-2xl p-3.5 border transition-all cursor-pointer ${
-                    selected
-                      ? "bg-foreground text-background border-foreground shadow-xs"
-                      : "bg-surface text-foreground border-border hover:border-foreground/30"
-                  }`}
-                >
-                  <p className="text-xs font-semibold truncate">
-                    {getDisplayName(q)}
-                  </p>
-                  <div className="mt-2.5 space-y-1 tabular-nums">
-                    <div className="flex items-center justify-between text-xs">
-                      <span
-                        className={
-                          selected ? "text-background/70" : "text-muted"
-                        }
-                      >
-                        Compra
-                      </span>
-                      <span className="font-medium">
-                        {formatCurrency(q.compra)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <span
-                        className={
-                          selected ? "text-background/70" : "text-muted"
-                        }
-                      >
-                        Venta
-                      </span>
-                      <span
-                        className={`font-bold ${
-                          selected ? "text-background" : "text-income"
-                        }`}
-                      >
-                        {formatCurrency(q.venta)}
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
+            {blueQuote && activeQuote.casa !== "blue" ? (
+              <button
+                type="button"
+                onClick={() => handleSelectCasa("blue")}
+                className="text-[11px] font-semibold text-muted hover:text-foreground cursor-pointer transition-colors"
+              >
+                Volver a Dólar Blue
+              </button>
+            ) : null}
           </div>
         </section>
       ) : null}

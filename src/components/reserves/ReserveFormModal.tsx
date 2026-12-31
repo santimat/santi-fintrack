@@ -1,7 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { useActionState, useEffect, useId, useState } from "react";
+import { AlertCircle, FileText, Plus, Save, Tag } from "lucide-react";
 import {
   createReserve,
   updateReserve,
@@ -11,7 +11,8 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { ColorPicker } from "@/components/ColorPicker";
 import { CurrencyInput } from "@/components/CurrencyInput";
 import { SelectField } from "@/components/SelectField";
-import { BUDGET_TAG_COLORS } from "@/lib/constants";
+import { GlassButton } from "@/components/ui";
+import { BUDGET_TAG_COLORS, normalizeHexColor } from "@/lib/constants";
 import { formatArsFromNumber, formatCurrency, formatUsd } from "@/lib/format";
 import {
   RESERVE_ALERT_PCT_OPTIONS,
@@ -26,6 +27,10 @@ const INITIAL_STATE: ReserveActionState = {
   message: null,
 };
 
+const PRESET_HEX_SET = new Set<string>(
+  BUDGET_TAG_COLORS.map((c) => c.hex.toUpperCase())
+);
+
 interface ReserveFormModalProps {
   open: boolean;
   wallets: WalletWithBalances[];
@@ -39,6 +44,7 @@ export function ReserveFormModal({
   editingReserve = null,
   onClose,
 }: ReserveFormModalProps) {
+  const formId = useId();
   const isEditing = Boolean(editingReserve);
   const activeWallets = wallets.filter(
     (w) => !w.archived || w.id === editingReserve?.default_wallet_id
@@ -92,6 +98,9 @@ export function ReserveFormModal({
   );
   const [note, setNote] = useState(editingReserve?.note ?? "");
 
+  const normalizedColor = normalizeHexColor(color, BUDGET_TAG_COLORS[3].hex);
+  const isCustomColor = !PRESET_HEX_SET.has(normalizedColor);
+
   useEffect(() => {
     if (state.status === "success") {
       onClose();
@@ -105,62 +114,170 @@ export function ReserveFormModal({
       disabled={isPending}
       title={isEditing ? "Editar reserva" : "Nueva reserva"}
       description="Apartá dinero real dentro de tus billeteras para un objetivo concreto (puede combinar ARS y USD en distintas billeteras)."
+      footer={
+        <>
+          {/* Footer Desktop */}
+          <div className="hidden sm:flex items-center justify-end gap-2.5">
+            <GlassButton
+              tone="glass"
+              size="md"
+              onClick={onClose}
+              disabled={isPending}
+              label="Cancelar"
+            />
+            <GlassButton
+              type="submit"
+              form={formId}
+              tone="primary"
+              size="md"
+              loading={isPending}
+              icon={
+                isEditing ? (
+                  <Save className="h-4 w-4" />
+                ) : (
+                  <Plus className="h-4 w-4" strokeWidth={2.4} />
+                )
+              }
+              label={
+                isPending
+                  ? "Guardando..."
+                  : isEditing
+                    ? "Guardar cambios"
+                    : "Crear reserva"
+              }
+            />
+          </div>
+
+          {/* Footer Mobile */}
+          <div className="flex sm:hidden flex-col gap-1.5">
+            <GlassButton
+              type="submit"
+              form={formId}
+              tone="primary"
+              size="md"
+              fullWidth
+              loading={isPending}
+              icon={
+                isEditing ? (
+                  <Save className="h-4 w-4" />
+                ) : (
+                  <Plus className="h-4 w-4" strokeWidth={2.4} />
+                )
+              }
+              label={
+                isPending
+                  ? "Guardando..."
+                  : isEditing
+                    ? "Guardar cambios"
+                    : "Crear reserva"
+              }
+              className="h-12 text-[14px]"
+            />
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isPending}
+              className="w-full h-[34px] text-[12px] font-semibold text-muted hover:text-foreground transition-colors cursor-pointer disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+          </div>
+        </>
+      }
     >
-      <form action={formAction} className="space-y-4">
+      <form id={formId} action={formAction} className="space-y-3.5">
         {editingReserve ? (
           <input type="hidden" name="id" value={editingReserve.id} />
         ) : null}
-        <input type="hidden" name="color" value={color} />
+        <input type="hidden" name="color" value={normalizedColor} />
         <input type="hidden" name="monthly_currency" value={monthlyCurrency} />
         <input type="hidden" name="goal_currency" value={goalCurrency} />
         <input type="hidden" name="spending_limit_period" value={limitPeriod} />
-        <input type="hidden" name="spending_limit_alert_pct" value={String(alertPct)} />
+        <input
+          type="hidden"
+          name="spending_limit_alert_pct"
+          value={String(alertPct)}
+        />
         <input type="hidden" name="default_wallet_id" value={defaultWalletId} />
 
         {state.status === "error" && state.message ? (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-xl bg-brand-red-soft border border-brand-red/20 px-3.5 py-2.5 text-xs text-brand-red"
+            className="flex items-start gap-2 rounded-[14px] bg-brand-red-soft border border-brand-red/20 px-3.5 py-2.5 text-xs font-medium text-brand-red"
           >
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{state.message}</span>
           </div>
         ) : null}
 
+        {/* Nombre */}
         <div className="space-y-1.5">
-          <label htmlFor="res-name" className="block text-xs font-medium text-foreground">
+          <label
+            htmlFor="res-name"
+            className="block text-[12px] font-semibold text-foreground pl-0.5"
+          >
             Nombre
           </label>
-          <input
-            id="res-name"
-            name="name"
-            type="text"
-            required
-            autoComplete="off"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Ej: Vacaciones, Macbook, Fondo de emergencia..."
-            className="w-full h-11 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
-          />
+          <div className="relative">
+            <Tag
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 z-10 h-4 w-4 text-muted"
+            />
+            <input
+              id="res-name"
+              name="name"
+              type="text"
+              required
+              autoComplete="off"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Ej: Vacaciones, Macbook, Fondo de emergencia..."
+              className="w-full h-11 pl-10 pr-3.5 rounded-[14px] bg-glass-subtle backdrop-blur-[16px] border border-glass-border shadow-[0_4px_12px_rgba(54,44,38,0.06),inset_0_1px_0_var(--glass-inset)] text-sm font-medium text-foreground placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red transition-all"
+            />
+          </div>
         </div>
 
-        <ColorPicker value={color} onChange={setColor} />
+        {/* Color identificador (ColorPicker con selector libre) */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-semibold text-foreground pl-0.5">
+              Color identificador
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-glass-subtle border border-border font-mono text-[10px] font-semibold text-muted">
+              <span
+                className="h-2 w-2 rounded-full shrink-0"
+                style={{ backgroundColor: normalizedColor }}
+              />
+              <span>
+                {normalizedColor}
+                {isCustomColor ? " · Libre" : ""}
+              </span>
+            </span>
+          </div>
+          <ColorPicker value={normalizedColor} onChange={setColor} label="" />
+        </div>
 
         {/* Aporte mensual y Meta */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="res-monthly" className="text-xs font-medium text-foreground">
-                Aporte mensual <span className="text-muted font-normal">(opc.)</span>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="res-monthly"
+                className="text-[12px] font-semibold leading-tight text-foreground pl-0.5"
+              >
+                Aporte mensual{" "}
+                <span className="text-muted font-normal">(opc.)</span>
               </label>
-              <div className="inline-flex rounded-md bg-pill p-0.5 text-[10px] font-semibold">
+              <div className="inline-flex shrink-0 rounded-full bg-pill p-0.5 gap-0.5">
                 {(["ARS", "USD"] as const).map((c) => (
                   <button
                     key={c}
                     type="button"
                     onClick={() => setMonthlyCurrency(c)}
-                    className={`px-1.5 py-0.5 rounded cursor-pointer ${
-                      monthlyCurrency === c ? "bg-foreground text-background" : "text-muted"
+                    className={`h-5 px-2 rounded-full font-mono text-[10px] font-bold transition-all cursor-pointer ${
+                      monthlyCurrency === c
+                        ? "bg-foreground text-background shadow-xs"
+                        : "text-muted hover:text-foreground"
                     }`}
                   >
                     {c}
@@ -174,23 +291,28 @@ export function ReserveFormModal({
               prefix={monthlyCurrency === "USD" ? "US$" : "$"}
               value={monthlyAmount}
               onChange={setMonthlyAmount}
-              placeholder="Ej: 20.000"
+              placeholder="Ej: 80.000"
             />
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="res-goal" className="text-xs font-medium text-foreground">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="res-goal"
+                className="text-[12px] font-semibold text-foreground pl-0.5"
+              >
                 Meta <span className="text-muted font-normal">(opc.)</span>
               </label>
-              <div className="inline-flex rounded-md bg-pill p-0.5 text-[10px] font-semibold">
+              <div className="inline-flex rounded-full bg-pill p-0.5 gap-0.5">
                 {(["ARS", "USD"] as const).map((c) => (
                   <button
                     key={c}
                     type="button"
                     onClick={() => setGoalCurrency(c)}
-                    className={`px-1.5 py-0.5 rounded cursor-pointer ${
-                      goalCurrency === c ? "bg-foreground text-background" : "text-muted"
+                    className={`h-5 px-2 rounded-full font-mono text-[10px] font-bold transition-all cursor-pointer ${
+                      goalCurrency === c
+                        ? "bg-foreground text-background shadow-xs"
+                        : "text-muted hover:text-foreground"
                     }`}
                   >
                     {c}
@@ -204,29 +326,40 @@ export function ReserveFormModal({
               prefix={goalCurrency === "USD" ? "US$" : "$"}
               value={goalAmount}
               onChange={setGoalAmount}
-              placeholder="Ej: 1.500"
+              placeholder="Ej: 1.200"
             />
           </div>
         </div>
 
         {/* Transferencia inicial opcional al crear */}
         {!isEditing && activeWallets.length > 0 ? (
-          <div className="rounded-xl bg-background/70 border border-border p-3.5 space-y-3">
-            <input type="hidden" name="initial_currency" value={initialCurrency} />
-            <input type="hidden" name="initial_wallet_id" value={initialWalletId} />
+          <div className="rounded-[var(--radius-md)] bg-glass-subtle border border-glass-border shadow-[0_4px_12px_rgba(54,44,38,0.05),inset_0_1px_0_var(--glass-inset)] p-3.5 space-y-2.5">
+            <input
+              type="hidden"
+              name="initial_currency"
+              value={initialCurrency}
+            />
+            <input
+              type="hidden"
+              name="initial_wallet_id"
+              value={initialWalletId}
+            />
 
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground">
-                Apartar plata ahora <span className="text-muted font-normal">(opcional)</span>
+              <span className="text-[12px] font-bold text-foreground">
+                Apartar plata ahora{" "}
+                <span className="text-muted font-normal">(opcional)</span>
               </span>
-              <div className="inline-flex rounded-md bg-pill p-0.5 text-[10px] font-semibold">
+              <div className="inline-flex rounded-full bg-pill p-0.5 gap-0.5">
                 {(["ARS", "USD"] as const).map((c) => (
                   <button
                     key={c}
                     type="button"
                     onClick={() => setInitialCurrency(c)}
-                    className={`px-2 py-0.5 rounded cursor-pointer ${
-                      initialCurrency === c ? "bg-foreground text-background" : "text-muted"
+                    className={`h-5 px-2 rounded-full font-mono text-[10px] font-bold transition-all cursor-pointer ${
+                      initialCurrency === c
+                        ? "bg-foreground text-background shadow-xs"
+                        : "text-muted hover:text-foreground"
                     }`}
                   >
                     {c}
@@ -241,14 +374,14 @@ export function ReserveFormModal({
               prefix={initialCurrency === "USD" ? "US$" : "$"}
               value={initialAmount}
               onChange={setInitialAmount}
-              placeholder="Ej: 20.000"
+              placeholder="Ej: 120.000"
             />
 
             {initialAmount ? (
               <div className="space-y-1.5">
                 <label
                   htmlFor="res-init-wallet"
-                  className="block text-[11px] font-medium text-muted"
+                  className="block text-[11px] font-semibold text-muted pl-0.5"
                 >
                   Sale del Saldo Disponible de
                 </label>
@@ -261,16 +394,19 @@ export function ReserveFormModal({
                   compact
                   options={activeWallets.map((w) => {
                     const avail =
-                      initialCurrency === "USD" ? w.availableUsd : w.availableArs;
+                      initialCurrency === "USD"
+                        ? w.availableUsd
+                        : w.availableArs;
                     return {
                       value: w.id,
                       label: w.name,
                       color: w.color,
                       walletKind: w.kind,
-                      meta:
+                      meta: `Disp: ${
                         initialCurrency === "USD"
                           ? formatUsd(avail)
-                          : formatCurrency(avail),
+                          : formatCurrency(avail)
+                      }`,
                     };
                   })}
                 />
@@ -279,14 +415,15 @@ export function ReserveFormModal({
           </div>
         ) : null}
 
-        {/* Billetera sugerida */}
+        {/* Billetera habitual */}
         {activeWallets.length > 0 ? (
           <div className="space-y-1.5">
             <label
               htmlFor="res-default-wallet"
-              className="block text-xs font-medium text-foreground"
+              className="block text-[12px] font-semibold text-foreground pl-0.5"
             >
-              Billetera habitual <span className="text-muted font-normal">(opcional)</span>
+              Billetera habitual{" "}
+              <span className="text-muted font-normal">(opcional)</span>
             </label>
             <SelectField
               id="res-default-wallet"
@@ -307,12 +444,16 @@ export function ReserveFormModal({
         ) : null}
 
         {/* Límite de gasto opcional */}
-        <div className="rounded-xl bg-background/70 border border-border p-3.5 space-y-2.5">
+        <div className="rounded-[var(--radius-md)] bg-glass-subtle border border-glass-border shadow-[0_4px_12px_rgba(54,44,38,0.05),inset_0_1px_0_var(--glass-inset)] p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="res-limit" className="text-xs font-medium text-foreground">
-              Límite de gasto ARS <span className="text-muted font-normal">(opc.)</span>
+            <label
+              htmlFor="res-limit"
+              className="text-[12px] font-bold text-foreground"
+            >
+              Límite de gasto ARS{" "}
+              <span className="text-muted font-normal">(opc.)</span>
             </label>
-            <div className="inline-flex rounded-md bg-pill p-0.5 text-[10px] font-semibold">
+            <div className="inline-flex rounded-full bg-pill p-0.5 gap-0.5">
               {(
                 [
                   { id: "monthly", label: "Mensual" },
@@ -323,8 +464,10 @@ export function ReserveFormModal({
                   key={p.id}
                   type="button"
                   onClick={() => setLimitPeriod(p.id)}
-                  className={`px-2 py-0.5 rounded cursor-pointer ${
-                    limitPeriod === p.id ? "bg-foreground text-background" : "text-muted"
+                  className={`h-5 px-2.5 rounded-full text-[10px] font-bold transition-all cursor-pointer ${
+                    limitPeriod === p.id
+                      ? "bg-foreground text-background shadow-xs"
+                      : "text-muted hover:text-foreground"
                   }`}
                 >
                   {p.label}
@@ -351,10 +494,10 @@ export function ReserveFormModal({
                     key={pct}
                     type="button"
                     onClick={() => setAlertPct(pct)}
-                    className={`px-2 py-0.5 rounded-md font-semibold cursor-pointer ${
+                    className={`h-6 px-2.5 rounded-full font-mono text-[10px] font-bold transition-all cursor-pointer ${
                       alertPct === pct
-                        ? "bg-foreground text-background"
-                        : "bg-pill text-foreground hover:bg-border"
+                        ? "bg-foreground text-background shadow-xs"
+                        : "bg-pill text-muted hover:text-foreground"
                     }`}
                   >
                     {pct}%
@@ -365,44 +508,29 @@ export function ReserveFormModal({
           ) : null}
         </div>
 
+        {/* Nota */}
         <div className="space-y-1.5">
-          <label htmlFor="res-note" className="block text-xs font-medium text-foreground">
+          <label
+            htmlFor="res-note"
+            className="block text-[12px] font-semibold text-foreground pl-0.5"
+          >
             Nota <span className="text-muted font-normal">(opcional)</span>
           </label>
-          <input
-            id="res-note"
-            name="note"
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Detalle opcional..."
-            className="w-full h-11 px-3.5 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
-          />
-        </div>
-
-        <div className="pt-2 flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isPending}
-            className="h-11 px-4 rounded-xl text-sm font-medium text-muted hover:bg-pill hover:text-foreground transition-colors cursor-pointer"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            disabled={isPending}
-            className="h-11 px-5 rounded-xl bg-foreground text-background text-sm font-medium flex items-center justify-center gap-2 hover:bg-ink-soft transition-all disabled:opacity-60 cursor-pointer"
-          >
-            {isPending ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Guardando...</span>
-              </>
-            ) : (
-              <span>{isEditing ? "Guardar cambios" : "Crear reserva"}</span>
-            )}
-          </button>
+          <div className="relative">
+            <FileText
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 z-10 h-4 w-4 text-muted"
+            />
+            <input
+              id="res-note"
+              name="note"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Detalle opcional..."
+              className="w-full h-11 pl-10 pr-3.5 rounded-[14px] bg-glass-subtle backdrop-blur-[16px] border border-glass-border shadow-[0_4px_12px_rgba(54,44,38,0.06),inset_0_1px_0_var(--glass-inset)] text-sm text-foreground placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red transition-all"
+            />
+          </div>
         </div>
       </form>
     </BottomSheet>

@@ -18,11 +18,23 @@ export const metadata: Metadata = {
 
 function ReservesSkeleton() {
   return (
-    <div className="space-y-6">
-      <div className="h-32 rounded-2xl bg-surface border border-border animate-pulse" />
+    <div className="space-y-5">
+      <div className="flex items-end justify-between gap-4 pb-1">
+        <div className="space-y-2">
+          <div className="h-7 w-40 rounded-full bg-pill animate-pulse" />
+          <div className="h-4 w-72 max-w-[70vw] rounded-full bg-pill/80 animate-pulse" />
+        </div>
+        <div className="hidden sm:block h-10 w-36 rounded-full bg-pill animate-pulse" />
+      </div>
+      <div className="h-44 rounded-[var(--radius-xl)] glass-panel animate-pulse" />
+      <div className="flex items-center gap-2">
+        <div className="h-[34px] w-24 rounded-full bg-pill animate-pulse" />
+        <div className="h-[34px] w-28 rounded-full bg-pill/80 animate-pulse" />
+        <div className="h-[34px] w-28 rounded-full bg-pill/80 animate-pulse" />
+      </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="h-44 rounded-2xl bg-surface border border-border animate-pulse" />
-        <div className="h-44 rounded-2xl bg-surface border border-border animate-pulse" />
+        <div className="h-44 rounded-[var(--radius-lg)] glass-panel animate-pulse" />
+        <div className="h-44 rounded-[var(--radius-lg)] glass-panel animate-pulse" />
       </div>
     </div>
   );

@@ -18,10 +18,21 @@ export const metadata: Metadata = {
 function ScheduledIncomesSkeleton() {
   return (
     <div className="space-y-5">
-      <div className="h-32 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="h-36 rounded-2xl bg-surface border border-border animate-pulse" />
-        <div className="h-36 rounded-2xl bg-surface border border-border animate-pulse" />
+      <div className="hidden sm:flex items-end justify-between gap-4">
+        <div className="space-y-2">
+          <div className="h-6 w-36 rounded-full bg-glass-subtle animate-pulse" />
+          <div className="h-8 w-64 rounded-xl bg-glass-subtle animate-pulse" />
+        </div>
+        <div className="h-10 w-36 rounded-full bg-glass-subtle animate-pulse" />
+      </div>
+      <div className="glass-panel rounded-[var(--radius-xl)] p-3 grid grid-cols-1 lg:grid-cols-[1.35fr_1fr_1fr] gap-3">
+        <div className="h-32 rounded-[var(--radius-md)] bg-glass-subtle animate-pulse" />
+        <div className="h-32 rounded-[var(--radius-md)] bg-glass-subtle animate-pulse" />
+        <div className="h-32 rounded-[var(--radius-md)] bg-glass-subtle animate-pulse" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="h-48 rounded-[var(--radius-lg)] glass-panel animate-pulse" />
+        <div className="h-48 rounded-[var(--radius-lg)] glass-panel animate-pulse" />
       </div>
     </div>
   );

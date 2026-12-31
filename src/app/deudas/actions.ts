@@ -36,7 +36,7 @@ export interface RecordPersonalDebtPaymentInput {
 
 function revalidatePersonalDebtPaths() {
   revalidatePath("/");
-  revalidatePath("/deudas");
+  revalidatePath("/deudas", "layout");
   revalidatePath("/billeteras", "layout");
   revalidatePath("/reservas", "layout");
   revalidatePath("/ingresos", "layout");
