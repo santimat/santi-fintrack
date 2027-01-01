@@ -10,6 +10,7 @@ export interface PopularService {
   name: string;
   category: string;
   defaultCurrency: Currency;
+  color: string;
   keywords: readonly string[];
 }
 
@@ -19,6 +20,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "ChatGPT Plus",
     category: "IA y productividad",
     defaultCurrency: "USD",
+    color: "#10A37F",
     keywords: ["openai", "gpt", "chatgpt", "ia", "ai"],
   },
   {
@@ -26,6 +28,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Netflix",
     category: "Streaming",
     defaultCurrency: "ARS",
+    color: "#E50914",
     keywords: ["netflix", "series", "peliculas", "streaming"],
   },
   {
@@ -33,6 +36,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Spotify",
     category: "Música",
     defaultCurrency: "ARS",
+    color: "#1DB954",
     keywords: ["spotify", "musica", "audio", "podcast"],
   },
   {
@@ -40,6 +44,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "YouTube Premium",
     category: "Video y música",
     defaultCurrency: "ARS",
+    color: "#FF0000",
     keywords: ["youtube", "yt", "video", "musica", "google"],
   },
   {
@@ -47,6 +52,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "iCloud+",
     category: "Almacenamiento",
     defaultCurrency: "USD",
+    color: "#007AFF",
     keywords: ["icloud", "apple", "nube", "cloud", "almacenamiento"],
   },
   {
@@ -54,13 +60,23 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Claude Pro",
     category: "IA y productividad",
     defaultCurrency: "USD",
+    color: "#D97757",
     keywords: ["claude", "anthropic", "ia", "ai"],
+  },
+  {
+    key: "gemini",
+    name: "Google Gemini",
+    category: "IA y productividad",
+    defaultCurrency: "USD",
+    color: "#4285F4",
+    keywords: ["gemini", "google", "ia", "ai", "bard"],
   },
   {
     key: "figma",
     name: "Figma Professional",
     category: "Diseño",
     defaultCurrency: "USD",
+    color: "#A259FF",
     keywords: ["figma", "diseno", "ui", "ux"],
   },
   {
@@ -68,6 +84,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Disney+",
     category: "Streaming",
     defaultCurrency: "ARS",
+    color: "#113CCF",
     keywords: ["disney", "star", "streaming"],
   },
   {
@@ -75,6 +92,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Prime Video",
     category: "Streaming",
     defaultCurrency: "ARS",
+    color: "#00A8E1",
     keywords: ["prime", "amazon", "video", "streaming"],
   },
   {
@@ -82,13 +100,23 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Max",
     category: "Streaming",
     defaultCurrency: "ARS",
+    color: "#002BE7",
     keywords: ["max", "hbo", "streaming"],
+  },
+  {
+    key: "meli-plus",
+    name: "Meli+",
+    category: "Suscripción y streaming",
+    defaultCurrency: "ARS",
+    color: "#FFE600",
+    keywords: ["meli", "meli+", "meli plus", "mercado libre", "mercadolibre", "envios", "streaming"],
   },
   {
     key: "google-one",
     name: "Google One",
     category: "Almacenamiento",
     defaultCurrency: "USD",
+    color: "#4285F4",
     keywords: ["google", "drive", "nube", "storage"],
   },
   {
@@ -96,6 +124,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "GitHub Copilot",
     category: "Desarrollo",
     defaultCurrency: "USD",
+    color: "#24292F",
     keywords: ["github", "copilot", "dev", "codigo", "code"],
   },
   {
@@ -103,6 +132,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Notion",
     category: "Productividad",
     defaultCurrency: "USD",
+    color: "#191919",
     keywords: ["notion", "notas", "productividad"],
   },
   {
@@ -110,6 +140,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Microsoft 365",
     category: "Productividad",
     defaultCurrency: "USD",
+    color: "#00A4EF",
     keywords: ["microsoft", "office", "365", "onedrive"],
   },
   {
@@ -117,6 +148,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Adobe Creative Cloud",
     category: "Diseño",
     defaultCurrency: "USD",
+    color: "#FA0F00",
     keywords: ["adobe", "photoshop", "creative", "illustrator"],
   },
   {
@@ -124,6 +156,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Canva Pro",
     category: "Diseño",
     defaultCurrency: "USD",
+    color: "#00C4CC",
     keywords: ["canva", "diseno"],
   },
   {
@@ -131,6 +164,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Dropbox",
     category: "Almacenamiento",
     defaultCurrency: "USD",
+    color: "#0061FF",
     keywords: ["dropbox", "nube", "storage"],
   },
   {
@@ -138,6 +172,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Crunchyroll",
     category: "Anime y streaming",
     defaultCurrency: "ARS",
+    color: "#F47521",
     keywords: ["crunchyroll", "anime", "streaming"],
   },
   {
@@ -145,6 +180,7 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "PlayStation Plus",
     category: "Gaming",
     defaultCurrency: "USD",
+    color: "#003791",
     keywords: ["playstation", "psn", "ps plus", "sony", "gaming"],
   },
   {
@@ -152,9 +188,78 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     name: "Xbox Game Pass",
     category: "Gaming",
     defaultCurrency: "USD",
+    color: "#107C10",
     keywords: ["xbox", "game pass", "gaming"],
   },
+  {
+    key: "discord",
+    name: "Discord Nitro",
+    category: "Social y gaming",
+    defaultCurrency: "USD",
+    color: "#5865F2",
+    keywords: ["discord", "nitro", "gaming", "chat", "social"],
+  },
+  {
+    key: "duolingo",
+    name: "Duolingo Super",
+    category: "Educación",
+    defaultCurrency: "USD",
+    color: "#58CC02",
+    keywords: ["duolingo", "idiomas", "ingles", "educacion", "curso"],
+  },
+  {
+    key: "movistar",
+    name: "Movistar",
+    category: "Telefonía e internet",
+    defaultCurrency: "ARS",
+    color: "#019DF4",
+    keywords: ["movistar", "fibra", "celular", "telefonia", "internet", "plan"],
+  },
+  {
+    key: "tuenti",
+    name: "Tuenti",
+    category: "Telefonía",
+    defaultCurrency: "ARS",
+    color: "#FF0066",
+    keywords: ["tuenti", "celular", "telefonia", "linea", "gigas", "plan"],
+  },
+  {
+    key: "personal",
+    name: "Personal / Flow",
+    category: "Telefonía e internet",
+    defaultCurrency: "ARS",
+    color: "#00B2E3",
+    keywords: ["personal", "flow", "fibertel", "telecom", "internet", "cable", "celular"],
+  },
+  {
+    key: "claro",
+    name: "Claro",
+    category: "Telefonía e internet",
+    defaultCurrency: "ARS",
+    color: "#DA291C",
+    keywords: ["claro", "celular", "fibra", "internet", "telefonia", "plan"],
+  },
+  {
+    key: "telecentro",
+    name: "Telecentro",
+    category: "Internet y TV",
+    defaultCurrency: "ARS",
+    color: "#0070BA",
+    keywords: ["telecentro", "internet", "wifi", "cable", "tv"],
+  },
+  {
+    key: "starlink",
+    name: "Starlink",
+    category: "Internet",
+    defaultCurrency: "ARS",
+    color: "#111111",
+    keywords: ["starlink", "spacex", "satelital", "internet", "wifi"],
+  },
 ];
+
+export const SUBSCRIPTION_LOGO_KEYS = new Set<string>(
+  POPULAR_SERVICES.map((svc) => svc.key)
+);
 
 export const POPULAR_SERVICE_BY_KEY = new Map<string, PopularService>(
   POPULAR_SERVICES.map((svc) => [svc.key, svc])
@@ -200,21 +305,31 @@ export const VALID_SUBSCRIPTION_ICON_KEYS = new Set<string>(
 export const DEFAULT_CUSTOM_ICON_KEY = "repeat";
 
 export function inferServiceKeyFromName(name: string): string | null {
-  const lower = name.trim().toLowerCase();
+  const lower = name
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
   if (!lower) return null;
 
   for (const svc of POPULAR_SERVICES) {
-    if (lower.includes(svc.name.toLowerCase())) return svc.key;
+    const normalizedSvcName = svc.name
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+    if (lower.includes(normalizedSvcName)) return svc.key;
     if (svc.key === "chatgpt" && /\b(chatgpt|openai|gpt)\b/.test(lower)) return svc.key;
     if (svc.key === "netflix" && /\bnetflix\b/.test(lower)) return svc.key;
     if (svc.key === "spotify" && /\bspotify\b/.test(lower)) return svc.key;
     if (svc.key === "youtube" && /\byoutube\b/.test(lower)) return svc.key;
     if (svc.key === "icloud" && /\bicloud\b/.test(lower)) return svc.key;
     if (svc.key === "claude" && /\b(claude|anthropic)\b/.test(lower)) return svc.key;
+    if (svc.key === "gemini" && /\b(gemini|google gemini)\b/.test(lower)) return svc.key;
     if (svc.key === "figma" && /\bfigma\b/.test(lower)) return svc.key;
     if (svc.key === "disney" && /\bdisney\b/.test(lower)) return svc.key;
     if (svc.key === "prime-video" && /\b(prime video|amazon prime)\b/.test(lower)) return svc.key;
     if (svc.key === "max" && /\b(hbo|hbo max)\b/.test(lower)) return svc.key;
+    if (svc.key === "meli-plus" && /(\bmeli\s*\+|\bmeli plus\b|\bmercado\s*libre\b)/.test(lower)) return svc.key;
     if (svc.key === "google-one" && /\bgoogle one\b/.test(lower)) return svc.key;
     if (svc.key === "github" && /\b(github|copilot)\b/.test(lower)) return svc.key;
     if (svc.key === "notion" && /\bnotion\b/.test(lower)) return svc.key;
@@ -225,6 +340,14 @@ export function inferServiceKeyFromName(name: string): string | null {
     if (svc.key === "crunchyroll" && /\bcrunchyroll\b/.test(lower)) return svc.key;
     if (svc.key === "playstation" && /\b(playstation|ps plus|psn)\b/.test(lower)) return svc.key;
     if (svc.key === "xbox" && /\b(xbox|game pass)\b/.test(lower)) return svc.key;
+    if (svc.key === "discord" && /\b(discord|nitro)\b/.test(lower)) return svc.key;
+    if (svc.key === "duolingo" && /\bduolingo\b/.test(lower)) return svc.key;
+    if (svc.key === "movistar" && /\bmovistar\b/.test(lower)) return svc.key;
+    if (svc.key === "tuenti" && /\btuenti\b/.test(lower)) return svc.key;
+    if (svc.key === "personal" && /\b(personal|flow|fibertel)\b/.test(lower)) return svc.key;
+    if (svc.key === "claro" && /\bclaro\b/.test(lower)) return svc.key;
+    if (svc.key === "telecentro" && /\btelecentro\b/.test(lower)) return svc.key;
+    if (svc.key === "starlink" && /\bstarlink\b/.test(lower)) return svc.key;
   }
 
   return null;

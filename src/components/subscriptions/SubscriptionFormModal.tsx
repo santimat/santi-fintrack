@@ -426,10 +426,10 @@ export function SubscriptionFormModal({
           >
             <span className="flex items-center gap-2.5 min-w-0">
               {selectedPreset ? (
-                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-surface border border-border">
+                <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-[9px] bg-surface border border-border">
                   <ServiceBrandLogo
                     serviceKey={selectedPreset.key}
-                    className="h-4 w-4"
+                    className="h-full w-full"
                   />
                 </span>
               ) : (
@@ -515,10 +515,10 @@ export function SubscriptionFormModal({
                         }`}
                       >
                         <span className="flex items-center gap-2.5 min-w-0">
-                          <span className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] bg-background border border-border">
+                          <span className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center overflow-hidden rounded-[9px] bg-background border border-border">
                             <ServiceBrandLogo
                               serviceKey={svc.key}
-                              className="h-4 w-4"
+                              className="h-full w-full"
                             />
                           </span>
                           <span className="min-w-0">
