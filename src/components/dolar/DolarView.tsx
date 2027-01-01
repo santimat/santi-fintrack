@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
-import { GlassButton } from "@/components/ui";
+import { GlassButton, SegmentedControl } from "@/components/ui";
 import type { DolarQuote } from "@/lib/dolar";
 import {
   formatArsFromNumber,
@@ -24,6 +24,11 @@ type RateSide = "venta" | "compra" | "promedio";
 
 const FEATURED_CASAS = ["oficial", "bolsa", "tarjeta", "cripto"] as const;
 const QUICK_USD_AMOUNTS = [50, 100, 500, 1000] as const;
+const RATE_SIDE_OPTIONS: readonly { value: RateSide; label: string }[] = [
+  { value: "compra", label: "Compra" },
+  { value: "venta", label: "Venta" },
+  { value: "promedio", label: "Prom." },
+];
 
 interface DolarViewProps {
   initialQuotes: DolarQuote[];
@@ -473,28 +478,13 @@ export function DolarView({
               </p>
             </div>
 
-            <div className="inline-flex p-0.5 rounded-full bg-pill gap-0.5">
-              {(
-                [
-                  { id: "compra", label: "Compra" },
-                  { id: "venta", label: "Venta" },
-                  { id: "promedio", label: "Prom." },
-                ] as const
-              ).map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  onClick={() => handleChangeSide(option.id)}
-                  className={`h-[26px] px-2.5 rounded-full font-mono text-[11px] font-bold transition-colors cursor-pointer ${
-                    rateSide === option.id
-                      ? "bg-foreground text-background"
-                      : "text-muted hover:text-foreground"
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              size="xs"
+              ariaLabel="Tipo de cotización"
+              value={rateSide}
+              onChange={handleChangeSide}
+              options={RATE_SIDE_OPTIONS}
+            />
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-2 md:gap-3">

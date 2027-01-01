@@ -200,14 +200,6 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     keywords: ["discord", "nitro", "gaming", "chat", "social"],
   },
   {
-    key: "duolingo",
-    name: "Duolingo Super",
-    category: "Educación",
-    defaultCurrency: "USD",
-    color: "#58CC02",
-    keywords: ["duolingo", "idiomas", "ingles", "educacion", "curso"],
-  },
-  {
     key: "movistar",
     name: "Movistar",
     category: "Telefonía e internet",
@@ -238,22 +230,6 @@ export const POPULAR_SERVICES: readonly PopularService[] = [
     defaultCurrency: "ARS",
     color: "#DA291C",
     keywords: ["claro", "celular", "fibra", "internet", "telefonia", "plan"],
-  },
-  {
-    key: "telecentro",
-    name: "Telecentro",
-    category: "Internet y TV",
-    defaultCurrency: "ARS",
-    color: "#0070BA",
-    keywords: ["telecentro", "internet", "wifi", "cable", "tv"],
-  },
-  {
-    key: "starlink",
-    name: "Starlink",
-    category: "Internet",
-    defaultCurrency: "ARS",
-    color: "#111111",
-    keywords: ["starlink", "spacex", "satelital", "internet", "wifi"],
   },
 ];
 
@@ -341,13 +317,10 @@ export function inferServiceKeyFromName(name: string): string | null {
     if (svc.key === "playstation" && /\b(playstation|ps plus|psn)\b/.test(lower)) return svc.key;
     if (svc.key === "xbox" && /\b(xbox|game pass)\b/.test(lower)) return svc.key;
     if (svc.key === "discord" && /\b(discord|nitro)\b/.test(lower)) return svc.key;
-    if (svc.key === "duolingo" && /\bduolingo\b/.test(lower)) return svc.key;
     if (svc.key === "movistar" && /\bmovistar\b/.test(lower)) return svc.key;
     if (svc.key === "tuenti" && /\btuenti\b/.test(lower)) return svc.key;
     if (svc.key === "personal" && /\b(personal|flow|fibertel)\b/.test(lower)) return svc.key;
     if (svc.key === "claro" && /\bclaro\b/.test(lower)) return svc.key;
-    if (svc.key === "telecentro" && /\btelecentro\b/.test(lower)) return svc.key;
-    if (svc.key === "starlink" && /\bstarlink\b/.test(lower)) return svc.key;
   }
 
   return null;

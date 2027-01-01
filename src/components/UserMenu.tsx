@@ -6,11 +6,15 @@ import Link from "next/link";
 import {
   CalendarClock,
   ChevronsUpDown,
+  Inbox,
   LogOut,
+  MessageSquarePlus,
   Settings,
   Upload,
 } from "lucide-react";
 import type { AuthUserProfile } from "@/app/auth/me/route";
+import { FeedbackModal } from "@/components/feedback/FeedbackModal";
+import { isFeedbackAdmin } from "@/lib/feedback";
 
 interface UserMenuProps {
   user: AuthUserProfile | null;
@@ -69,8 +73,10 @@ function UserAvatar({
 
 export function UserMenu({ user, variant, collapsed }: UserMenuProps) {
   const [open, setOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  const isAdmin = isFeedbackAdmin(user?.email);
   const isSidebarVariant = variant === "sidebar" || variant === "rail";
   const isCollapsed = collapsed ?? variant === "rail";
 
@@ -208,6 +214,29 @@ export function UserMenu({ user, variant, collapsed }: UserMenuProps) {
               <Settings className="h-4 w-4 text-muted shrink-0" />
               <span>Configuraciones</span>
             </Link>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                setFeedbackOpen(true);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-[14px] text-[13px] font-medium text-foreground hover:bg-pill/70 transition-colors cursor-pointer text-left"
+            >
+              <MessageSquarePlus className="h-4 w-4 text-muted shrink-0" />
+              <span>Enviar feedback</span>
+            </button>
+            {isAdmin ? (
+              <Link
+                href="/feedback"
+                role="menuitem"
+                onClick={() => setOpen(false)}
+                className="flex items-center gap-2.5 px-3 py-2 rounded-[14px] text-[13px] font-medium text-foreground hover:bg-pill/70 transition-colors"
+              >
+                <Inbox className="h-4 w-4 text-muted shrink-0" />
+                <span>Bandeja de feedback</span>
+              </Link>
+            ) : null}
           </div>
 
           <div className="p-1.5 border-t border-[var(--glass-divider)]">
@@ -224,6 +253,11 @@ export function UserMenu({ user, variant, collapsed }: UserMenuProps) {
           </div>
         </div>
       ) : null}
+
+      <FeedbackModal
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+      />
     </div>
   );
 }
