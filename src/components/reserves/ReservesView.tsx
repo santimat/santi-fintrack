@@ -24,7 +24,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { WalletIcon } from "@/components/WalletIcon";
 import { ReserveActionModal } from "@/components/reserves/ReserveActionModal";
 import { ReserveFormModal } from "@/components/reserves/ReserveFormModal";
-import { FilterPill, GlassButton } from "@/components/ui";
+import { GlassButton, SegmentedControl } from "@/components/ui";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type { DolarBlueQuote } from "@/lib/dolar";
 import {
@@ -360,29 +360,51 @@ export function ReservesView({
           aria-label="Filtros de reservas"
           className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-0.5"
         >
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar -my-2 py-2 -mx-2 px-2">
-            <FilterPill
-              active={activeFilter === "all"}
-              label="Todas"
-              count={filterCounts.all}
-              onClick={() => setActiveFilter("all")}
-            />
-            <FilterPill
-              active={activeFilter === "goal"}
-              label="Con meta"
-              count={filterCounts.goal}
-              onClick={() => setActiveFilter("goal")}
-            />
-            <FilterPill
-              active={activeFilter === "limit"}
-              label="Con límite"
-              count={filterCounts.limit}
-              onClick={() => setActiveFilter("limit")}
-            />
-            <FilterPill
-              active={activeFilter === "multi"}
-              label="Multi-moneda"
-              onClick={() => setActiveFilter("multi")}
+          <div className="max-w-full overflow-x-auto scrollbar-none -my-1 py-1 -mx-2 px-2 sm:mx-0 sm:px-0">
+            <SegmentedControl
+              ariaLabel="Filtrar reservas"
+              value={activeFilter}
+              onChange={setActiveFilter}
+              className="whitespace-nowrap"
+              options={[
+                {
+                  value: "all",
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>Todas</span>
+                      <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                        {filterCounts.all}
+                      </span>
+                    </span>
+                  ),
+                },
+                {
+                  value: "goal",
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>Con meta</span>
+                      <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                        {filterCounts.goal}
+                      </span>
+                    </span>
+                  ),
+                },
+                {
+                  value: "limit",
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>Con límite</span>
+                      <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                        {filterCounts.limit}
+                      </span>
+                    </span>
+                  ),
+                },
+                {
+                  value: "multi",
+                  label: "Multi-moneda",
+                },
+              ]}
             />
           </div>
 

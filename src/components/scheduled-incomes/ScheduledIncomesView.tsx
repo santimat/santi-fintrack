@@ -26,9 +26,9 @@ import {
 } from "@/components/HeaderActionContext";
 import { ConfirmScheduledIncomeModal } from "@/components/scheduled-incomes/ConfirmScheduledIncomeModal";
 import { ScheduledIncomeFormModal } from "@/components/scheduled-incomes/ScheduledIncomeFormModal";
-import { FilterPill } from "@/components/ui/FilterPill";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { PendingActionRow } from "@/components/ui/PendingActionRow";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { formatCurrency, formatDate, formatUsd } from "@/lib/format";
 import {
   collectPendingScheduledIncomes,
@@ -510,26 +510,47 @@ export function ScheduledIncomesView({
           <h2 className="text-[15px] font-bold tracking-[-0.015em] text-foreground hidden sm:block">
             Reglas configuradas
           </h2>
-          <div className="flex items-center gap-2 flex-wrap">
-            <FilterPill
-              active={filter === "all"}
-              label="Todos"
-              count={computedStates.length}
-              onClick={() => setFilter("all")}
-            />
-            <FilterPill
-              active={filter === "active"}
-              label="Activos"
-              count={activeStates.length}
-              onClick={() => setFilter("active")}
-            />
-            <FilterPill
-              active={filter === "paused"}
-              label="Pausados"
-              count={inactiveStates.length}
-              onClick={() => setFilter("paused")}
-            />
-          </div>
+          <SegmentedControl
+            ariaLabel="Filtrar ingresos programados"
+            value={filter}
+            onChange={setFilter}
+            className="self-start sm:self-auto"
+            options={[
+              {
+                value: "all",
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Todos</span>
+                    <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                      {computedStates.length}
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                value: "active",
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Activos</span>
+                    <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                      {activeStates.length}
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                value: "paused",
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Pausados</span>
+                    <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                      {inactiveStates.length}
+                    </span>
+                  </span>
+                ),
+              },
+            ]}
+          />
         </div>
 
         {showActiveSection ? (

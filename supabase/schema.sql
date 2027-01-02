@@ -18,6 +18,7 @@ create table if not exists public.wallets (
   yield_provider text check (yield_provider is null or char_length(trim(yield_provider)) > 0),
   yield_tna numeric(6, 2) check (yield_tna is null or (yield_tna > 0 and yield_tna <= 1000)),
   yield_started_at date,
+  yield_credit_reserves boolean not null default false,
   archived boolean not null default false,
   note text,
   created_at timestamptz not null default now(),
@@ -219,6 +220,7 @@ create table if not exists public.transactions (
   to_reserve_id uuid references public.reserves(id) on delete set null,
   subscription_id uuid references public.subscriptions(id) on delete set null,
   transaction_date date not null default current_date,
+  transaction_time text,
   note text,
   created_at timestamptz not null default now(),
   constraint transactions_shape_check check (
@@ -243,6 +245,9 @@ create table if not exists public.transactions (
   ),
   constraint transactions_reserve_amount_lte_amount_check check (
     reserve_amount is null or reserve_amount <= amount
+  ),
+  constraint transactions_time_format_check check (
+    transaction_time is null or transaction_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
   )
 );
 

@@ -43,6 +43,12 @@ interface ConfirmPendingModalProps {
   onRequestSkip?: (target: PendingConfirmTarget) => void;
 }
 
+const AVAILABLE_POCKET_KEY = "__available__";
+
+function getPocketKey(reserveId: string | null): string {
+  return reserveId ?? AVAILABLE_POCKET_KEY;
+}
+
 function getPreviousIsoDate(isoDate: string): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   if (!y || !m || !d) return isoDate;
@@ -82,6 +88,26 @@ export function ConfirmPendingModal({
   const yieldItem = target?.kind === "yield" ? target.item : null;
   const siItem = target?.kind === "scheduled_income" ? target.item : null;
 
+  const hasPocketBreakdown = Boolean(
+    yieldItem && yieldItem.creditReserves && yieldItem.pocketBreakdown.length > 0
+  );
+
+  const sortedIncludedDates = useMemo(() => {
+    if (!yieldItem) return [];
+    const base =
+      yieldItem.includedDates && yieldItem.includedDates.length > 0
+        ? yieldItem.includedDates
+        : [yieldItem.yieldDate];
+    return [...new Set(base)].sort();
+  }, [yieldItem]);
+
+  const isMultiDateYield = sortedIncludedDates.length > 1;
+  const yieldRangeLabel = isMultiDateYield
+    ? `${formatDate(sortedIncludedDates[0])} al ${formatDate(sortedIncludedDates[sortedIncludedDates.length - 1])}`
+    : yieldItem
+      ? formatDate(yieldItem.yieldDate)
+      : "";
+
   const estimatedAmount = yieldItem
     ? yieldItem.estimatedAmountArs
     : siItem
@@ -106,6 +132,24 @@ export function ConfirmPendingModal({
   const [amount, setAmount] = useState(
     estimatedAmount > 0 ? formatArsFromNumber(estimatedAmount) : ""
   );
+  const [pocketAmounts, setPocketAmounts] = useState<Record<string, string>>(
+    () => {
+      if (
+        !yieldItem ||
+        !yieldItem.creditReserves ||
+        yieldItem.pocketBreakdown.length === 0
+      ) {
+        return {};
+      }
+      const initial: Record<string, string> = {};
+      for (const pocket of yieldItem.pocketBreakdown) {
+        initial[getPocketKey(pocket.reserveId)] = formatArsFromNumber(
+          pocket.estimatedAmountArs
+        );
+      }
+      return initial;
+    }
+  );
   const [currency, setCurrency] = useState<Currency>(initialCurrency);
   const [walletId, setWalletId] = useState(
     yieldItem?.walletId ??
@@ -127,10 +171,52 @@ export function ConfirmPendingModal({
   const [isPending, startTransition] = useTransition();
 
   const yesterdayIso = useMemo(() => getPreviousIsoDate(todayIso), [todayIso]);
-  const parsedAmount = Number(parseArsInput(amount)) || 0;
+
+  const parsedPocketAllocations = useMemo(() => {
+    if (!yieldItem || !hasPocketBreakdown) return [];
+    return yieldItem.pocketBreakdown.map((pocket) => {
+      const raw = pocketAmounts[getPocketKey(pocket.reserveId)] ?? "";
+      const parsed = Number(parseArsInput(raw));
+      return {
+        reserveId: pocket.reserveId,
+        amount:
+          Number.isFinite(parsed) && parsed > 0
+            ? Math.round(parsed * 100) / 100
+            : 0,
+      };
+    });
+  }, [yieldItem, hasPocketBreakdown, pocketAmounts]);
+
+  const totalPocketAmount = useMemo(
+    () =>
+      Math.round(
+        parsedPocketAllocations.reduce((sum, entry) => sum + entry.amount, 0) *
+          100
+      ) / 100,
+    [parsedPocketAllocations]
+  );
+
+  const parsedAmount = hasPocketBreakdown
+    ? totalPocketAmount
+    : Number(parseArsInput(amount)) || 0;
   const diff = Math.round((parsedAmount - estimatedAmount) * 100) / 100;
   const showDiffBadge =
     target !== null && parsedAmount > 0 && Math.abs(diff) >= 0.01 && currency === initialCurrency;
+
+  function resetEstimatedAmounts() {
+    setCurrency(initialCurrency);
+    if (hasPocketBreakdown && yieldItem) {
+      const next: Record<string, string> = {};
+      for (const pocket of yieldItem.pocketBreakdown) {
+        next[getPocketKey(pocket.reserveId)] = formatArsFromNumber(
+          pocket.estimatedAmountArs
+        );
+      }
+      setPocketAmounts(next);
+    } else {
+      setAmount(formatArsFromNumber(estimatedAmount));
+    }
+  }
 
   const selectedWallet =
     wallets.find((w) => w.id === walletId) ?? activeWallets[0] ?? null;
@@ -170,6 +256,13 @@ export function ConfirmPendingModal({
     setError(null);
     startTransition(async () => {
       if (target.kind === "yield") {
+        const includedDates =
+          target.item.includedDates && target.item.includedDates.length > 0
+            ? target.item.includedDates
+            : [target.item.yieldDate];
+        const validAllocations = hasPocketBreakdown
+          ? parsedPocketAllocations.filter((entry) => entry.amount > 0)
+          : undefined;
         const res = await confirmWalletYieldDay({
           walletId: target.item.walletId,
           yieldDate: target.item.yieldDate,
@@ -177,6 +270,8 @@ export function ConfirmPendingModal({
           estimatedAmount: target.item.estimatedAmountArs,
           tnaApplied: target.item.tna,
           note: note.trim() || null,
+          includedDates,
+          ...(validAllocations ? { pocketAllocations: validAllocations } : {}),
         });
         if (res.error) {
           setError(res.error);
@@ -214,7 +309,7 @@ export function ConfirmPendingModal({
       title="Confirmar pendiente"
       description={
         yieldItem
-          ? `Rendimiento ${yieldItem.walletName} · ${yieldItem.tna.toFixed(1)}% TNA sobre base ${formatCurrency(yieldItem.baseBalanceArs)}`
+          ? `Rendimiento ${yieldItem.walletName} · ${yieldItem.tna.toFixed(1)}% TNA sobre base ${formatCurrency(yieldItem.baseBalanceArs)}${isMultiDateYield ? ` · ${yieldRangeLabel}` : ""}`
           : siItem
             ? `${siItem.scheduledIncome.name} · ${siItem.periodLabel} · Estimado ${formatDate(siItem.expectedDate)}`
             : undefined
@@ -316,7 +411,7 @@ export function ConfirmPendingModal({
       <form id={formId} onSubmit={handleSubmit} className="space-y-4">
         {/* Badge de tipo */}
         {target ? (
-          <div className="flex items-center gap-2 -mt-2">
+          <div className="flex flex-wrap items-center gap-2 -mt-2">
             <span
               className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                 isYield
@@ -324,8 +419,17 @@ export function ConfirmPendingModal({
                   : "bg-warning-soft text-warning"
               }`}
             >
-              {isYield ? "Rendimiento diario" : "Ingreso programado"}
+              {isYield
+                ? isMultiDateYield
+                  ? "Rendimiento acumulado"
+                  : "Rendimiento diario"
+                : "Ingreso programado"}
             </span>
+            {isYield && isMultiDateYield ? (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-pill text-foreground text-[11px] font-semibold tabular-nums">
+                {sortedIncludedDates.length} días acumulados
+              </span>
+            ) : null}
           </div>
         ) : null}
 
@@ -388,22 +492,33 @@ export function ConfirmPendingModal({
           </div>
 
           <div className="flex items-end justify-between gap-3">
-            <div className="flex items-baseline gap-1.5 min-w-0 flex-1">
-              <span className="font-mono text-[24px] font-bold text-income select-none">
-                {currency === "USD" ? "US$" : "$"}
-              </span>
-              <input
-                id="pending-confirm-amount"
-                type="text"
-                inputMode="decimal"
-                autoComplete="off"
-                required
-                value={amount}
-                onChange={(e) => setAmount(formatArsInput(e.target.value))}
-                placeholder="0"
-                className="w-full min-w-0 bg-transparent font-mono text-[32px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.08] tabular-nums text-foreground placeholder:text-muted/40 focus:outline-none"
-              />
-            </div>
+            {hasPocketBreakdown ? (
+              <div className="flex items-baseline gap-1.5 min-w-0 flex-1">
+                <span className="font-mono text-[24px] font-bold text-income select-none">
+                  $
+                </span>
+                <span className="font-mono text-[32px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.08] tabular-nums text-foreground truncate">
+                  {formatArsFromNumber(totalPocketAmount) || "0"}
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-baseline gap-1.5 min-w-0 flex-1">
+                <span className="font-mono text-[24px] font-bold text-income select-none">
+                  {currency === "USD" ? "US$" : "$"}
+                </span>
+                <input
+                  id="pending-confirm-amount"
+                  type="text"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  required
+                  value={amount}
+                  onChange={(e) => setAmount(formatArsInput(e.target.value))}
+                  placeholder="0"
+                  className="w-full min-w-0 bg-transparent font-mono text-[32px] sm:text-[34px] font-bold tracking-[-0.03em] leading-[1.08] tabular-nums text-foreground placeholder:text-muted/40 focus:outline-none"
+                />
+              </div>
+            )}
 
             <div className="hidden sm:flex items-center gap-2 shrink-0 text-[11px] pb-1">
               <span className="text-muted font-mono tabular-nums">
@@ -412,10 +527,7 @@ export function ConfirmPendingModal({
               {showDiffBadge ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setCurrency(initialCurrency);
-                    setAmount(formatArsFromNumber(estimatedAmount));
-                  }}
+                  onClick={resetEstimatedAmounts}
                   className="font-semibold text-foreground underline underline-offset-2 hover:opacity-75 cursor-pointer"
                 >
                   Restablecer
@@ -443,10 +555,7 @@ export function ConfirmPendingModal({
                 </span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setCurrency(initialCurrency);
-                    setAmount(formatArsFromNumber(estimatedAmount));
-                  }}
+                  onClick={resetEstimatedAmounts}
                   className="font-semibold text-foreground underline underline-offset-2 cursor-pointer"
                 >
                   Restablecer
@@ -455,8 +564,66 @@ export function ConfirmPendingModal({
             ) : null}
           </div>
 
+          {hasPocketBreakdown && yieldItem ? (
+            <div className="space-y-1.5 pt-1 border-t border-income/15">
+              {yieldItem.pocketBreakdown.map((pocket) => {
+                const key = getPocketKey(pocket.reserveId);
+                const inputId = `pending-confirm-pocket-${key}`;
+                return (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between gap-2.5 rounded-[12px] bg-glass-strong/80 border border-border/70 px-2.5 py-2"
+                  >
+                    <label
+                      htmlFor={inputId}
+                      className="min-w-0 flex-1 flex items-center gap-2 cursor-pointer"
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full shrink-0 border border-black/10"
+                        style={{
+                          backgroundColor: pocket.color ?? "#2E2A28",
+                        }}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-[12px] font-semibold text-foreground truncate">
+                          {pocket.label}
+                        </span>
+                        <span className="block font-mono text-[10px] text-muted tabular-nums truncate">
+                          Base {formatCurrency(pocket.baseBalanceArs)}
+                        </span>
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-1 rounded-[10px] bg-surface border border-border/80 px-2.5 h-8 w-[122px] sm:w-[132px] shrink-0 focus-within:ring-2 focus-within:ring-income/35 focus-within:border-income">
+                      <span className="font-mono text-xs font-semibold text-muted select-none">
+                        $
+                      </span>
+                      <input
+                        id={inputId}
+                        type="text"
+                        inputMode="decimal"
+                        autoComplete="off"
+                        value={pocketAmounts[key] ?? ""}
+                        onChange={(e) =>
+                          setPocketAmounts((prev) => ({
+                            ...prev,
+                            [key]: formatArsInput(e.target.value),
+                          }))
+                        }
+                        placeholder="0"
+                        className="w-full min-w-0 bg-transparent font-mono text-[12.5px] font-semibold tabular-nums text-foreground placeholder:text-muted/45 focus:outline-none text-right"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+
           <p className="text-[11px] text-muted">
-            Podés ajustar el monto real antes de asentarlo en tu historial y saldo.
+            {hasPocketBreakdown
+              ? "Podés ajustar cada bolsillo antes de asentarlo en tu historial y saldos."
+              : "Podés ajustar el monto real antes de asentarlo en tu historial y saldo."}
           </p>
         </div>
 
@@ -750,8 +917,11 @@ export function ConfirmPendingModal({
             <strong className="font-mono text-income tabular-nums">
               +{fmtMoney(parsedAmount, currency)}
             </strong>{" "}
-            en <strong>{selectedWallet?.name ?? "tu billetera"}</strong> con
-            fecha <strong>{formatDate(effectiveDate)}</strong>.
+            en <strong>{selectedWallet?.name ?? "tu billetera"}</strong>
+            {hasPocketBreakdown && yieldItem
+              ? ` (repartido en ${parsedPocketAllocations.filter((p) => p.amount > 0).length} ${parsedPocketAllocations.filter((p) => p.amount > 0).length === 1 ? "bolsillo" : "bolsillos"})`
+              : ""}{" "}
+            con fecha <strong>{formatDate(effectiveDate)}</strong>.
           </p>
         </div>
       </form>

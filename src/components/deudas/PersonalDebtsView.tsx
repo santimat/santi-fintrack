@@ -32,7 +32,6 @@ import {
   useHeaderBack,
 } from "@/components/HeaderActionContext";
 import { PageHeader } from "@/components/PageHeader";
-import { FilterPill } from "@/components/ui/FilterPill";
 import { GlassButton } from "@/components/ui/GlassButton";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { formatCurrency, formatDate, formatUsd } from "@/lib/format";
@@ -700,35 +699,46 @@ export function PersonalDebtsView({
       {/* Filters, View Mode & Quick Person Chips */}
       <section aria-label="Filtros" className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar -my-2 py-2 -mx-2 px-2">
-            {(
-              [
-                { id: "all", label: "Todas", count: allComputed.length },
-                {
-                  id: "receivable",
-                  label: "A cobrar",
-                  count: activeStats.receivableActive,
-                },
-                {
-                  id: "payable",
-                  label: "A pagar",
-                  count: activeStats.payableActive,
-                },
-                {
-                  id: "settled",
-                  label: "Saldadas",
-                  count: summary.settledCount + summary.forgivenCount,
-                },
-              ] as const
-            ).map((opt) => (
-              <FilterPill
-                key={opt.id}
-                active={quickFilter === opt.id}
-                onClick={() => setQuickFilter(opt.id)}
-                label={opt.label}
-                count={opt.count > 0 ? opt.count : undefined}
-              />
-            ))}
+          <div className="max-w-full overflow-x-auto scrollbar-none -my-1 py-1 -mx-2 px-2 sm:mx-0 sm:px-0">
+            <SegmentedControl
+              ariaLabel="Filtrar deudas personales"
+              value={quickFilter}
+              onChange={setQuickFilter}
+              className="whitespace-nowrap"
+              options={(
+                [
+                  { id: "all", label: "Todas", count: allComputed.length },
+                  {
+                    id: "receivable",
+                    label: "A cobrar",
+                    count: activeStats.receivableActive,
+                  },
+                  {
+                    id: "payable",
+                    label: "A pagar",
+                    count: activeStats.payableActive,
+                  },
+                  {
+                    id: "settled",
+                    label: "Saldadas",
+                    count: summary.settledCount + summary.forgivenCount,
+                  },
+                ] as const
+              ).map((opt) => ({
+                value: opt.id,
+                label:
+                  opt.count > 0 ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>{opt.label}</span>
+                      <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                        {opt.count}
+                      </span>
+                    </span>
+                  ) : (
+                    opt.label
+                  ),
+              }))}
+            />
           </div>
 
           <SegmentedControl

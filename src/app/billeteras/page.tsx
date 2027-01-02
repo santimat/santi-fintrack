@@ -77,7 +77,7 @@ async function WalletsContent() {
     supabase
       .from("wallets")
       .select(
-        "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, yield_started_at, archived, note, created_at, updated_at"
+        "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, yield_started_at, yield_credit_reserves, archived, note, created_at, updated_at"
       )
       .order("created_at", { ascending: true }),
     supabase
@@ -89,7 +89,7 @@ async function WalletsContent() {
     supabase
       .from("transactions")
       .select(
-        "id, type, name, category, currency, amount, to_currency, to_amount, exchange_rate, from_wallet_id, from_reserve_id, reserve_amount, to_wallet_id, to_reserve_id, subscription_id, transaction_date, note, created_at"
+        "id, type, name, category, currency, amount, to_currency, to_amount, exchange_rate, from_wallet_id, from_reserve_id, reserve_amount, to_wallet_id, to_reserve_id, subscription_id, transaction_date, transaction_time, note, created_at"
       )
       .order("transaction_date", { ascending: false })
       .order("created_at", { ascending: false }),

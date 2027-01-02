@@ -92,7 +92,7 @@ async function WalletDetailContent({ id }: { id: string }) {
       supabase
         .from("wallets")
         .select(
-          "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, yield_started_at, archived, note, created_at, updated_at"
+          "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, yield_started_at, yield_credit_reserves, archived, note, created_at, updated_at"
         )
         .order("created_at", { ascending: true }),
       supabase

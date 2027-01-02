@@ -30,6 +30,7 @@ import {
   formatUsd,
   parseArsInput,
 } from "@/lib/format";
+import { getTodayArgentinaTime } from "@/lib/transactions";
 import {
   computeReserveLimitMetrics,
   makePositionKey,
@@ -221,6 +222,7 @@ export function ReserveActionModal({
 
   // Common metadata
   const [date, setDate] = useState(defaultDate);
+  const [time, setTime] = useState(() => getTodayArgentinaTime());
   const [note, setNote] = useState("");
   const [concept, setConcept] = useState("");
   const [category, setCategory] = useState(
@@ -1161,22 +1163,41 @@ export function ReserveActionModal({
           </>
         ) : null}
 
-        {/* Fecha + Nota */}
-        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1.3fr] gap-2.5">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="ram-date"
-              className="block text-[11px] font-semibold text-foreground pl-0.5"
-            >
-              Fecha
-            </label>
-            <DatePicker
-              id="ram-date"
-              name="transaction_date"
-              value={date}
-              onChange={setDate}
-              required
-            />
+        {/* Fecha + Hora + Nota */}
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-[1fr_118px] items-end gap-2.5">
+            <div className="space-y-1.5 min-w-0">
+              <label
+                htmlFor="ram-date"
+                className="block text-[11px] font-semibold text-foreground pl-0.5"
+              >
+                Fecha
+              </label>
+              <DatePicker
+                id="ram-date"
+                name="transaction_date"
+                value={date}
+                onChange={setDate}
+                required
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="ram-time"
+                className="block text-[11px] font-semibold text-foreground pl-0.5"
+              >
+                Hora
+              </label>
+              <input
+                id="ram-time"
+                name="transaction_time"
+                type="time"
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                className="w-full h-11 px-3 rounded-[14px] bg-surface/80 border border-border shadow-[0_4px_12px_rgba(54,44,38,0.06),inset_0_1px_0_var(--glass-inset)] font-mono text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
+              />
+            </div>
           </div>
 
           <div className="space-y-1.5">

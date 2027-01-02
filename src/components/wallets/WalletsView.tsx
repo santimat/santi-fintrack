@@ -121,14 +121,15 @@ export function WalletsView({
         transactions,
         yieldRates,
         todayIso,
-        walletYieldDays
+        walletYieldDays,
+        reserves
       );
       if (summary) {
         map.set(wallet.id, summary);
       }
     }
     return map;
-  }, [ledger.wallets, transactions, yieldRates, todayIso, walletYieldDays]);
+  }, [ledger.wallets, transactions, yieldRates, todayIso, walletYieldDays, reserves]);
 
   const pendingYieldDays = useMemo(
     () =>
@@ -137,9 +138,10 @@ export function WalletsView({
         transactions,
         walletYieldDays,
         yieldRates,
-        todayIso
+        todayIso,
+        reserves
       ),
-    [ledger.activeWallets, transactions, walletYieldDays, yieldRates, todayIso]
+    [ledger.activeWallets, transactions, walletYieldDays, yieldRates, todayIso, reserves]
   );
 
   const yieldAggregate = useMemo(() => {
@@ -698,6 +700,10 @@ export function WalletsView({
             const isUsdOnly = !wallet.hasArsActivity && wallet.hasUsdActivity;
             const yieldInfo = yieldByWalletId.get(wallet.id);
             const hasRate = Boolean(yieldInfo && yieldInfo.tna !== null);
+            const refTna30d =
+              wallet.yield_mode === "synced" && wallet.yield_provider
+                ? yieldRates[wallet.yield_provider]?.referenceTna30d ?? null
+                : null;
             const kindLabel = KIND_LABELS.get(wallet.kind) ?? "Billetera";
 
             return (
@@ -739,7 +745,7 @@ export function WalletsView({
                 showYield={hasRate}
                 yieldRate={
                   hasRate && yieldInfo && yieldInfo.tna !== null
-                    ? `${yieldInfo.tna.toFixed(1).replace(".", ",")}% TNA`
+                    ? `${yieldInfo.tna.toFixed(1).replace(".", ",")}% TNA${refTna30d && refTna30d > 0 ? ` · 30d ${refTna30d.toFixed(1).replace(".", ",")}%` : ""}`
                     : undefined
                 }
                 yieldProjection={

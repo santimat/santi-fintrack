@@ -69,10 +69,10 @@ export interface DebtPaymentsPageResult {
 }
 
 const TRANSACTION_LIST_COLUMNS =
-  "id,type,name,category,currency,amount,to_currency,to_amount,exchange_rate,from_wallet_id,from_reserve_id,reserve_amount,to_wallet_id,to_reserve_id,subscription_id,transaction_date,note,created_at";
+  "id,type,name,category,currency,amount,to_currency,to_amount,exchange_rate,from_wallet_id,from_reserve_id,reserve_amount,to_wallet_id,to_reserve_id,subscription_id,transaction_date,transaction_time,note,created_at";
 
 const TRANSACTION_STAT_COLUMNS =
-  "id,type,category,currency,amount,to_currency,to_amount,exchange_rate,from_wallet_id,from_reserve_id,reserve_amount,to_wallet_id,to_reserve_id,subscription_id,transaction_date,created_at";
+  "id,type,category,currency,amount,to_currency,to_amount,exchange_rate,from_wallet_id,from_reserve_id,reserve_amount,to_wallet_id,to_reserve_id,subscription_id,transaction_date,transaction_time,created_at";
 
 const DEBT_PAYMENT_COLUMNS =
   "id,personal_debt_id,payment_date,paid_amount,paid_currency,exchange_rate,applied_amount,surplus_amount,transaction_id,surplus_transaction_id,note,created_at";

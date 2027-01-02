@@ -49,6 +49,7 @@ import {
   parseArsInput,
 } from "@/lib/format";
 import {
+  getTodayArgentinaTime,
   normalizeKey,
   type CategoryIconName,
   type TransactionCategory,
@@ -202,6 +203,11 @@ export function TransactionFormModal({
   );
   const [date, setDate] = useState(
     editingTransaction?.transaction_date ?? defaultDate
+  );
+  const [time, setTime] = useState(() =>
+    editingTransaction
+      ? (editingTransaction.transaction_time ?? "")
+      : getTodayArgentinaTime()
   );
   const [note, setNote] = useState(editingTransaction?.note ?? "");
 
@@ -1519,22 +1525,41 @@ export function TransactionFormModal({
             </div>
           )}
 
-          {/* FECHA + NOTA */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="tx-date"
-                className="block text-xs font-semibold text-foreground"
-              >
-                Fecha
-              </label>
-              <DatePicker
-                id="tx-date"
-                name="transaction_date"
-                required
-                value={date}
-                onChange={setDate}
-              />
+          {/* FECHA + HORA + NOTA */}
+          <div className="space-y-3">
+            <div className="grid grid-cols-[1fr_118px] items-end gap-3">
+              <div className="space-y-1.5 min-w-0">
+                <label
+                  htmlFor="tx-date"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Fecha
+                </label>
+                <DatePicker
+                  id="tx-date"
+                  name="transaction_date"
+                  required
+                  value={date}
+                  onChange={setDate}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="tx-time"
+                  className="block text-xs font-semibold text-foreground"
+                >
+                  Hora
+                </label>
+                <input
+                  id="tx-time"
+                  name="transaction_time"
+                  type="time"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  className="w-full h-11 px-3 rounded-[14px] bg-surface/80 border border-border shadow-[0_4px_12px_rgba(54,44,38,0.06),inset_0_1px_0_var(--glass-inset)] font-mono text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
+                />
+              </div>
             </div>
 
             <div className="space-y-1.5">

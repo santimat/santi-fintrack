@@ -14,7 +14,7 @@ import { useHeaderAction } from "@/components/HeaderActionContext";
 import { PaySubscriptionModal } from "@/components/subscriptions/PaySubscriptionModal";
 import { SubscriptionAvatar } from "@/components/subscriptions/ServiceIcon";
 import { SubscriptionFormModal } from "@/components/subscriptions/SubscriptionFormModal";
-import { FilterPill, GlassButton } from "@/components/ui";
+import { GlassButton, SegmentedControl } from "@/components/ui";
 import { formatCurrency, formatUsd } from "@/lib/format";
 import {
   computeSubscriptionBillingStatus,
@@ -810,34 +810,64 @@ export function SubscriptionsView({
         <>
           {/* Filters */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar max-w-full -my-2 py-2 -mx-2 px-2">
-              <FilterPill
-                active={filter === "all"}
-                onClick={() => setFilter("all")}
-                label={`Todas (${subscriptions.length})`}
-              />
-              <FilterPill
-                active={filter === "active"}
-                onClick={() => setFilter("active")}
-                label={`Activas (${activeSubs.length})`}
-              />
-              <FilterPill
-                active={filter === "trial"}
-                onClick={() => setFilter("trial")}
-                label={
-                  trialSubs.length > 0
-                    ? `En prueba (${trialSubs.length})`
-                    : "En prueba"
-                }
-              />
-              <FilterPill
-                active={filter === "paused"}
-                onClick={() => setFilter("paused")}
-                label={
-                  pausedSubs.length > 0
-                    ? `Pausadas (${pausedSubs.length})`
-                    : "Pausadas"
-                }
+            <div className="max-w-full overflow-x-auto scrollbar-none -my-1 py-1 -mx-2 px-2 sm:mx-0 sm:px-0">
+              <SegmentedControl
+                ariaLabel="Filtrar suscripciones"
+                value={filter}
+                onChange={setFilter}
+                className="whitespace-nowrap"
+                options={[
+                  {
+                    value: "all",
+                    label: (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>Todas</span>
+                        <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                          {subscriptions.length}
+                        </span>
+                      </span>
+                    ),
+                  },
+                  {
+                    value: "active",
+                    label: (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span>Activas</span>
+                        <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                          {activeSubs.length}
+                        </span>
+                      </span>
+                    ),
+                  },
+                  {
+                    value: "trial",
+                    label:
+                      trialSubs.length > 0 ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>En prueba</span>
+                          <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                            {trialSubs.length}
+                          </span>
+                        </span>
+                      ) : (
+                        "En prueba"
+                      ),
+                  },
+                  {
+                    value: "paused",
+                    label:
+                      pausedSubs.length > 0 ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>Pausadas</span>
+                          <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                            {pausedSubs.length}
+                          </span>
+                        </span>
+                      ) : (
+                        "Pausadas"
+                      ),
+                  },
+                ]}
               />
             </div>
 

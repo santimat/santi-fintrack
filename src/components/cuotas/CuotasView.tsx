@@ -27,7 +27,12 @@ import { SelectField } from "@/components/SelectField";
 import { WalletIcon } from "@/components/WalletIcon";
 import { InstallmentFormModal } from "@/components/cuotas/InstallmentFormModal";
 import { InstallmentLimitModal } from "@/components/cuotas/InstallmentLimitModal";
-import { FilterPill, GlassButton, PaginationBar } from "@/components/ui";
+import {
+  FilterPill,
+  GlassButton,
+  PaginationBar,
+  SegmentedControl,
+} from "@/components/ui";
 import {
   formatCurrency,
   formatDate,
@@ -886,39 +891,68 @@ export function CuotasView({
         </div>
       ) : (
         <>
-          {/* Filter Pills */}
+          {/* Status Filter & Provider Chips */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar sm:flex-wrap max-w-full -my-2 py-2 -mx-2 px-2">
-              <FilterPill
-                active={statusFilter === "active"}
-                onClick={() => setStatusFilter("active")}
-                label="Activas"
-                count={activePlans.length}
-              />
-              <FilterPill
-                active={statusFilter === "completed"}
-                onClick={() => setStatusFilter("completed")}
-                label="Finalizadas"
-                count={completedPlans.length}
-              />
-              <FilterPill
-                active={statusFilter === "all"}
-                onClick={() => setStatusFilter("all")}
-                label="Todas"
-                count={computedPlans.length}
-              />
-              {providers.map((provider) => (
-                <FilterPill
-                  key={provider}
-                  active={providerFilter === provider}
-                  onClick={() =>
-                    setProviderFilter((prev) =>
-                      prev === provider ? null : provider
-                    )
-                  }
-                  label={provider}
+            <div className="flex items-center gap-2 sm:gap-3 flex-wrap max-w-full">
+              <div className="max-w-full overflow-x-auto scrollbar-none -my-1 py-1 -mx-2 px-2 sm:mx-0 sm:px-0">
+                <SegmentedControl
+                  ariaLabel="Filtrar compras en cuotas por estado"
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  className="whitespace-nowrap"
+                  options={[
+                    {
+                      value: "active",
+                      label: (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>Activas</span>
+                          <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                            {activePlans.length}
+                          </span>
+                        </span>
+                      ),
+                    },
+                    {
+                      value: "completed",
+                      label: (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>Finalizadas</span>
+                          <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                            {completedPlans.length}
+                          </span>
+                        </span>
+                      ),
+                    },
+                    {
+                      value: "all",
+                      label: (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>Todas</span>
+                          <span className="font-mono text-[11px] opacity-70 tabular-nums">
+                            {computedPlans.length}
+                          </span>
+                        </span>
+                      ),
+                    },
+                  ]}
                 />
-              ))}
+              </div>
+              {providers.length > 0 ? (
+                <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar sm:flex-wrap max-w-full -my-2 py-2 -mx-2 px-2 sm:mx-0 sm:px-0">
+                  {providers.map((provider) => (
+                    <FilterPill
+                      key={provider}
+                      active={providerFilter === provider}
+                      onClick={() =>
+                        setProviderFilter((prev) =>
+                          prev === provider ? null : provider
+                        )
+                      }
+                      label={provider}
+                    />
+                  ))}
+                </div>
+              ) : null}
             </div>
             <span className="hidden sm:inline text-[12px] text-muted">
               Tocá una cuota para pagar o desmarcar

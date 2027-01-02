@@ -159,10 +159,11 @@ export function WalletDetailView({
             transactions,
             yieldRates,
             todayIso,
-            walletYieldDays
+            walletYieldDays,
+            reserves
           )
         : null,
-    [wallet, transactions, yieldRates, todayIso, walletYieldDays]
+    [wallet, transactions, yieldRates, todayIso, walletYieldDays, reserves]
   );
 
   const pendingYieldDays = useMemo(
@@ -173,10 +174,11 @@ export function WalletDetailView({
             transactions,
             walletYieldDays,
             yieldRates,
-            todayIso
+            todayIso,
+            reserves
           )
         : [],
-    [wallet, transactions, walletYieldDays, yieldRates, todayIso]
+    [wallet, transactions, walletYieldDays, yieldRates, todayIso, reserves]
   );
 
   const visiblePendingYieldDays = showAllPendingYields
@@ -375,6 +377,10 @@ export function WalletDetailView({
 
   const kindLabel = KIND_LABELS.get(wallet.kind) ?? "Billetera";
   const monthLabel = getMonthLabel(currentMonthKey);
+  const referenceTna30d =
+    wallet.yield_mode === "synced" && wallet.yield_provider
+      ? yieldRates[wallet.yield_provider]?.referenceTna30d ?? null
+      : null;
 
   function handleArchiveToggle() {
     if (!wallet) return;
@@ -604,7 +610,13 @@ export function WalletDetailView({
                   <div className="mt-1 text-[12px] text-income font-semibold truncate tabular-nums">
                     {yieldSummary.tna !== null
                       ? `${yieldSummary.tna.toFixed(1).replace(".", ",")}% TNA`
-                      : "TNA"}{" "}
+                      : "TNA"}
+                    {referenceTna30d && referenceTna30d > 0 ? (
+                      <span className="text-muted font-medium">
+                        {" "}
+                        · 30d {referenceTna30d.toFixed(1).replace(".", ",")}%
+                      </span>
+                    ) : null}{" "}
                     · {yieldSummary.providerLabel}
                   </div>
                 </>
@@ -729,8 +741,8 @@ export function WalletDetailView({
             </div>
             <div className="text-[11px] text-muted">
               {pendingYieldDays.length === 1
-                ? "Pendiente de confirmar"
-                : `${pendingYieldDays.length} días pendientes de confirmar`}
+                ? `Pendiente de confirmar${pendingYieldDays[0].includedDates.length > 1 ? ` · ${pendingYieldDays[0].includedDates.length} días acumulados` : ""}`
+                : `${pendingYieldDays.length} días pendientes de confirmar${pendingYieldDays[0].includedDates.length > 1 ? ` · ${pendingYieldDays[0].includedDates.length} días acumulados` : ""}`}
             </div>
           </div>
           <button
@@ -848,6 +860,9 @@ export function WalletDetailView({
                               <div className="text-[11px] text-muted truncate tabular-nums">
                                 Base {formatCurrency(item.baseBalanceArs)} ·{" "}
                                 {item.tna.toFixed(1).replace(".", ",")}% TNA
+                                {item.includedDates.length > 1
+                                  ? ` · ${item.includedDates.length} días acumulados`
+                                  : ""}
                               </div>
                             </div>
                             <div className="text-right shrink-0">
@@ -1352,7 +1367,7 @@ export function WalletDetailView({
         title="Omitir rendimiento de este día"
         description={
           skippingYieldDay
-            ? `Se omitirá el rendimiento estimado de "${skippingYieldDay.walletName}" del ${formatDate(skippingYieldDay.yieldDate)} (${formatCurrency(skippingYieldDay.estimatedAmountArs)}) sin crear ningún ingreso.`
+            ? `Se omitirá el rendimiento estimado de "${skippingYieldDay.walletName}" del ${formatDate(skippingYieldDay.yieldDate)}${skippingYieldDay.includedDates.length > 1 ? ` (${skippingYieldDay.includedDates.length} días acumulados)` : ""} (${formatCurrency(skippingYieldDay.estimatedAmountArs)}) sin crear ningún ingreso.`
             : ""
         }
         confirmLabel="Omitir día"
@@ -1367,6 +1382,7 @@ export function WalletDetailView({
               yieldDate: skippingYieldDay.yieldDate,
               estimatedAmount: skippingYieldDay.estimatedAmountArs,
               tnaApplied: skippingYieldDay.tna,
+              includedDates: skippingYieldDay.includedDates,
             });
             if (res.error) setActionError(res.error);
             setSkippingYieldDay(null);

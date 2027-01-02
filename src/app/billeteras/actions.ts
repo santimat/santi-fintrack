@@ -5,7 +5,12 @@ import { normalizeHexColor } from "@/lib/constants";
 import { getTodayArgentinaIsoDate } from "@/lib/format";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { mapReserveRow, mapTransactionRow, mapWalletRow } from "@/lib/transactions";
+import {
+  getTodayArgentinaTime,
+  mapReserveRow,
+  mapTransactionRow,
+  mapWalletRow,
+} from "@/lib/transactions";
 import {
   computeLedgerState,
   parseCurrency,
@@ -47,15 +52,27 @@ function parseYieldConfig(formData: FormData):
         yield_mode: WalletYieldMode;
         yield_provider: string | null;
         yield_tna: number | null;
+        yield_credit_reserves: boolean;
       };
     } {
   const yieldMode = parseWalletYieldMode(String(formData.get("yield_mode") ?? "none"));
   if (yieldMode === "none") {
     return {
       error: null,
-      data: { yield_mode: "none", yield_provider: null, yield_tna: null },
+      data: {
+        yield_mode: "none",
+        yield_provider: null,
+        yield_tna: null,
+        yield_credit_reserves: false,
+      },
     };
   }
+
+  const creditReservesValues = formData.getAll("yield_credit_reserves");
+  const yieldCreditReserves = creditReservesValues.some((entry) => {
+    const val = String(entry).trim().toLowerCase();
+    return val === "true" || val === "on" || val === "1";
+  });
 
   if (yieldMode === "synced") {
     const provider = String(formData.get("yield_provider") ?? "").trim();
@@ -66,7 +83,12 @@ function parseYieldConfig(formData: FormData):
     }
     return {
       error: null,
-      data: { yield_mode: "synced", yield_provider: provider, yield_tna: null },
+      data: {
+        yield_mode: "synced",
+        yield_provider: provider,
+        yield_tna: null,
+        yield_credit_reserves: yieldCreditReserves,
+      },
     };
   }
 
@@ -86,6 +108,7 @@ function parseYieldConfig(formData: FormData):
       yield_mode: "manual",
       yield_provider: null,
       yield_tna: Math.round(tna * 100) / 100,
+      yield_credit_reserves: yieldCreditReserves,
     },
   };
 }
@@ -433,6 +456,19 @@ export async function deleteWallet(
   return { error: null };
 }
 
+function normalizeYieldIncludedDates(
+  yieldDate: string,
+  includedDates?: string[]
+): string[] {
+  const unique = new Set<string>(
+    (includedDates && includedDates.length > 0 ? includedDates : [yieldDate]).filter(
+      (d) => /^\d{4}-\d{2}-\d{2}$/.test(d)
+    )
+  );
+  unique.add(yieldDate);
+  return Array.from(unique).sort();
+}
+
 export interface ConfirmWalletYieldDayInput {
   walletId: string;
   yieldDate: string;
@@ -440,6 +476,8 @@ export interface ConfirmWalletYieldDayInput {
   estimatedAmount: number;
   tnaApplied: number | null;
   note?: string | null;
+  includedDates?: string[];
+  pocketAllocations?: Array<{ reserveId: string | null; amount: number }>;
 }
 
 export async function confirmWalletYieldDay(
@@ -453,10 +491,28 @@ export async function confirmWalletYieldDay(
     return { error: "Datos de rendimiento inválidos." };
   }
 
-  const roundedAmount = Math.round(Number(input.amount) * 100) / 100;
+  const validAllocations = (input.pocketAllocations ?? [])
+    .map((item) => ({
+      reserveId: item.reserveId ? item.reserveId.trim() || null : null,
+      amount: Math.round(Number(item.amount) * 100) / 100,
+    }))
+    .filter((item) => Number.isFinite(item.amount) && item.amount > 0);
+
+  const hasPocketAllocations = validAllocations.length > 0;
+  const roundedAmount = hasPocketAllocations
+    ? Math.round(
+        validAllocations.reduce((sum, item) => sum + item.amount, 0) * 100
+      ) / 100
+    : Math.round(Number(input.amount) * 100) / 100;
+
   if (!Number.isFinite(roundedAmount) || roundedAmount <= 0) {
     return { error: "Ingresá un monto válido mayor a 0." };
   }
+
+  const datesToResolve = normalizeYieldIncludedDates(
+    input.yieldDate,
+    input.includedDates
+  );
 
   const supabase = await createClient();
   const {
@@ -467,39 +523,68 @@ export async function confirmWalletYieldDay(
     return { error: "Tu sesión venció. Volvé a iniciar sesión." };
   }
 
-  const { data: existingDay } = await supabase
+  const { data: existingDays } = await supabase
     .from("wallet_yield_days")
-    .select("id, status, transaction_id")
+    .select("id, status, transaction_id, yield_date")
     .eq("wallet_id", input.walletId)
-    .eq("yield_date", input.yieldDate)
-    .eq("user_id", user.id)
-    .maybeSingle();
+    .in("yield_date", datesToResolve)
+    .eq("user_id", user.id);
 
-  if (existingDay?.status === "confirmed" && existingDay.transaction_id) {
+  const alreadyConfirmed = (existingDays ?? []).some(
+    (day) => day.status === "confirmed" && Boolean(day.transaction_id)
+  );
+  if (alreadyConfirmed) {
     return { error: "El rendimiento de ese día ya fue confirmado." };
   }
 
   const cleanNote = input.note?.trim() || null;
+  const txTime = getTodayArgentinaTime();
+  const txName =
+    datesToResolve.length > 1 ? "Rendimiento acumulado" : "Rendimiento diario";
 
-  const { data: createdTx, error: txError } = await supabase
+  const txRowsToInsert = hasPocketAllocations
+    ? validAllocations.map((item) => ({
+        user_id: user.id,
+        type: "income" as const,
+        name: txName,
+        category: "Rendimientos",
+        currency: "ARS" as const,
+        amount: item.amount,
+        to_wallet_id: input.walletId,
+        to_reserve_id: item.reserveId,
+        transaction_date: input.yieldDate,
+        transaction_time: txTime,
+        note: cleanNote,
+      }))
+    : [
+        {
+          user_id: user.id,
+          type: "income" as const,
+          name: txName,
+          category: "Rendimientos",
+          currency: "ARS" as const,
+          amount: roundedAmount,
+          to_wallet_id: input.walletId,
+          to_reserve_id: null,
+          transaction_date: input.yieldDate,
+          transaction_time: txTime,
+          note: cleanNote,
+        },
+      ];
+
+  const { data: createdTxs, error: txError } = await supabase
     .from("transactions")
-    .insert({
-      user_id: user.id,
-      type: "income",
-      name: "Rendimiento diario",
-      category: "Rendimientos",
-      currency: "ARS",
-      amount: roundedAmount,
-      to_wallet_id: input.walletId,
-      transaction_date: input.yieldDate,
-      note: cleanNote,
-    })
-    .select("id")
-    .single();
+    .insert(txRowsToInsert)
+    .select("id, to_reserve_id");
 
-  if (txError || !createdTx) {
+  if (txError || !createdTxs || createdTxs.length === 0) {
     return { error: "No se pudo registrar el ingreso de rendimiento." };
   }
+
+  const createdTxIds = createdTxs.map((tx) => String(tx.id));
+  const primaryTx =
+    createdTxs.find((tx) => tx.to_reserve_id === null) ?? createdTxs[0];
+  const primaryTxId = String(primaryTx.id);
 
   const estimatedAmount = Number.isFinite(input.estimatedAmount)
     ? Math.round(input.estimatedAmount * 100) / 100
@@ -509,26 +594,28 @@ export async function confirmWalletYieldDay(
       ? Math.round(input.tnaApplied * 100) / 100
       : null;
 
-  const { error: dayError } = await supabase.from("wallet_yield_days").upsert(
-    {
-      user_id: user.id,
-      wallet_id: input.walletId,
-      yield_date: input.yieldDate,
-      status: "confirmed",
-      estimated_amount: estimatedAmount,
-      confirmed_amount: roundedAmount,
-      tna_applied: tnaApplied,
-      transaction_id: createdTx.id,
-      resolved_at: new Date().toISOString(),
-    },
-    { onConflict: "wallet_id,yield_date" }
-  );
+  const resolvedAt = new Date().toISOString();
+  const dayRowsToUpsert = datesToResolve.map((dateIso) => ({
+    user_id: user.id,
+    wallet_id: input.walletId,
+    yield_date: dateIso,
+    status: "confirmed" as const,
+    estimated_amount: dateIso === input.yieldDate ? estimatedAmount : null,
+    confirmed_amount: dateIso === input.yieldDate ? roundedAmount : null,
+    tna_applied: tnaApplied,
+    transaction_id: primaryTxId,
+    resolved_at: resolvedAt,
+  }));
+
+  const { error: dayError } = await supabase
+    .from("wallet_yield_days")
+    .upsert(dayRowsToUpsert, { onConflict: "wallet_id,yield_date" });
 
   if (dayError) {
     await supabase
       .from("transactions")
       .delete()
-      .eq("id", createdTx.id)
+      .in("id", createdTxIds)
       .eq("user_id", user.id);
     return {
       error:
@@ -537,6 +624,9 @@ export async function confirmWalletYieldDay(
   }
 
   revalidateAllMoneyPaths();
+  revalidatePath("/billeteras");
+  revalidatePath(`/billeteras/${input.walletId}`);
+  revalidatePath("/reservas");
   return { error: null };
 }
 
@@ -545,6 +635,7 @@ export interface SkipWalletYieldDayInput {
   yieldDate: string;
   estimatedAmount: number;
   tnaApplied: number | null;
+  includedDates?: string[];
 }
 
 export async function skipWalletYieldDay(
@@ -558,6 +649,11 @@ export async function skipWalletYieldDay(
     return { error: "Datos de rendimiento inválidos." };
   }
 
+  const datesToSkip = normalizeYieldIncludedDates(
+    input.yieldDate,
+    input.includedDates
+  );
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -575,25 +671,30 @@ export async function skipWalletYieldDay(
       ? Math.round(input.tnaApplied * 100) / 100
       : null;
 
-  const { error } = await supabase.from("wallet_yield_days").upsert(
-    {
-      user_id: user.id,
-      wallet_id: input.walletId,
-      yield_date: input.yieldDate,
-      status: "skipped",
-      estimated_amount: estimatedAmount,
-      confirmed_amount: null,
-      tna_applied: tnaApplied,
-      transaction_id: null,
-      resolved_at: new Date().toISOString(),
-    },
-    { onConflict: "wallet_id,yield_date" }
-  );
+  const resolvedAt = new Date().toISOString();
+  const skipRows = datesToSkip.map((dateIso) => ({
+    user_id: user.id,
+    wallet_id: input.walletId,
+    yield_date: dateIso,
+    status: "skipped" as const,
+    estimated_amount: dateIso === input.yieldDate ? estimatedAmount : null,
+    confirmed_amount: null,
+    tna_applied: tnaApplied,
+    transaction_id: null,
+    resolved_at: resolvedAt,
+  }));
+
+  const { error } = await supabase
+    .from("wallet_yield_days")
+    .upsert(skipRows, { onConflict: "wallet_id,yield_date" });
 
   if (error) {
     return { error: "No se pudo omitir el rendimiento de ese día." };
   }
 
   revalidateAllMoneyPaths();
+  revalidatePath("/billeteras");
+  revalidatePath(`/billeteras/${input.walletId}`);
+  revalidatePath("/reservas");
   return { error: null };
 }

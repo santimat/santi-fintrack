@@ -9,6 +9,7 @@ import {
   mapTransactionCategoryRow,
   mapTransactionRow,
   mapWalletRow,
+  normalizeTransactionTime,
   parseCategoryIconName,
   type CategoryIconName,
   type TransactionCategory,
@@ -102,6 +103,7 @@ interface ValidatedTransactionPayload {
   to_wallet_id: string | null;
   to_reserve_id: string | null;
   transaction_date: string;
+  transaction_time?: string | null;
   note: string | null;
 }
 
@@ -119,6 +121,18 @@ async function validateAndBuildTransaction(
   const currency = parseCurrency(String(formData.get("currency") ?? "ARS"));
   const amount = parsePositiveNumber(formData.get("amount"));
   const transactionDate = String(formData.get("transaction_date") ?? "").trim();
+  const hasTransactionTime = formData.has("transaction_time");
+  const transactionTime = hasTransactionTime
+    ? normalizeTransactionTime(
+        formData.get("transaction_time")
+          ? String(formData.get("transaction_time"))
+          : null
+      )
+    : null;
+  const timeField =
+    excludeTxId && !hasTransactionTime
+      ? {}
+      : { transaction_time: transactionTime };
   const note = String(formData.get("note") ?? "").trim() || null;
 
   const fromWalletId = String(formData.get("from_wallet_id") ?? "").trim() || null;
@@ -158,6 +172,7 @@ async function validateAndBuildTransaction(
         to_wallet_id: toWalletId,
         to_reserve_id: toReserveId,
         transaction_date: transactionDate,
+        ...timeField,
         note,
       },
     };
@@ -200,6 +215,7 @@ async function validateAndBuildTransaction(
         to_wallet_id: null,
         to_reserve_id: null,
         transaction_date: transactionDate,
+        ...timeField,
         note,
       },
     };
@@ -250,6 +266,7 @@ async function validateAndBuildTransaction(
         to_wallet_id: toWalletId,
         to_reserve_id: toReserveId,
         transaction_date: transactionDate,
+        ...timeField,
         note,
       },
     };
@@ -304,6 +321,7 @@ async function validateAndBuildTransaction(
         to_wallet_id: toWalletId,
         to_reserve_id: toReserveId,
         transaction_date: transactionDate,
+        ...timeField,
         note,
       },
     };

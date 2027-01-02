@@ -22,6 +22,7 @@ import {
   formatUsd,
   parseArsInput,
 } from "@/lib/format";
+import { getTodayArgentinaTime } from "@/lib/transactions";
 import {
   makePositionKey,
   type Currency,
@@ -115,6 +116,7 @@ export function TransferModal({
   );
   const [name, setName] = useState(prefill?.name ?? "");
   const [date, setDate] = useState(defaultDate);
+  const [time, setTime] = useState(() => getTodayArgentinaTime());
   const [pickerOpen, setPickerOpen] = useState<"from" | "to" | null>(null);
   const [swapCount, setSwapCount] = useState(0);
 
@@ -544,8 +546,8 @@ export function TransferModal({
           </div>
         ) : null}
 
-        {/* Descripción + Fecha */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* Descripción + Fecha + Hora */}
+        <div className="space-y-3">
           <div className="space-y-1.5">
             <label
               htmlFor="transfer-name"
@@ -569,20 +571,39 @@ export function TransferModal({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="transfer-date"
-              className="block text-xs font-semibold text-foreground"
-            >
-              Fecha
-            </label>
-            <DatePicker
-              id="transfer-date"
-              name="transaction_date"
-              required
-              value={date}
-              onChange={setDate}
-            />
+          <div className="grid grid-cols-[1fr_118px] items-end gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <label
+                htmlFor="transfer-date"
+                className="block text-xs font-semibold text-foreground"
+              >
+                Fecha
+              </label>
+              <DatePicker
+                id="transfer-date"
+                name="transaction_date"
+                required
+                value={date}
+                onChange={setDate}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="transfer-time"
+                className="block text-xs font-semibold text-foreground"
+              >
+                Hora
+              </label>
+              <input
+                id="transfer-time"
+                name="transaction_time"
+                type="time"
+                value={time}
+                onChange={(e) => setTime(e.target.value)}
+                className="w-full h-11 px-3 rounded-[14px] bg-surface/80 border border-border shadow-[0_4px_12px_rgba(54,44,38,0.06),inset_0_1px_0_var(--glass-inset)] font-mono text-sm tabular-nums text-foreground focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
+              />
+            </div>
           </div>
         </div>
       </form>

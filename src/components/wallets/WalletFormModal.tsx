@@ -103,6 +103,9 @@ export function WalletFormModal({
   const [yieldTna, setYieldTna] = useState(
     editingWallet?.yield_tna ? String(editingWallet.yield_tna) : ""
   );
+  const [yieldCreditReserves, setYieldCreditReserves] = useState<boolean>(
+    editingWallet ? Boolean(editingWallet.yield_credit_reserves) : true
+  );
   const [providerMenuOpen, setProviderMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -149,6 +152,9 @@ export function WalletFormModal({
     if (preset.yieldProvider && YIELD_PROVIDERS_BY_ID.has(preset.yieldProvider)) {
       setYieldMode("synced");
       setYieldProvider(preset.yieldProvider);
+      if (preset.yieldProvider === "mercado_pago") {
+        setYieldCreditReserves(true);
+      }
     } else {
       setYieldMode("none");
     }
@@ -214,6 +220,11 @@ export function WalletFormModal({
           type="hidden"
           name="yield_provider"
           value={yieldMode === "synced" ? yieldProvider : ""}
+        />
+        <input
+          type="hidden"
+          name="yield_credit_reserves"
+          value={yieldMode !== "none" && yieldCreditReserves ? "true" : "false"}
         />
 
         {state.status === "error" && state.message ? (
@@ -606,6 +617,9 @@ export function WalletFormModal({
                         aria-selected={isSelected}
                         onClick={() => {
                           setYieldProvider(p.id);
+                          if (p.id === "mercado_pago") {
+                            setYieldCreditReserves(true);
+                          }
                           setProviderMenuOpen(false);
                         }}
                         className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[10px] text-left text-[12px] transition-colors cursor-pointer ${
@@ -675,6 +689,41 @@ export function WalletFormModal({
                   %
                 </span>
               </div>
+            </div>
+          ) : null}
+
+          {yieldMode !== "none" ? (
+            <div className="pt-2 border-t border-border/60">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={yieldCreditReserves}
+                onClick={() => setYieldCreditReserves((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-3 rounded-[13px] bg-glass-strong border border-glass-border px-3 py-2.5 text-left shadow-[0_2px_8px_rgba(54,44,38,0.04),inset_0_1px_0_var(--glass-inset)] hover:bg-surface transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-income/40"
+              >
+                <span className="min-w-0">
+                  <span className="block text-[12px] font-semibold text-foreground leading-tight">
+                    Acreditar rendimiento en cada reserva
+                  </span>
+                  <span className="block text-[11px] text-muted leading-snug mt-0.5">
+                    Cada reserva en ARS de esta billetera recibe su rendimiento propio (como en Mercado Pago).
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-[24px] w-[42px] shrink-0 items-center rounded-full border p-[2px] transition-colors duration-200 ${
+                    yieldCreditReserves
+                      ? "bg-income border-[rgba(20,76,48,0.28)] shadow-[inset_0_1px_2px_rgba(20,76,48,0.25)]"
+                      : "bg-pill border-border/90 shadow-[inset_0_1px_2px_rgba(54,44,38,0.12)]"
+                  }`}
+                >
+                  <span
+                    className={`h-[18px] w-[18px] rounded-full bg-surface shadow-[0_1px_3px_rgba(54,44,38,0.22)] transition-transform duration-200 ${
+                      yieldCreditReserves ? "translate-x-[18px]" : "translate-x-0"
+                    }`}
+                  />
+                </span>
+              </button>
             </div>
           ) : null}
         </div>

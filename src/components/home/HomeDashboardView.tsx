@@ -47,7 +47,6 @@ import {
   type TransferPrefill,
 } from "@/components/transactions/TransferModal";
 import {
-  FilterPill,
   GlassButton,
   PaginationBar,
   PendingActionRow,
@@ -175,7 +174,7 @@ export function HomeDashboardView({
   todayIso,
   usdRate,
 }: HomeDashboardViewProps) {
-  const [period, setPeriod] = useState<PeriodScope>("month");
+  const [period, setPeriod] = useState<PeriodScope>("all");
   const [txFilter, setTxFilter] = useState<TxFilterTab>("all");
   const [txSort, setTxSort] = useState<TransactionSort>("date_desc");
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
@@ -242,9 +241,10 @@ export function HomeDashboardView({
         transactions,
         walletYieldDays,
         yieldRates,
-        todayIso
+        todayIso,
+        reserves
       ),
-    [wallets, transactions, walletYieldDays, yieldRates, todayIso]
+    [wallets, transactions, walletYieldDays, yieldRates, todayIso, reserves]
   );
 
   const totalPendingCount =
@@ -573,8 +573,8 @@ export function HomeDashboardView({
           value={period}
           onChange={setPeriod}
           options={[
-            { value: "month", label: "Este mes" },
             { value: "all", label: "Histórico" },
+            { value: "month", label: "Este mes" },
           ]}
         />
       </div>
@@ -805,7 +805,7 @@ export function HomeDashboardView({
                       ? "Ayer"
                       : `Hace ${item.daysAgo}d`
                 }
-                meta={`${item.tna.toFixed(1)}% TNA · Base ${formatCurrency(item.baseBalanceArs)} · ${formatDate(item.yieldDate)}`}
+                meta={`${item.tna.toFixed(1)}% TNA · Base ${formatCurrency(item.baseBalanceArs)} · ${formatDate(item.yieldDate)}${item.includedDates.length > 1 ? ` · ${item.includedDates.length} días acumulados` : ""}`}
                 amount={`+${formatCurrency(item.estimatedAmountArs)}`}
                 loading={isPending}
                 onSkip={() => setSkippingYieldDay(item)}
@@ -985,7 +985,8 @@ export function HomeDashboardView({
                 transactions,
                 yieldRates,
                 todayIso,
-                walletYieldDays
+                walletYieldDays,
+                reserves
               );
               const showUsdPrimary = !w.hasArsActivity && w.hasUsdActivity;
               const kindSubtitle =
@@ -1207,28 +1208,24 @@ export function HomeDashboardView({
           </div>
         </div>
 
-        {/* Filtros por tipo (FilterPill Liquid Glass) */}
-        <div className="flex items-center gap-2 overflow-x-auto sm:overflow-visible sm:flex-wrap no-scrollbar -mt-4 mb-0 py-4 -mx-4 px-4">
-          {(
-            [
-              { id: "all", label: "Todas" },
-              { id: "expense", label: "Gastos" },
-              { id: "income", label: "Ingresos" },
-              { id: "transfer", label: "Transferencias" },
-              { id: "exchange", label: "Cambios" },
-            ] as const
-          ).map((tab) => (
-            <FilterPill
-              key={tab.id}
-              active={txFilter === tab.id}
-              label={tab.label}
-              onClick={() => {
-                setTxFilter(tab.id);
-                setTxPage(1);
-              }}
-              className="shrink-0"
-            />
-          ))}
+        {/* Filtros por tipo (SegmentedControl Liquid Glass) */}
+        <div className="max-w-full overflow-x-auto scrollbar-none -mx-4 px-4 py-1 sm:mx-0 sm:px-0">
+          <SegmentedControl
+            ariaLabel="Filtrar transacciones por tipo"
+            value={txFilter}
+            onChange={(next) => {
+              setTxFilter(next);
+              setTxPage(1);
+            }}
+            className="whitespace-nowrap"
+            options={[
+              { value: "all", label: "Todas" },
+              { value: "expense", label: "Gastos" },
+              { value: "income", label: "Ingresos" },
+              { value: "transfer", label: "Transferencias" },
+              { value: "exchange", label: "Cambios" },
+            ]}
+          />
         </div>
 
         {historyError ? (
@@ -1426,7 +1423,7 @@ export function HomeDashboardView({
         title="Omitir rendimiento de este día"
         description={
           skippingYieldDay
-            ? `Se omitirá el rendimiento estimado de "${skippingYieldDay.walletName}" del ${formatDate(skippingYieldDay.yieldDate)} (${formatCurrency(skippingYieldDay.estimatedAmountArs)}) sin crear ningún ingreso.`
+            ? `Se omitirá el rendimiento estimado de "${skippingYieldDay.walletName}" del ${formatDate(skippingYieldDay.yieldDate)}${skippingYieldDay.includedDates.length > 1 ? ` (${skippingYieldDay.includedDates.length} días acumulados)` : ""} (${formatCurrency(skippingYieldDay.estimatedAmountArs)}) sin crear ningún ingreso.`
             : ""
         }
         confirmLabel="Omitir día"
@@ -1440,6 +1437,7 @@ export function HomeDashboardView({
               yieldDate: skippingYieldDay.yieldDate,
               estimatedAmount: skippingYieldDay.estimatedAmountArs,
               tnaApplied: skippingYieldDay.tna,
+              includedDates: skippingYieldDay.includedDates,
             });
             setSkippingYieldDay(null);
           });
