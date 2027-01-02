@@ -480,7 +480,15 @@ export function TransactionFormModal({
 
   const normalizedCat = normalizeKey(category);
 
-  const title = isEditing ? "Editar transacción" : "Nueva transacción";
+  const title = isEditing
+    ? "Editar transacción"
+    : type === "expense"
+      ? "Nuevo gasto"
+      : type === "income"
+        ? "Nuevo ingreso"
+        : type === "transfer"
+          ? "Nueva transferencia"
+          : "Cambio de moneda";
   const description = isEditing
     ? "Actualizá los datos del movimiento en tus billeteras"
     : type === "expense"
@@ -585,49 +593,51 @@ export function TransactionFormModal({
           <input type="hidden" name="type" value={type} />
           <input type="hidden" name="currency" value={currency} />
 
-          {/* Selector de tipo (pill segmented Liquid Glass) */}
+          {/* Selector de tipo (solo desktop; en mobile se elige desde el menú del botón +) */}
           {!isEditing ? (
-            <SegmentedControl
-              fullWidth
-              ariaLabel="Tipo de transacción"
-              value={type}
-              onChange={(nextType) => {
-                setType(nextType);
-                setOpenPicker(null);
-                if (nextType === "income" || nextType === "expense") {
-                  setCategory("");
-                }
-              }}
-              options={TABS.map((tab) => {
-                const active = type === tab.id;
-                return {
-                  value: tab.id,
-                  label: tab.label,
-                  icon:
-                    tab.id === "expense" ? (
-                      <ArrowUpRight
-                        className={`h-3.5 w-3.5 shrink-0 ${active ? "text-brand-red" : ""}`}
-                        strokeWidth={2.2}
-                      />
-                    ) : tab.id === "income" ? (
-                      <ArrowDownLeft
-                        className={`h-3.5 w-3.5 shrink-0 ${active ? "text-income" : ""}`}
-                        strokeWidth={2.2}
-                      />
-                    ) : tab.id === "transfer" ? (
-                      <ArrowLeftRight
-                        className="h-3.5 w-3.5 shrink-0"
-                        strokeWidth={2}
-                      />
-                    ) : (
-                      <RefreshCw
-                        className="h-3.5 w-3.5 shrink-0"
-                        strokeWidth={2}
-                      />
-                    ),
-                };
-              })}
-            />
+            <div className="hidden min-[960px]:block">
+              <SegmentedControl
+                fullWidth
+                ariaLabel="Tipo de transacción"
+                value={type}
+                onChange={(nextType) => {
+                  setType(nextType);
+                  setOpenPicker(null);
+                  if (nextType === "income" || nextType === "expense") {
+                    setCategory("");
+                  }
+                }}
+                options={TABS.map((tab) => {
+                  const active = type === tab.id;
+                  return {
+                    value: tab.id,
+                    label: tab.label,
+                    icon:
+                      tab.id === "expense" ? (
+                        <ArrowUpRight
+                          className={`h-3.5 w-3.5 shrink-0 ${active ? "text-brand-red" : ""}`}
+                          strokeWidth={2.2}
+                        />
+                      ) : tab.id === "income" ? (
+                        <ArrowDownLeft
+                          className={`h-3.5 w-3.5 shrink-0 ${active ? "text-income" : ""}`}
+                          strokeWidth={2.2}
+                        />
+                      ) : tab.id === "transfer" ? (
+                        <ArrowLeftRight
+                          className="h-3.5 w-3.5 shrink-0"
+                          strokeWidth={2}
+                        />
+                      ) : (
+                        <RefreshCw
+                          className="h-3.5 w-3.5 shrink-0"
+                          strokeWidth={2}
+                        />
+                      ),
+                  };
+                })}
+              />
+            </div>
           ) : null}
 
           {state.status === "error" && state.message ? (

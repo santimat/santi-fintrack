@@ -26,6 +26,8 @@ export interface MobileMenuItem {
   icon: LucideIcon;
   tone: "income" | "expense" | "neutral" | "warning";
   dividerBefore?: boolean;
+  /** Solo se muestra en el menú móvil en pantallas muy angostas (< 375px) donde se oculta del dock */
+  narrowOnly?: boolean;
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -96,6 +98,14 @@ export const MOBILE_DOCK_ITEMS: NavItem[] = NAV_ITEMS.filter((item) =>
 
 /** Secciones desplegadas en el menú Liquid Glass móvil (Doop `YmTqVoWyiI`) */
 export const MOBILE_MENU_ITEMS: MobileMenuItem[] = [
+  {
+    href: "/cuotas",
+    label: "Cuotas",
+    description: "Compras en cuotas y vencimientos",
+    icon: Layers,
+    tone: "warning",
+    narrowOnly: true,
+  },
   {
     href: "/deudas",
     label: "Deudas personales",

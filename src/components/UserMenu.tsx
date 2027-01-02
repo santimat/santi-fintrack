@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
-  CalendarClock,
   ChevronsUpDown,
   Inbox,
   LogOut,
@@ -113,7 +112,7 @@ export function UserMenu({ user, variant, collapsed }: UserMenuProps) {
   return (
     <div
       ref={containerRef}
-      className={`relative ${isSidebarVariant ? "w-full" : ""}`}
+      className={`relative ${isSidebarVariant ? "w-full" : "flex items-center"}`}
     >
       {isSidebarVariant ? (
         <button
@@ -164,7 +163,7 @@ export function UserMenu({ user, variant, collapsed }: UserMenuProps) {
           aria-expanded={open}
           aria-haspopup="menu"
           aria-label="Menú de cuenta"
-          className="inline-flex items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red active:scale-95 transition-transform cursor-pointer"
+          className="flex items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red active:scale-95 transition-transform cursor-pointer"
         >
           <UserAvatar user={user} size={36} glass />
         </button>
@@ -188,15 +187,6 @@ export function UserMenu({ user, variant, collapsed }: UserMenuProps) {
 
           <div className="p-1.5 space-y-0.5">
             <Link
-              href="/ingresos-programados"
-              role="menuitem"
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-[14px] text-[13px] font-medium text-foreground hover:bg-pill/70 transition-colors"
-            >
-              <CalendarClock className="h-4 w-4 text-muted shrink-0" />
-              <span>Ingresos programados</span>
-            </Link>
-            <Link
               href="/importar"
               role="menuitem"
               onClick={() => setOpen(false)}
@@ -204,15 +194,6 @@ export function UserMenu({ user, variant, collapsed }: UserMenuProps) {
             >
               <Upload className="h-4 w-4 text-muted shrink-0" />
               <span>Importar CSV</span>
-            </Link>
-            <Link
-              href="/configuraciones"
-              role="menuitem"
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-[14px] text-[13px] font-medium text-foreground hover:bg-pill/70 transition-colors"
-            >
-              <Settings className="h-4 w-4 text-muted shrink-0" />
-              <span>Configuraciones</span>
             </Link>
             <button
               type="button"
@@ -237,6 +218,15 @@ export function UserMenu({ user, variant, collapsed }: UserMenuProps) {
                 <span>Bandeja de feedback</span>
               </Link>
             ) : null}
+            <Link
+              href="/configuraciones"
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 px-3 py-2 rounded-[14px] text-[13px] font-medium text-foreground hover:bg-pill/70 transition-colors"
+            >
+              <Settings className="h-4 w-4 text-muted shrink-0" />
+              <span>Configuraciones</span>
+            </Link>
           </div>
 
           <div className="p-1.5 border-t border-[var(--glass-divider)]">

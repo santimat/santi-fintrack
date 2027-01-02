@@ -603,32 +603,44 @@ export function PersonalDebtsView({
           </div>
         </div>
 
-        {/* Sub-grid for mobile 2-col */}
-        <div className="grid grid-cols-2 lg:contents gap-2.5">
+        {/* Sub-grid for mobile 1-col rows */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:contents gap-2.5">
           {/* A cobrar */}
-          <div className="glass-well rounded-[var(--radius-md)] p-3 sm:p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted truncate">
-                <span className="hidden sm:inline">Me deben (A cobrar)</span>
-                <span className="sm:hidden">A cobrar</span>
+          <div className="glass-well rounded-[var(--radius-md)] px-3.5 py-3 sm:p-4 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 min-w-0">
+            <div className="flex items-center sm:justify-between gap-2.5 min-w-0">
+              <span className="w-8 h-8 sm:order-2 rounded-full bg-income-soft text-income inline-flex items-center justify-center shrink-0">
+                <ArrowDownLeft className="h-4 w-4" strokeWidth={2.2} />
               </span>
-              <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-income-soft text-income inline-flex items-center justify-center shrink-0">
-                <ArrowDownLeft
-                  className="h-3.5 w-3.5 sm:h-4 sm:w-4"
-                  strokeWidth={2.2}
-                />
-              </span>
+              <div className="min-w-0 sm:order-1">
+                <span className="block text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted truncate">
+                  <span className="hidden sm:inline">Me deben (A cobrar)</span>
+                  <span className="sm:hidden">A cobrar</span>
+                </span>
+                <p className="sm:hidden text-[11px] text-muted leading-tight mt-0.5 truncate">
+                  {activeStats.receivableActive}{" "}
+                  {activeStats.receivableActive === 1 ? "activa" : "activas"}
+                  {activeStats.receivableOverdue > 0 ? (
+                    <span className="text-brand-red font-semibold">
+                      {" "}
+                      · {activeStats.receivableOverdue}{" "}
+                      {activeStats.receivableOverdue === 1
+                        ? "vencida"
+                        : "vencidas"}
+                    </span>
+                  ) : null}
+                </p>
+              </div>
             </div>
-            <div className="my-2 sm:my-3">
-              <div className="font-mono text-[18px] sm:text-[26px] font-bold tracking-[-0.03em] text-income tabular-nums">
+            <div className="sm:my-3 min-w-0 text-right sm:text-left shrink-0 sm:shrink">
+              <div className="font-mono text-[18px] sm:text-[26px] font-bold tracking-[-0.03em] text-income tabular-nums whitespace-nowrap sm:truncate">
                 {formatCurrency(summary.receivableArs)}
               </div>
               {summary.receivableUsd > 0 ? (
-                <p className="font-mono text-xs font-semibold text-income tabular-nums mt-0.5">
+                <p className="font-mono text-[11px] sm:text-xs font-semibold text-income tabular-nums mt-0.5">
                   + {formatUsd(summary.receivableUsd)}
                 </p>
               ) : null}
-              <p className="mt-1 text-[11px] sm:text-[12px] text-muted">
+              <p className="hidden sm:block mt-1 text-[12px] text-muted">
                 {activeStats.receivableActive}{" "}
                 {activeStats.receivableActive === 1 ? "activa" : "activas"}
                 {activeStats.receivableOverdue > 0 ? (
@@ -648,29 +660,41 @@ export function PersonalDebtsView({
           </div>
 
           {/* A pagar */}
-          <div className="glass-well rounded-[var(--radius-md)] p-3 sm:p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted truncate">
-                <span className="hidden sm:inline">Debo (A pagar)</span>
-                <span className="sm:hidden">A pagar</span>
+          <div className="glass-well rounded-[var(--radius-md)] px-3.5 py-3 sm:p-4 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 min-w-0">
+            <div className="flex items-center sm:justify-between gap-2.5 min-w-0">
+              <span className="w-8 h-8 sm:order-2 rounded-full bg-brand-red-soft text-brand-red inline-flex items-center justify-center shrink-0">
+                <ArrowUpRight className="h-4 w-4" strokeWidth={2.2} />
               </span>
-              <span className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-brand-red-soft text-brand-red inline-flex items-center justify-center shrink-0">
-                <ArrowUpRight
-                  className="h-3.5 w-3.5 sm:h-4 sm:w-4"
-                  strokeWidth={2.2}
-                />
-              </span>
+              <div className="min-w-0 sm:order-1">
+                <span className="block text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted truncate">
+                  <span className="hidden sm:inline">Debo (A pagar)</span>
+                  <span className="sm:hidden">A pagar</span>
+                </span>
+                <p className="sm:hidden text-[11px] text-muted leading-tight mt-0.5 truncate">
+                  {activeStats.payableActive}{" "}
+                  {activeStats.payableActive === 1 ? "activa" : "activas"}
+                  {activeStats.payableOverdue > 0 ? (
+                    <span className="text-brand-red font-semibold">
+                      {" "}
+                      · {activeStats.payableOverdue}{" "}
+                      {activeStats.payableOverdue === 1
+                        ? "vencida"
+                        : "vencidas"}
+                    </span>
+                  ) : null}
+                </p>
+              </div>
             </div>
-            <div className="my-2 sm:my-3">
-              <div className="font-mono text-[18px] sm:text-[26px] font-bold tracking-[-0.03em] text-brand-red tabular-nums">
+            <div className="sm:my-3 min-w-0 text-right sm:text-left shrink-0 sm:shrink">
+              <div className="font-mono text-[18px] sm:text-[26px] font-bold tracking-[-0.03em] text-brand-red tabular-nums whitespace-nowrap sm:truncate">
                 {formatCurrency(summary.payableArs)}
               </div>
               {summary.payableUsd > 0 ? (
-                <p className="font-mono text-xs font-semibold text-brand-red tabular-nums mt-0.5">
+                <p className="font-mono text-[11px] sm:text-xs font-semibold text-brand-red tabular-nums mt-0.5">
                   + {formatUsd(summary.payableUsd)}
                 </p>
               ) : null}
-              <p className="mt-1 text-[11px] sm:text-[12px] text-muted">
+              <p className="hidden sm:block mt-1 text-[12px] text-muted">
                 {activeStats.payableActive}{" "}
                 {activeStats.payableActive === 1 ? "activa" : "activas"}
                 {activeStats.payableOverdue > 0 ? (
@@ -699,7 +723,7 @@ export function PersonalDebtsView({
       {/* Filters, View Mode & Quick Person Chips */}
       <section aria-label="Filtros" className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="max-w-full overflow-x-auto scrollbar-none -my-1 py-1 -mx-2 px-2 sm:mx-0 sm:px-0">
+          <div className="max-w-full py-0.5">
             <SegmentedControl
               ariaLabel="Filtrar deudas personales"
               value={quickFilter}

@@ -350,26 +350,37 @@ export function ScheduledIncomesView({
           </div>
         </div>
 
-        {/* KPI Cards Row (2-col on mobile, separate grid items on desktop) */}
-        <div className="grid grid-cols-2 lg:contents gap-2.5">
+        {/* KPI Cards Row (1-col rows on mobile, 2-col on sm, separate grid items on lg+) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:contents gap-2.5">
           {/* Programados activos */}
-          <div className="glass-well rounded-[14px] sm:rounded-[var(--radius-md)] p-3 sm:p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] sm:text-[12px] font-semibold uppercase tracking-[0.05em] text-muted">
-                Programados activos
-              </span>
+          <div className="glass-well rounded-[14px] sm:rounded-[var(--radius-md)] px-3.5 py-3 sm:p-4 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 min-w-0">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <span className="block text-[10px] sm:text-[12px] font-semibold uppercase tracking-[0.05em] text-muted">
+                  Programados activos
+                </span>
+                <div className="sm:hidden mt-0.5 text-[11px] text-muted leading-tight truncate">
+                  {inactiveStates.length > 0
+                    ? `+ ${inactiveStates.length} ${
+                        inactiveStates.length === 1
+                          ? "pausado o fin."
+                          : "pausados o fin."
+                      }`
+                    : "Todos activos"}
+                </div>
+              </div>
               <span className="hidden sm:inline-flex h-8 w-8 rounded-full bg-income-soft text-income items-center justify-center shrink-0">
                 <CalendarClock className="h-4 w-4" strokeWidth={2.1} />
               </span>
             </div>
-            <div className="mt-1.5 sm:my-3">
-              <div className="font-mono text-[17px] sm:text-[28px] font-bold tracking-[-0.03em] leading-tight text-foreground tabular-nums">
+            <div className="sm:my-3 text-right sm:text-left shrink-0 sm:shrink min-w-0">
+              <div className="font-mono text-[18px] sm:text-[28px] font-bold tracking-[-0.03em] leading-tight text-foreground tabular-nums whitespace-nowrap sm:truncate">
                 {activeStates.length}
                 <span className="sm:hidden font-sans font-semibold text-[13px] ml-1">
                   {activeStates.length === 1 ? "activo" : "activos"}
                 </span>
               </div>
-              <div className="mt-0.5 text-[11px] sm:text-[12px] text-muted">
+              <div className="hidden sm:block mt-0.5 text-[12px] text-muted">
                 {inactiveStates.length > 0
                   ? `+ ${inactiveStates.length} ${
                       inactiveStates.length === 1
@@ -387,30 +398,34 @@ export function ScheduledIncomesView({
           </div>
 
           {/* Pendientes este mes */}
-          <div className="glass-well rounded-[14px] sm:rounded-[var(--radius-md)] p-3 sm:p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] sm:text-[12px] font-semibold uppercase tracking-[0.05em] text-muted">
-                Pendientes
-              </span>
+          <div className="glass-well rounded-[14px] sm:rounded-[var(--radius-md)] px-3.5 py-3 sm:p-4 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 min-w-0">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <span className="block text-[10px] sm:text-[12px] font-semibold uppercase tracking-[0.05em] text-muted">
+                  Pendientes
+                </span>
+                <div className="sm:hidden mt-0.5 text-[11px] text-muted leading-tight truncate">
+                  {pendingItems.length}{" "}
+                  {pendingItems.length === 1
+                    ? "por confirmar"
+                    : "por confirmar"}
+                </div>
+              </div>
               <span className="hidden sm:inline-flex h-8 w-8 rounded-full bg-warning-soft text-warning items-center justify-center shrink-0">
                 <Clock className="h-4 w-4" strokeWidth={2.1} />
               </span>
             </div>
-            <div className="mt-1.5 sm:my-3">
+            <div className="sm:my-3 text-right sm:text-left shrink-0 sm:shrink min-w-0">
               <div className="hidden sm:block font-mono text-[28px] font-bold tracking-[-0.03em] leading-tight text-warning tabular-nums">
                 {pendingItems.length}
               </div>
-              <div className="font-mono text-[17px] sm:text-[12px] font-bold sm:font-semibold text-warning tabular-nums sm:mt-0.5 truncate">
+              <div className="font-mono text-[18px] sm:text-[12px] font-bold sm:font-semibold text-warning tabular-nums sm:mt-0.5 whitespace-nowrap sm:truncate">
                 {summary.pendingArs > 0 || summary.pendingUsd === 0
                   ? `+${formatCurrency(summary.pendingArs)}`
                   : `+${formatUsd(summary.pendingUsd)}`}
                 {summary.pendingArs > 0 && summary.pendingUsd > 0
                   ? ` + ${formatUsd(summary.pendingUsd)}`
                   : ""}
-              </div>
-              <div className="mt-0.5 text-[11px] text-muted sm:hidden">
-                {pendingItems.length}{" "}
-                {pendingItems.length === 1 ? "por confirmar" : "por confirmar"}
               </div>
             </div>
             <div className="hidden sm:block text-[12px] text-muted">

@@ -56,11 +56,15 @@ export function GlassButton({
   children,
   ...props
 }: GlassButtonProps) {
+  const hasExplicitDisplay = /(^|\s)(hidden|flex|inline-flex|block|inline-block|grid)(\s|$)/.test(
+    className
+  );
+
   return (
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center rounded-full border font-semibold tracking-[-0.01em] whitespace-nowrap cursor-pointer transition-[transform,translate,scale,background-color,box-shadow,border-color,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-px active:scale-[0.97] disabled:opacity-55 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red/50 ${SIZE_CLASSES[size]} ${TONE_CLASSES[tone]} ${fullWidth ? "w-full" : ""} ${className}`}
+      className={`${hasExplicitDisplay ? "" : "inline-flex"} items-center justify-center rounded-full border font-semibold tracking-[-0.01em] whitespace-nowrap cursor-pointer transition-[transform,translate,scale,background-color,box-shadow,border-color,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-px active:scale-[0.97] disabled:opacity-55 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red/50 ${SIZE_CLASSES[size]} ${TONE_CLASSES[tone]} ${fullWidth ? "w-full" : ""} ${className}`}
       {...props}
     >
       {loading ? (

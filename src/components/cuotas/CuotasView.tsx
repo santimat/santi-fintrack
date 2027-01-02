@@ -655,64 +655,69 @@ export function CuotasView({
           </div>
         </div>
 
-        {/* Por mes & Límite mensual (2 cols on mobile, inline on desktop) */}
-        <div className="grid grid-cols-2 md:contents gap-2">
+        {/* Por mes & Límite mensual (1 col row on mobile, 2 cols on sm, inline on md+) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:contents gap-2">
           {/* Por mes */}
-          <div className="glass-well rounded-[14px] sm:rounded-[var(--radius-md)] p-[11px] sm:p-4 flex flex-col justify-between min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
-                Por mes
-              </span>
+          <div className="glass-well rounded-[14px] sm:rounded-[var(--radius-md)] px-3.5 py-3 sm:p-4 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 min-w-0">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <span className="block text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
+                  Por mes
+                </span>
+                <span className="sm:hidden block text-[11px] text-muted leading-tight mt-0.5 truncate">
+                  {summary.activePlansCount}{" "}
+                  {summary.activePlansCount === 1 ? "activa" : "activas"}
+                </span>
+              </div>
               <span className="hidden sm:inline-flex h-[30px] w-[30px] rounded-full bg-warning-soft text-warning items-center justify-center shrink-0">
                 <Layers className="h-[15px] w-[15px]" strokeWidth={2} />
               </span>
             </div>
 
-            <div className="mt-1.5 sm:my-2.5">
-              <div className="font-mono text-[18px] sm:text-[26px] font-bold tracking-[-0.03em] text-foreground tabular-nums truncate">
+            <div className="sm:my-2.5 text-right sm:text-left shrink-0 sm:shrink min-w-0">
+              <div className="font-mono text-[18px] sm:text-[26px] font-bold tracking-[-0.03em] text-foreground tabular-nums whitespace-nowrap sm:truncate">
                 {formatCurrency(summary.totalMonthlyEstimatedArs)}
               </div>
             </div>
 
-            <div className="text-[11px] sm:text-[12px] text-muted truncate">
-              <span className="sm:hidden">
-                {summary.activePlansCount}{" "}
-                {summary.activePlansCount === 1 ? "activa" : "activas"}
-              </span>
-              <span className="hidden sm:inline">
-                {nextUpcomingDate ? (
-                  <>
-                    Próximo vto.:{" "}
-                    <strong className="text-warning font-semibold">
-                      {formatShortDateEs(nextUpcomingDate)}
-                    </strong>
-                  </>
-                ) : (
-                  <>
-                    {summary.activePlansCount}{" "}
-                    {summary.activePlansCount === 1
-                      ? "compra activa"
-                      : "compras activas"}
-                  </>
-                )}
-              </span>
+            <div className="hidden sm:block text-[12px] text-muted truncate">
+              {nextUpcomingDate ? (
+                <>
+                  Próximo vto.:{" "}
+                  <strong className="text-warning font-semibold">
+                    {formatShortDateEs(nextUpcomingDate)}
+                  </strong>
+                </>
+              ) : (
+                <>
+                  {summary.activePlansCount}{" "}
+                  {summary.activePlansCount === 1
+                    ? "compra activa"
+                    : "compras activas"}
+                </>
+              )}
             </div>
           </div>
 
           {/* Límite mensual */}
-          <div className="glass-well rounded-[14px] sm:rounded-[var(--radius-md)] p-[11px] sm:p-4 flex flex-col justify-between min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted truncate">
-                <span className="sm:hidden">Límite</span>
-                <span className="hidden sm:inline">Límite mensual</span>
-              </span>
-              {settings.monthly_limit ? (
-                <span
-                  className={`sm:hidden font-mono text-[10px] font-bold tabular-nums shrink-0 ${limitValueColor}`}
-                >
-                  {roundedLimitPct}%
+          <div className="glass-well rounded-[14px] sm:rounded-[var(--radius-md)] px-3.5 py-3 sm:p-4 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 min-w-0">
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <span className="block text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted truncate">
+                  Límite mensual
                 </span>
-              ) : null}
+                {settings.monthly_limit ? (
+                  <span
+                    className={`sm:hidden block font-mono text-[11px] font-bold leading-tight mt-0.5 tabular-nums ${limitValueColor}`}
+                  >
+                    {roundedLimitPct}% usado
+                  </span>
+                ) : (
+                  <span className="sm:hidden block text-[11px] text-muted leading-tight mt-0.5">
+                    Opcional
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={openLimitModal}
@@ -723,9 +728,9 @@ export function CuotasView({
               </button>
             </div>
 
-            <div className="mt-1.5 sm:my-2 flex items-baseline justify-between gap-2 min-w-0">
+            <div className="sm:my-2 flex items-baseline justify-end sm:justify-between gap-2 min-w-0 shrink-0 sm:shrink text-right sm:text-left">
               <div
-                className={`sm:hidden font-mono text-[16px] font-bold tracking-[-0.02em] tabular-nums truncate ${
+                className={`sm:hidden font-mono text-[18px] font-bold tracking-[-0.025em] tabular-nums whitespace-nowrap ${
                   settings.monthly_limit ? "text-foreground" : "text-muted"
                 }`}
               >
@@ -747,7 +752,7 @@ export function CuotasView({
               ) : null}
             </div>
 
-            <div>
+            <div className="hidden sm:block">
               <div className="h-[5px] sm:h-[6px] rounded-full bg-pill overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${limitBarColor}`}
@@ -894,7 +899,7 @@ export function CuotasView({
           {/* Status Filter & Provider Chips */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2 sm:gap-3 flex-wrap max-w-full">
-              <div className="max-w-full overflow-x-auto scrollbar-none -my-1 py-1 -mx-2 px-2 sm:mx-0 sm:px-0">
+              <div className="max-w-full py-0.5">
                 <SegmentedControl
                   ariaLabel="Filtrar compras en cuotas por estado"
                   value={statusFilter}

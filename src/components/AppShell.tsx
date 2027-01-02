@@ -13,6 +13,7 @@ import {
 } from "@/components/HeaderActionContext";
 import { UserMenu } from "@/components/UserMenu";
 import { GlassButton, NavItem as NavItemLink } from "@/components/ui";
+import { MobilePopover } from "@/components/ui/MobilePopover";
 import {
   MOBILE_DOCK_ITEMS,
   MOBILE_MENU_ITEMS,
@@ -58,8 +59,8 @@ function AppShellInner({ children }: AppShellProps) {
     (path) => pathname === path || pathname.startsWith(`${path}/`)
   );
 
-  const isMobileMenuRouteActive = MOBILE_MENU_ITEMS.some((item) =>
-    isRouteActive(pathname, { href: item.href })
+  const isMobileMenuRouteActive = MOBILE_MENU_ITEMS.some(
+    (item) => !item.narrowOnly && isRouteActive(pathname, { href: item.href })
   );
 
   function openSidebar() {
@@ -258,13 +259,13 @@ function AppShellInner({ children }: AppShellProps) {
         aria-hidden="true"
       />
 
-      {/* Mobile / Narrow Top Header (< 960px, opaque for iOS 26 standalone PWA safety) */}
-      <header className="min-[960px]:hidden fixed inset-x-0 top-0 z-30 pt-[var(--pwa-top-inset)] bg-background border-b border-border/50">
-        <div className="flex items-center justify-between gap-3 px-[18px] h-14">
+      {/* Mobile / Narrow Floating Liquid Glass Top Pill (< 960px) */}
+      <header className="min-[960px]:hidden fixed inset-x-0 top-0 z-30 pointer-events-none px-4 pt-[calc(var(--pwa-top-inset)+0.5rem)]">
+        <div className="pointer-events-auto glass-strong rounded-full flex items-center justify-between gap-3 pl-4 pr-2.5 h-[54px]">
           {headerBack ? (
             <Link
               href={headerBack.href}
-              className="inline-flex items-center gap-1.5 -ml-2 px-2 py-1.5 rounded-xl text-sm font-semibold text-foreground hover:bg-pill/80 active:scale-95 transition-all min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+              className="flex items-center gap-1.5 -ml-1.5 px-2.5 py-1.5 rounded-full text-sm font-semibold text-foreground hover:bg-pill/80 active:scale-95 transition-all min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
             >
               <ArrowLeft className="h-4 w-4 shrink-0" strokeWidth={2.25} />
               <span className="truncate">{headerBack.label}</span>
@@ -272,18 +273,18 @@ function AppShellInner({ children }: AppShellProps) {
           ) : (
             <Link
               href="/"
-              className="inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red rounded-md"
+              className="flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red rounded-md"
             >
               <AppLogo size="sm" />
             </Link>
           )}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center shrink-0">
             <UserMenu user={user} variant="header" />
           </div>
         </div>
       </header>
       <div
-        className="min-[960px]:hidden h-[calc(var(--pwa-top-inset)+3.5rem)] shrink-0"
+        className="min-[960px]:hidden h-[calc(var(--pwa-top-inset)+4.125rem)] shrink-0"
         aria-hidden="true"
       />
 
@@ -318,91 +319,87 @@ function AppShellInner({ children }: AppShellProps) {
 
         <main className="flex-1 min-w-0">
           <div className="mx-auto w-full max-w-5xl px-4 py-4 pb-28 min-[960px]:px-1 min-[960px]:py-1 min-[960px]:pb-10">
-            {children}
+            <Suspense fallback={null}>{children}</Suspense>
           </div>
         </main>
       </div>
 
       {/* Mobile Liquid Glass Upward Menu Popover (< 960px, Doop `YmTqVoWyiI`) */}
-      {mobileMenuOpen ? (
-        <div className="min-[960px]:hidden fixed inset-0 z-40">
-          <div
-            aria-hidden="true"
-            onClick={() => setMobileMenuOpen(false)}
-            className="animate-backdrop-fade absolute inset-0 glass-scrim"
-          />
-          <div
-            role="menu"
-            aria-label="Más secciones"
-            className="animate-glass-popover-up glass-popover absolute left-4 right-4 bottom-[calc(var(--pwa-nav-bottom-offset)+4.25rem)] rounded-[26px] p-2.5 flex flex-col gap-1"
-          >
-            <div className="px-2.5 pt-1 pb-1.5 flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
-                Más secciones
-              </span>
-              <span className="text-[11px] text-muted">FinTrack.</span>
-            </div>
+      <MobilePopover
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        ariaLabel="Más secciones"
+        panelClassName="left-4 right-4 bottom-[calc(var(--pwa-nav-bottom-offset)+4.25rem)] rounded-[26px] p-2.5 flex flex-col gap-1"
+      >
+        <div className="px-2.5 pt-1 pb-1.5 flex items-center justify-between">
+          <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+            Más secciones
+          </span>
+          <span className="text-[11px] text-muted">FinTrack.</span>
+        </div>
 
-            {MOBILE_MENU_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = isRouteActive(pathname, { href: item.href });
+        {MOBILE_MENU_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = isRouteActive(pathname, { href: item.href });
 
-              return (
-                <div key={item.href}>
-                  {item.dividerBefore ? (
-                    <div className="h-px glass-divider mx-2.5 my-1" />
-                  ) : null}
-                  <Link
-                    href={item.href}
-                    role="menuitem"
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-[16px] no-underline transition-all duration-180 active:scale-[0.99] ${
+          return (
+            <div
+              key={item.href}
+              className={item.narrowOnly ? "min-[375px]:hidden" : undefined}
+            >
+              {item.dividerBefore ? (
+                <div className="h-px glass-divider mx-2.5 my-1" />
+              ) : null}
+              <Link
+                href={item.href}
+                role="menuitem"
+                aria-current={active ? "page" : undefined}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-[16px] no-underline transition-all duration-180 active:scale-[0.99] ${
+                  active
+                    ? "bg-foreground text-background shadow-xs"
+                    : "text-foreground hover:bg-pill/65"
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] ${
                       active
-                        ? "bg-foreground text-background shadow-xs"
-                        : "text-foreground hover:bg-pill/65"
+                        ? "bg-background/15 text-brand-red"
+                        : MENU_TONE_CLASSES[item.tone]
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className={`inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] ${
-                          active
-                            ? "bg-background/15 text-brand-red"
-                            : MENU_TONE_CLASSES[item.tone]
-                        }`}
-                      >
-                        <Icon className="h-[18px] w-[18px]" strokeWidth={2} />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-[14px] font-semibold leading-snug truncate">
-                          {item.label}
-                        </div>
-                        <div
-                          className={`text-[11px] truncate ${
-                            active ? "text-background/70" : "text-muted"
-                          }`}
-                        >
-                          {item.description}
-                        </div>
-                      </div>
+                    <Icon className="h-[18px] w-[18px]" strokeWidth={2} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[14px] font-semibold leading-snug truncate">
+                      {item.label}
                     </div>
-                  </Link>
+                    <div
+                      className={`text-[11px] truncate ${
+                        active ? "text-background/70" : "text-muted"
+                      }`}
+                    >
+                      {item.description}
+                    </div>
+                  </div>
                 </div>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
+              </Link>
+            </div>
+          );
+        })}
+      </MobilePopover>
 
       {/* Mobile Floating Liquid Glass Bottom Dock + Detached + FAB (< 960px, Doop `ss_ICBElw4`) */}
       <div className="min-[960px]:hidden fixed inset-x-0 bottom-0 z-50 pointer-events-none flex items-center justify-center gap-2.5 px-4 pb-[var(--pwa-nav-bottom-offset)]">
         <nav
           aria-label="Navegación inferior"
-          className="pointer-events-auto glass-strong flex-1 max-w-[294px] rounded-full p-1.5 flex items-center justify-between gap-1"
+          className="pointer-events-auto glass-strong w-[min(276px,calc(100vw-6.25rem))] shrink-0 rounded-full p-1.5 flex items-center justify-between gap-1"
         >
-          {MOBILE_DOCK_ITEMS.map((item) => {
+          {MOBILE_DOCK_ITEMS.map((item, idx) => {
             const active = isRouteActive(pathname, item) && !mobileMenuOpen;
             const Icon = item.icon;
+            const hideOnVeryNarrow = idx >= 2;
 
             return (
               <Link
@@ -413,6 +410,8 @@ function AppShellInner({ children }: AppShellProps) {
                 aria-label={item.label}
                 title={item.label}
                 className={`mobile-nav-item inline-flex h-[42px] min-w-[40px] items-center justify-center rounded-full active:scale-95 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red ${
+                  hideOnVeryNarrow ? "max-[374px]:hidden" : ""
+                } ${
                   active
                     ? "bg-foreground text-background shadow-[0_3px_10px_rgba(74,62,54,0.12)] px-3.5"
                     : "px-2.5 text-muted hover:text-foreground hover:bg-pill/50"

@@ -86,7 +86,7 @@ export function SegmentedControl<T extends string>({
       ref={containerRef}
       role="tablist"
       aria-label={ariaLabel}
-      className={`segmented-control ${fullWidth ? "segmented-control--full" : ""} ${size === "xs" ? "segmented-control--xs" : ""} ${className}`.trim()}
+      className={`segmented-control ${fullWidth ? "segmented-control--full" : "max-w-full overflow-x-auto no-scrollbar"} ${size === "xs" ? "segmented-control--xs" : ""} ${className}`.trim()}
     >
       <span
         ref={indicatorRef}
@@ -106,7 +106,7 @@ export function SegmentedControl<T extends string>({
             aria-selected={active}
             data-active={active ? "true" : "false"}
             onClick={() => onChange(opt.value)}
-            className={`segmented-btn ${opt.icon || fullWidth ? "inline-flex items-center justify-center gap-1" : ""}`.trim()}
+            className={`segmented-btn ${!fullWidth ? "shrink-0" : ""} ${opt.icon || fullWidth ? "inline-flex items-center justify-center gap-1" : ""}`.trim()}
           >
             {opt.icon}
             <span className="truncate">{opt.label}</span>

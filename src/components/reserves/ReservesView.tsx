@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -25,6 +25,7 @@ import { WalletIcon } from "@/components/WalletIcon";
 import { ReserveActionModal } from "@/components/reserves/ReserveActionModal";
 import { ReserveFormModal } from "@/components/reserves/ReserveFormModal";
 import { GlassButton, SegmentedControl } from "@/components/ui";
+import { MobilePopover } from "@/components/ui/MobilePopover";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type { DolarBlueQuote } from "@/lib/dolar";
 import {
@@ -73,6 +74,7 @@ export function ReservesView({
   const [modalKey, setModalKey] = useState(0);
   const [quickReserveOpen, setQuickReserveOpen] = useState(false);
   const [quickReserveKey, setQuickReserveKey] = useState(0);
+  const [fabMenuOpen, setFabMenuOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState<ReserveFilterKey>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const debouncedSearchQuery = useDebouncedValue(searchQuery, 300);
@@ -160,12 +162,23 @@ export function ReservesView({
 
   const monthLabel = formatMonthLabel(currentMonthKey);
 
+  useEffect(() => {
+    if (!fabMenuOpen) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setFabMenuOpen(false);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [fabMenuOpen]);
+
   function openNewReserve() {
+    setFabMenuOpen(false);
     setModalKey((k) => k + 1);
     setModalOpen(true);
   }
 
   function openQuickReserve() {
+    setFabMenuOpen(false);
     if (ledger.reserves.length === 0) {
       openNewReserve();
       return;
@@ -174,10 +187,18 @@ export function ReservesView({
     setQuickReserveOpen(true);
   }
 
+  function handleHeaderPlusClick() {
+    if (typeof window !== "undefined" && window.innerWidth < 960) {
+      setFabMenuOpen((prev) => !prev);
+      return;
+    }
+    openNewReserve();
+  }
+
   useHeaderBack({ href: "/", label: "Inicio" });
   useHeaderAction({
     label: "Nueva reserva",
-    onClick: openNewReserve,
+    onClick: handleHeaderPlusClick,
   });
 
   const summarySubtitle = `${ledger.reserves.length} ${
@@ -186,31 +207,33 @@ export function ReservesView({
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <PageHeader
-        title="Tus reservas"
-        description={summarySubtitle}
-        action={
-          ledger.reserves.length > 0 ? (
-            <GlassButton
-              tone="glass"
-              size="md"
-              onClick={openQuickReserve}
-              icon={<ArrowDownLeft className="h-4 w-4 text-income" />}
-              label="Apartar dinero"
-            />
-          ) : undefined
-        }
-      />
+      {/* Header (solo desktop; en mobile arranca directo con el resumen y el + abre el menú) */}
+      <div className="hidden min-[960px]:block">
+        <PageHeader
+          title="Tus reservas"
+          description={summarySubtitle}
+          action={
+            ledger.reserves.length > 0 ? (
+              <GlassButton
+                tone="glass"
+                size="md"
+                onClick={openQuickReserve}
+                icon={<ArrowDownLeft className="h-4 w-4 text-income" />}
+                label="Apartar dinero"
+              />
+            ) : undefined
+          }
+        />
+      </div>
 
       {/* Consolidated Summary Glass Panel */}
       <section
         aria-label="Resumen de reservas"
         className="glass-panel rounded-[var(--radius-xl)] overflow-hidden"
       >
-        <div className="grid grid-cols-2 sm:grid-cols-[1.25fr_1fr_1fr]">
+        <div className="grid grid-cols-1 sm:grid-cols-[1.25fr_1fr_1fr]">
           {/* Reservado ARS (Hero full-width en mobile) */}
-          <div className="col-span-2 sm:col-span-1 p-4 sm:px-[22px] sm:py-[18px] border-b sm:border-b-0 sm:border-r border-[var(--glass-divider)] flex flex-col justify-between min-w-0">
+          <div className="p-4 sm:px-[22px] sm:py-[18px] border-b sm:border-b-0 sm:border-r border-[var(--glass-divider)] flex flex-col justify-between min-w-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">
                 Reservado ARS
@@ -237,19 +260,27 @@ export function ReservesView({
           </div>
 
           {/* Reservado USD */}
-          <div className="p-3.5 sm:px-[22px] sm:py-[18px] border-r border-[var(--glass-divider)] flex flex-col justify-between min-w-0">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
-                Reservado USD
-              </span>
+          <div className="px-4 py-3 sm:px-[22px] sm:py-[18px] border-b sm:border-b-0 sm:border-r border-[var(--glass-divider)] flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 min-w-0">
+            <div className="flex items-center justify-between gap-1.5 min-w-0">
+              <div className="min-w-0">
+                <span className="block text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
+                  Reservado USD
+                </span>
+                <p className="sm:hidden mt-0.5 text-[11px] text-muted tabular-nums truncate">
+                  Libre:{" "}
+                  <strong className="font-mono font-semibold text-foreground">
+                    {formatUsd(ledger.totalAvailableUsd)}
+                  </strong>
+                </p>
+              </div>
               <span className="hidden sm:inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] bg-warning-soft text-warning">
                 <DollarSign className="h-4 w-4" />
               </span>
             </div>
-            <p className="mt-1.5 sm:my-2.5 font-mono text-[17px] sm:text-[28px] font-bold tracking-[-0.03em] sm:tracking-[-0.035em] leading-[1.05] tabular-nums text-income">
+            <p className="sm:my-2.5 font-mono text-[18px] sm:text-[28px] font-bold tracking-[-0.03em] sm:tracking-[-0.035em] leading-[1.05] tabular-nums text-income text-right sm:text-left whitespace-nowrap sm:truncate shrink-0 sm:shrink">
               {formatUsd(ledger.totalReservedUsd)}
             </p>
-            <p className="mt-0.5 sm:mt-0 text-[10px] sm:text-[12px] text-muted tabular-nums">
+            <p className="hidden sm:block text-[12px] text-muted tabular-nums">
               Libre:{" "}
               <strong className="font-mono font-semibold text-foreground">
                 {formatUsd(ledger.totalAvailableUsd)}
@@ -258,23 +289,37 @@ export function ReservesView({
           </div>
 
           {/* Aporte mensual */}
-          <div className="p-3.5 sm:px-[22px] sm:py-[18px] flex flex-col justify-between min-w-0">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
-                Aporte mensual
-              </span>
+          <div className="px-4 py-3 sm:px-[22px] sm:py-[18px] flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-0 min-w-0">
+            <div className="flex items-center justify-between gap-1.5 min-w-0">
+              <div className="min-w-0">
+                <span className="block text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
+                  Aporte mensual
+                </span>
+                <p className="sm:hidden mt-0.5 text-[11px] text-muted truncate">
+                  {ledger.totalMonthlyReserveArs > 0 &&
+                  ledger.totalMonthlyReserveUsd > 0
+                    ? `+ ${formatUsd(ledger.totalMonthlyReserveUsd)} / mes`
+                    : completedThisMonthCount > 0
+                      ? `${ledger.reserves.length} reservas · ${completedThisMonthCount} al 100%`
+                      : `${ledger.reserves.length} ${
+                          ledger.reserves.length === 1
+                            ? "reserva activa"
+                            : "reservas activas"
+                        }`}
+                </p>
+              </div>
               <span className="hidden sm:inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[10px] bg-pill text-foreground">
                 <CalendarClock className="h-4 w-4" />
               </span>
             </div>
-            <p className="mt-1.5 sm:my-2.5 font-mono text-[17px] sm:text-[28px] font-bold tracking-[-0.03em] sm:tracking-[-0.035em] leading-[1.05] tabular-nums text-foreground">
+            <p className="sm:my-2.5 font-mono text-[18px] sm:text-[28px] font-bold tracking-[-0.03em] sm:tracking-[-0.035em] leading-[1.05] tabular-nums text-foreground text-right sm:text-left whitespace-nowrap sm:truncate shrink-0 sm:shrink">
               {ledger.totalMonthlyReserveArs > 0
                 ? formatCurrency(ledger.totalMonthlyReserveArs)
                 : ledger.totalMonthlyReserveUsd > 0
                   ? formatUsd(ledger.totalMonthlyReserveUsd)
                   : formatCurrency(0)}
             </p>
-            <p className="mt-0.5 sm:mt-0 text-[10px] sm:text-[12px] text-muted">
+            <p className="hidden sm:block text-[12px] text-muted">
               {ledger.totalMonthlyReserveArs > 0 &&
               ledger.totalMonthlyReserveUsd > 0
                 ? `+ ${formatUsd(ledger.totalMonthlyReserveUsd)} / mes`
@@ -360,7 +405,7 @@ export function ReservesView({
           aria-label="Filtros de reservas"
           className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-0.5"
         >
-          <div className="max-w-full overflow-x-auto scrollbar-none -my-1 py-1 -mx-2 px-2 sm:mx-0 sm:px-0">
+          <div className="max-w-full py-0.5">
             <SegmentedControl
               ariaLabel="Filtrar reservas"
               value={activeFilter}
@@ -761,6 +806,53 @@ export function ReservesView({
           />
         </Link>
       </section>
+
+      <MobilePopover
+        open={fabMenuOpen}
+        onClose={() => setFabMenuOpen(false)}
+        ariaLabel="Acciones de reservas"
+        panelClassName="right-4 bottom-[calc(var(--pwa-nav-bottom-offset)+4.25rem)] w-[236px] rounded-[22px] p-2 flex flex-col gap-1"
+      >
+        <button
+          type="button"
+          role="menuitem"
+          onClick={openNewReserve}
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-left text-foreground hover:bg-pill/65 active:scale-[0.99] transition-all cursor-pointer"
+        >
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-pill text-foreground">
+            <Plus className="h-4 w-4" strokeWidth={2.3} />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[13.5px] font-semibold leading-snug">
+              Nueva reserva
+            </span>
+            <span className="block text-[11px] text-muted leading-tight">
+              Crear un bolsillo nuevo
+            </span>
+          </span>
+        </button>
+
+        {ledger.reserves.length > 0 ? (
+          <button
+            type="button"
+            role="menuitem"
+            onClick={openQuickReserve}
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-left text-foreground hover:bg-pill/65 active:scale-[0.99] transition-all cursor-pointer"
+          >
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-income-soft text-income">
+              <ArrowDownLeft className="h-4 w-4" strokeWidth={2.2} />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-[13.5px] font-semibold leading-snug">
+                Reservar dinero
+              </span>
+              <span className="block text-[11px] text-muted leading-tight">
+                Apartar desde tus billeteras
+              </span>
+            </span>
+          </button>
+        ) : null}
+      </MobilePopover>
 
       <ReserveFormModal
         key={modalKey}

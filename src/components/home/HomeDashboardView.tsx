@@ -54,6 +54,7 @@ import {
   StatusStripItem,
   WalletCard,
 } from "@/components/ui";
+import { MobilePopover } from "@/components/ui/MobilePopover";
 import { WalletIcon } from "@/components/WalletIcon";
 import { WalletFormModal } from "@/components/wallets/WalletFormModal";
 import {
@@ -193,6 +194,7 @@ export function HomeDashboardView({
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [txModalKey, setTxModalKey] = useState(0);
+  const [fabMenuOpen, setFabMenuOpen] = useState(false);
   const [txDefaultDate, setTxDefaultDate] = useState(todayIso);
   const [txPrefill, setTxPrefill] = useState<TransactionFormPrefill>({});
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -447,7 +449,17 @@ export function HomeDashboardView({
     return groups;
   }, [displayedPage.items, txSort]);
 
+  useEffect(() => {
+    if (!fabMenuOpen) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setFabMenuOpen(false);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [fabMenuOpen]);
+
   function openNewTx(prefill: TransactionFormPrefill = {}) {
+    setFabMenuOpen(false);
     setEditingTx(null);
     setTxPrefill(prefill);
     setTxDefaultDate(getTodayIsoDate());
@@ -456,6 +468,7 @@ export function HomeDashboardView({
   }
 
   function openTransferModal(prefill: TransferPrefill = {}) {
+    setFabMenuOpen(false);
     setTransferPrefill(prefill);
     setTxDefaultDate(getTodayIsoDate());
     setTransferModalKey((k) => k + 1);
@@ -463,6 +476,7 @@ export function HomeDashboardView({
   }
 
   function openNewWallet() {
+    setFabMenuOpen(false);
     setWalletModalKey((k) => k + 1);
     setWalletModalOpen(true);
   }
@@ -472,9 +486,17 @@ export function HomeDashboardView({
     setPendingConfirmKey((k) => k + 1);
   }
 
+  function handleHeaderPlusClick() {
+    if (typeof window !== "undefined" && window.innerWidth < 960) {
+      setFabMenuOpen((prev) => !prev);
+      return;
+    }
+    openNewTx({ type: "expense" });
+  }
+
   useHeaderAction({
     label: "Nueva transacción",
-    onClick: () => openNewTx({ type: "expense" }),
+    onClick: handleHeaderPlusClick,
   });
 
   function confirmDeleteTx() {
@@ -584,9 +606,9 @@ export function HomeDashboardView({
         aria-label="Resumen financiero"
         className="glass-card rounded-[var(--radius-xl)] p-4 sm:p-5"
       >
-        <div className="grid grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr] gap-3 sm:gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr] gap-2.5 sm:gap-4">
           {/* Hero: Libre para gastar */}
-          <div className="col-span-2 lg:col-span-1 flex flex-col justify-between gap-3.5 px-1 py-1 sm:px-2 sm:py-1.5 min-w-0">
+          <div className="sm:col-span-2 lg:col-span-1 flex flex-col justify-between gap-3.5 px-1 py-1 sm:px-2 sm:py-1.5 min-w-0">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">
@@ -650,18 +672,24 @@ export function HomeDashboardView({
           </div>
 
           {/* Card Ingresos */}
-          <div className="glass-well rounded-[var(--radius-lg)] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
-                Ingresos
-              </span>
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-income-soft text-income">
+          <div className="glass-well rounded-[var(--radius-lg)] px-3.5 py-3 sm:p-4 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-2.5 min-w-0">
+            <div className="flex items-center sm:justify-between gap-2.5 min-w-0">
+              <span className="inline-flex sm:order-2 h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full bg-income-soft text-income">
                 <ArrowDownLeft className="h-3.5 w-3.5" strokeWidth={2.2} />
               </span>
+              <div className="min-w-0 sm:order-1">
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
+                  Ingresos
+                </span>
+                <p className="sm:hidden text-[11px] text-muted leading-tight mt-0.5">
+                  {flow.incomesCount}{" "}
+                  {flow.incomesCount === 1 ? "ingreso" : "ingresos"}
+                </p>
+              </div>
             </div>
 
-            <div className="space-y-0.5 min-w-0">
-              <p className="font-mono text-[20px] sm:text-[24px] font-bold tracking-[-0.025em] leading-tight text-income tabular-nums truncate">
+            <div className="space-y-0.5 min-w-0 text-right sm:text-left shrink-0 sm:shrink">
+              <p className="font-mono text-[18px] sm:text-[24px] font-bold tracking-[-0.025em] leading-tight text-income tabular-nums whitespace-nowrap sm:truncate">
                 {formatCurrency(flow.incomesArs)}
               </p>
               {flow.incomesUsd > 0 ? (
@@ -671,28 +699,32 @@ export function HomeDashboardView({
               ) : null}
             </div>
 
-            <p className="text-[11px] sm:text-[12px] text-muted">
+            <p className="hidden sm:block text-[12px] text-muted">
               {flow.incomesCount}{" "}
               {flow.incomesCount === 1 ? "ingreso" : "ingresos"}
-              <span className="hidden sm:inline">
-                {period === "month" ? " este mes" : " en total"}
-              </span>
+              <span>{period === "month" ? " este mes" : " en total"}</span>
             </p>
           </div>
 
           {/* Card Gastos */}
-          <div className="glass-well rounded-[var(--radius-lg)] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
-                Gastos
-              </span>
-              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-red-soft text-brand-red">
+          <div className="glass-well rounded-[var(--radius-lg)] px-3.5 py-3 sm:p-4 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-2.5 min-w-0">
+            <div className="flex items-center sm:justify-between gap-2.5 min-w-0">
+              <span className="inline-flex sm:order-2 h-8 w-8 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-full bg-brand-red-soft text-brand-red">
                 <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2.2} />
               </span>
+              <div className="min-w-0 sm:order-1">
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.05em] text-muted">
+                  Gastos
+                </span>
+                <p className="sm:hidden text-[11px] text-muted leading-tight mt-0.5">
+                  {flow.expensesCount}{" "}
+                  {flow.expensesCount === 1 ? "gasto" : "gastos"}
+                </p>
+              </div>
             </div>
 
-            <div className="space-y-0.5 min-w-0">
-              <p className="font-mono text-[20px] sm:text-[24px] font-bold tracking-[-0.025em] leading-tight text-brand-red tabular-nums truncate">
+            <div className="space-y-0.5 min-w-0 text-right sm:text-left shrink-0 sm:shrink">
+              <p className="font-mono text-[18px] sm:text-[24px] font-bold tracking-[-0.025em] leading-tight text-brand-red tabular-nums whitespace-nowrap sm:truncate">
                 {formatCurrency(flow.expensesArs)}
               </p>
               {flow.expensesUsd > 0 ? (
@@ -702,18 +734,16 @@ export function HomeDashboardView({
               ) : null}
             </div>
 
-            <div className="space-y-0.5">
+            <div className="hidden sm:block space-y-0.5">
               {expenseRatioPct !== null ? (
-                <p className="hidden sm:block text-[11px] text-muted tabular-nums">
+                <p className="text-[11px] text-muted tabular-nums">
                   {expenseRatioPct}% de tus ingresos
                 </p>
               ) : null}
-              <p className="text-[11px] sm:text-[12px] text-muted">
+              <p className="text-[12px] text-muted">
                 {flow.expensesCount}{" "}
                 {flow.expensesCount === 1 ? "gasto" : "gastos"}
-                <span className="hidden sm:inline">
-                  {period === "month" ? " este mes" : " en total"}
-                </span>
+                <span>{period === "month" ? " este mes" : " en total"}</span>
               </p>
             </div>
           </div>
@@ -937,17 +967,8 @@ export function HomeDashboardView({
               />
             ) : null}
             <GlassButton
-              tone="glass"
-              size="sm"
-              className="sm:hidden"
-              onClick={openNewWallet}
-              icon={<Plus className="h-3.5 w-3.5" strokeWidth={2.5} />}
-              label="Nueva"
-            />
-            <GlassButton
               tone="primary"
               size="sm"
-              className="hidden sm:inline-flex"
               onClick={openNewWallet}
               icon={<Plus className="h-3.5 w-3.5" strokeWidth={2.5} />}
               label="Billetera"
@@ -1209,7 +1230,7 @@ export function HomeDashboardView({
         </div>
 
         {/* Filtros por tipo (SegmentedControl Liquid Glass) */}
-        <div className="max-w-full overflow-x-auto scrollbar-none -mx-4 px-4 py-1 sm:mx-0 sm:px-0">
+        <div className="max-w-full py-0.5">
           <SegmentedControl
             ariaLabel="Filtrar transacciones por tipo"
             value={txFilter}
@@ -1217,7 +1238,7 @@ export function HomeDashboardView({
               setTxFilter(next);
               setTxPage(1);
             }}
-            className="whitespace-nowrap"
+            className="max-w-full overflow-x-auto no-scrollbar whitespace-nowrap"
             options={[
               { value: "all", label: "Todas" },
               { value: "expense", label: "Gastos" },
@@ -1348,6 +1369,89 @@ export function HomeDashboardView({
           </div>
         )}
       </section>
+
+      <MobilePopover
+        open={fabMenuOpen}
+        onClose={() => setFabMenuOpen(false)}
+        ariaLabel="Nueva transacción"
+        panelClassName="right-4 bottom-[calc(var(--pwa-nav-bottom-offset)+4.25rem)] w-[248px] rounded-[22px] p-2 flex flex-col gap-1"
+      >
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => openNewTx({ type: "expense" })}
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-left text-foreground hover:bg-pill/65 active:scale-[0.99] transition-all cursor-pointer"
+        >
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-brand-red-soft text-brand-red">
+            <ArrowUpRight className="h-4 w-4" strokeWidth={2.2} />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[13.5px] font-semibold leading-snug">
+              Nuevo gasto
+            </span>
+            <span className="block text-[11px] text-muted leading-tight">
+              Registrar un egreso
+            </span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => openNewTx({ type: "income" })}
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-left text-foreground hover:bg-pill/65 active:scale-[0.99] transition-all cursor-pointer"
+        >
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-income-soft text-income">
+            <ArrowDownLeft className="h-4 w-4" strokeWidth={2.2} />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[13.5px] font-semibold leading-snug">
+              Nuevo ingreso
+            </span>
+            <span className="block text-[11px] text-muted leading-tight">
+              Sumar dinero a una billetera
+            </span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => openTransferModal()}
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-left text-foreground hover:bg-pill/65 active:scale-[0.99] transition-all cursor-pointer"
+        >
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-pill text-foreground">
+            <ArrowLeftRight className="h-4 w-4" strokeWidth={2.1} />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[13.5px] font-semibold leading-snug">
+              Transferir / Reservar
+            </span>
+            <span className="block text-[11px] text-muted leading-tight">
+              Mover entre billeteras o bolsillos
+            </span>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => openNewTx({ type: "exchange" })}
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-[15px] text-left text-foreground hover:bg-pill/65 active:scale-[0.99] transition-all cursor-pointer"
+        >
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-warning-soft text-warning">
+            <RefreshCw className="h-4 w-4" strokeWidth={2.1} />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-[13.5px] font-semibold leading-snug">
+              Cambio USD
+            </span>
+            <span className="block text-[11px] text-muted leading-tight">
+              Convertir ARS ↔ USD
+            </span>
+          </span>
+        </button>
+      </MobilePopover>
 
       <TransactionDetailModal
         transaction={selectedTx}

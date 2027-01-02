@@ -714,21 +714,21 @@ export function SubscriptionsView({
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5 pt-2.5 border-t border-border/80">
-            <div className="min-w-0">
-              <span className="block text-[10px] font-bold uppercase tracking-[0.05em] text-muted">
+          <div className="grid grid-cols-1 gap-2 pt-2.5 border-t border-border/80">
+            <div className="flex items-center justify-between gap-3 min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-[0.05em] text-muted">
                 Pagadas en {monthShort}
               </span>
-              <p className="mt-0.5 font-mono text-[17px] font-bold tabular-nums text-income">
+              <p className="font-mono text-[17px] font-bold tabular-nums text-income text-right whitespace-nowrap shrink-0">
                 {paidActiveCount} / {activePaidSubs.length}
               </p>
             </div>
-            <div className="min-w-0 pl-2.5 border-l border-border/80">
-              <span className="block text-[10px] font-bold uppercase tracking-[0.05em] text-muted">
+            <div className="flex items-center justify-between gap-3 min-w-0 pt-2 border-t border-border/80">
+              <span className="text-[10px] font-bold uppercase tracking-[0.05em] text-muted shrink-0">
                 Próximo cobro
               </span>
               <p
-                className={`mt-1 text-[13px] font-bold truncate ${
+                className={`text-[13px] font-bold text-right truncate ${
                   nextUpcoming?.tone === "warning"
                     ? "text-warning"
                     : "text-foreground"
@@ -810,7 +810,7 @@ export function SubscriptionsView({
         <>
           {/* Filters */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="max-w-full overflow-x-auto scrollbar-none -my-1 py-1 -mx-2 px-2 sm:mx-0 sm:px-0">
+            <div className="max-w-full py-0.5">
               <SegmentedControl
                 ariaLabel="Filtrar suscripciones"
                 value={filter}

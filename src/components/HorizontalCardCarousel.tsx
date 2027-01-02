@@ -86,7 +86,7 @@ export function HorizontalCardCarousel({
         ref={trackRef}
         role="region"
         aria-label={ariaLabel}
-        className={`flex flex-nowrap overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar -my-5 py-5 -mx-3 px-3 ${
+        className={`flex flex-nowrap overflow-x-auto snap-x snap-mandatory scroll-pl-3 scroll-smooth no-scrollbar -my-5 py-5 -mx-3 px-3 ${
           variant === "wide" ? "gap-3.5" : "gap-2.5 sm:gap-3"
         }`}
       >
@@ -105,7 +105,7 @@ export function HorizontalCardCarousel({
         <>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-2 -bottom-2 left-0 w-10 sm:w-14 bg-gradient-to-r from-background via-background/65 to-transparent"
+            className="pointer-events-none absolute top-5 bottom-5 -left-3 w-3 sm:w-14 bg-gradient-to-r from-background via-background/70 to-transparent"
           />
           <button
             type="button"
@@ -123,7 +123,7 @@ export function HorizontalCardCarousel({
         <>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-2 -bottom-2 right-0 w-10 sm:w-16 bg-gradient-to-l from-background via-background/65 to-transparent"
+            className="pointer-events-none absolute top-5 bottom-5 -right-3 w-8 sm:w-16 bg-gradient-to-l from-background via-background/65 to-transparent"
           />
           <button
             type="button"

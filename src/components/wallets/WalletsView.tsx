@@ -491,33 +491,37 @@ export function WalletsView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div className="glass-well rounded-[14px] px-3 py-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="glass-well rounded-[14px] px-3.5 py-2.5 sm:px-3 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-1 min-w-0">
               <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-muted">
                 Libre
               </div>
-              <div className="mt-1 font-mono text-[16px] font-bold tracking-[-0.03em] tabular-nums text-foreground">
-                {formatCurrency(ledger.totalAvailableArs)}
-              </div>
-              {hasAnyUsd ? (
-                <div className="mt-0.5 font-mono text-[10px] font-semibold text-income tabular-nums">
-                  + {formatUsd(ledger.totalAvailableUsd)}
+              <div className="text-right sm:text-left shrink-0 sm:shrink min-w-0">
+                <div className="font-mono text-[17px] sm:text-[16px] font-bold tracking-[-0.03em] tabular-nums text-foreground whitespace-nowrap sm:truncate">
+                  {formatCurrency(ledger.totalAvailableArs)}
                 </div>
-              ) : null}
+                {hasAnyUsd ? (
+                  <div className="mt-0.5 font-mono text-[10px] font-semibold text-income tabular-nums">
+                    + {formatUsd(ledger.totalAvailableUsd)}
+                  </div>
+                ) : null}
+              </div>
             </div>
 
-            <div className="glass-well rounded-[14px] px-3 py-2.5">
+            <div className="glass-well rounded-[14px] px-3.5 py-2.5 sm:px-3 flex flex-row sm:flex-col items-center sm:items-stretch justify-between gap-3 sm:gap-1 min-w-0">
               <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-muted">
                 Reservado
               </div>
-              <div className="mt-1 font-mono text-[16px] font-bold tracking-[-0.03em] tabular-nums text-income">
-                {formatCurrency(ledger.totalReservedArs)}
-              </div>
-              {hasAnyUsd ? (
-                <div className="mt-0.5 font-mono text-[10px] font-semibold text-income tabular-nums">
-                  + {formatUsd(ledger.totalReservedUsd)}
+              <div className="text-right sm:text-left shrink-0 sm:shrink min-w-0">
+                <div className="font-mono text-[17px] sm:text-[16px] font-bold tracking-[-0.03em] tabular-nums text-income whitespace-nowrap sm:truncate">
+                  {formatCurrency(ledger.totalReservedArs)}
                 </div>
-              ) : null}
+                {hasAnyUsd ? (
+                  <div className="mt-0.5 font-mono text-[10px] font-semibold text-income tabular-nums">
+                    + {formatUsd(ledger.totalReservedUsd)}
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
 
