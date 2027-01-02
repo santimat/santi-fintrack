@@ -704,7 +704,7 @@ export function ScheduledIncomesView({
                             type="button"
                             onClick={() => openConfirm(firstPending)}
                             disabled={isPending}
-                            className="h-8 px-3 rounded-[var(--radius-sm)] bg-income text-white text-[12px] font-semibold shadow-[0_4px_12px_rgba(30,107,69,0.22)] hover:opacity-92 transition-all cursor-pointer shrink-0 disabled:opacity-50"
+                            className="h-8 px-3 rounded-[var(--radius-sm)] bg-income text-on-accent text-[12px] font-semibold shadow-[0_4px_12px_rgba(30,107,69,0.22)] hover:opacity-92 transition-all cursor-pointer shrink-0 disabled:opacity-50"
                           >
                             Confirmar ahora
                           </button>

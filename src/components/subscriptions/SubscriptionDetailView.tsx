@@ -353,7 +353,7 @@ export function SubscriptionDetailView({
               type="button"
               onClick={() => setDeleteOpen(true)}
               aria-label="Eliminar suscripción"
-              className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-white shadow-[0_6px_14px_rgba(168,35,35,0.26),inset_0_1px_0_rgba(255,255,255,0.22)] cursor-pointer active:scale-95 transition-transform"
+              className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-on-accent shadow-[0_6px_14px_rgba(168,35,35,0.26),inset_0_1px_0_rgba(255,255,255,0.22)] cursor-pointer active:scale-95 transition-transform"
             >
               <Trash2 className="h-[14px] w-[14px]" strokeWidth={2.1} />
             </button>
@@ -388,7 +388,7 @@ export function SubscriptionDetailView({
             onClick={() => setDeleteOpen(true)}
             aria-label="Eliminar suscripción"
             title="Eliminar suscripción"
-            className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-white shadow-[0_6px_14px_rgba(168,35,35,0.26),inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-brand-red-hover hover:-translate-y-px active:scale-95 transition-all cursor-pointer"
+            className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-on-accent shadow-[0_6px_14px_rgba(168,35,35,0.26),inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-brand-red-hover hover:-translate-y-px active:scale-95 transition-all cursor-pointer"
           >
             <Trash2 className="h-[14px] w-[14px]" strokeWidth={2.1} />
           </button>

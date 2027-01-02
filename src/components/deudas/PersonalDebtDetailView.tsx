@@ -250,7 +250,7 @@ export function PersonalDebtDetailView({
               onClick={() => setDeleteDebtOpen(true)}
               disabled={isPending}
               aria-label="Eliminar deuda"
-              className="w-[34px] h-[34px] rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-white shadow-[0_6px_14px_rgba(168,35,35,0.26),inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-brand-red-hover transition-all duration-180 active:scale-95 inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
+              className="w-[34px] h-[34px] rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-on-accent shadow-[0_6px_14px_rgba(168,35,35,0.26),inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-brand-red-hover transition-all duration-180 active:scale-95 inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
             >
               <Trash2 className="h-[14px] w-[14px]" strokeWidth={2.1} />
             </button>
@@ -393,7 +393,7 @@ export function PersonalDebtDetailView({
               onClick={() => setDeleteDebtOpen(true)}
               disabled={isPending}
               aria-label="Eliminar deuda"
-              className="w-[34px] h-[34px] rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-white shadow-[0_6px_14px_rgba(168,35,35,0.26),inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-brand-red-hover transition-all duration-180 active:scale-95 inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
+              className="w-[34px] h-[34px] rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-on-accent shadow-[0_6px_14px_rgba(168,35,35,0.26),inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-brand-red-hover transition-all duration-180 active:scale-95 inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
             >
               <Trash2 className="h-[14px] w-[14px]" strokeWidth={2.1} />
             </button>
@@ -846,7 +846,7 @@ export function PersonalDebtDetailView({
                         onClick={() => setDeletingPayment(payment)}
                         disabled={isPending}
                         aria-label="Eliminar pago"
-                        className="w-7 h-7 sm:w-[30px] sm:h-[30px] rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-white shadow-[0_5px_12px_rgba(168,35,35,0.24),inset_0_1px_0_rgba(255,255,255,0.20)] hover:bg-brand-red-hover transition-all duration-180 active:scale-95 inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
+                        className="w-7 h-7 sm:w-[30px] sm:h-[30px] rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-on-accent shadow-[0_5px_12px_rgba(168,35,35,0.24),inset_0_1px_0_rgba(255,255,255,0.20)] hover:bg-brand-red-hover transition-all duration-180 active:scale-95 inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
                       >
                         <Trash2
                           className="h-3 w-3 sm:h-[13px] sm:w-[13px]"

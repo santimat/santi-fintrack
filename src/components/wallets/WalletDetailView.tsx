@@ -503,7 +503,7 @@ export function WalletDetailView({
               onClick={() => setDeleteOpen(true)}
               aria-label="Eliminar billetera"
               title="Eliminar billetera"
-              className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-[#FFFBF7] shadow-[0_3px_10px_rgba(168,35,35,0.18),inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-brand-red-hover transition-all cursor-pointer"
+              className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-on-accent shadow-[0_3px_10px_rgba(168,35,35,0.18),inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-brand-red-hover transition-all cursor-pointer"
             >
               <Trash2 className="h-[14px] w-[14px]" strokeWidth={2.1} />
             </button>
@@ -751,7 +751,7 @@ export function WalletDetailView({
               setConfirmingYieldDay(pendingYieldDays[0]);
               setConfirmYieldModalKey((k) => k + 1);
             }}
-            className="h-[30px] px-3 rounded-full bg-income text-white text-[11px] font-semibold shrink-0 cursor-pointer hover:opacity-90"
+            className="h-[30px] px-3 rounded-full bg-income text-on-accent text-[11px] font-semibold shrink-0 cursor-pointer hover:opacity-90"
           >
             Confirmar
           </button>
@@ -891,7 +891,7 @@ export function WalletDetailView({
                                 setConfirmYieldModalKey((k) => k + 1);
                               }}
                               disabled={isPending}
-                              className="h-8 rounded-full bg-income text-white text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer disabled:opacity-50 transition-opacity"
+                              className="h-8 rounded-full bg-income text-on-accent text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 hover:opacity-90 cursor-pointer disabled:opacity-50 transition-opacity"
                             >
                               <CheckCircle2 className="h-3 w-3" />
                               <span>Confirmar</span>

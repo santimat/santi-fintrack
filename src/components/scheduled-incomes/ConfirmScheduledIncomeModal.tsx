@@ -153,7 +153,7 @@ export function ConfirmScheduledIncomeModal({
             type="submit"
             form={formId}
             disabled={isPending || activeWallets.length === 0}
-            className="flex-1 sm:flex-initial h-10 px-[18px] rounded-full bg-income text-white text-[13px] font-semibold inline-flex items-center justify-center gap-2 shadow-[0_3px_10px_rgba(30,107,69,0.18),inset_0_1px_0_rgba(255,255,255,0.24)] hover:opacity-92 hover:-translate-y-px active:scale-[0.97] transition-all cursor-pointer disabled:opacity-55 disabled:pointer-events-none"
+            className="flex-1 sm:flex-initial h-10 px-[18px] rounded-full bg-income text-on-accent text-[13px] font-semibold inline-flex items-center justify-center gap-2 shadow-[0_3px_10px_rgba(30,107,69,0.18),inset_0_1px_0_rgba(255,255,255,0.24)] hover:opacity-92 hover:-translate-y-px active:scale-[0.97] transition-all cursor-pointer disabled:opacity-55 disabled:pointer-events-none"
           >
             {isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />

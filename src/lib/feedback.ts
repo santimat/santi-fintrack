@@ -41,8 +41,8 @@ export const FEEDBACK_TYPE_META: Record<FeedbackType, FeedbackTypeMeta> = {
   improvement: {
     label: "Mejora",
     badgeClass:
-      "bg-[rgba(35,78,107,0.12)] text-tag-blue border-[rgba(35,78,107,0.22)] dark:bg-[rgba(86,154,204,0.18)] dark:text-[#9FD0F5] dark:border-[rgba(159,208,245,0.24)]",
-    dotClass: "bg-tag-blue dark:bg-[#9FD0F5]",
+      "bg-tag-blue/15 text-tag-blue border-tag-blue/25",
+    dotClass: "bg-tag-blue",
     placeholder: "¿Qué pantalla, flujo o detalle creés que podríamos pulir?",
   },
   bug: {
@@ -75,7 +75,7 @@ export const FEEDBACK_STATUS_META: Record<FeedbackStatus, FeedbackStatusMeta> = 
     badgeClass:
       "bg-warning-soft text-warning border-[rgba(184,110,20,0.24)] dark:border-[rgba(245,180,92,0.28)]",
     activeButtonClass:
-      "bg-warning text-white border-[rgba(146,84,12,0.24)] shadow-[0_2px_8px_rgba(184,110,20,0.22)]",
+      "bg-warning text-on-accent border-[rgba(146,84,12,0.24)] shadow-[0_2px_8px_rgba(184,110,20,0.22)]",
     accentTextClass: "text-warning",
   },
   done: {
@@ -83,7 +83,7 @@ export const FEEDBACK_STATUS_META: Record<FeedbackStatus, FeedbackStatusMeta> = 
     badgeClass:
       "bg-income-soft text-income border-[rgba(30,107,69,0.24)] dark:border-[rgba(88,196,142,0.28)]",
     activeButtonClass:
-      "bg-income text-white border-[rgba(20,82,52,0.24)] shadow-[0_2px_8px_rgba(30,107,69,0.22)]",
+      "bg-income text-on-accent border-[rgba(20,82,52,0.24)] shadow-[0_2px_8px_rgba(30,107,69,0.22)]",
     accentTextClass: "text-income",
   },
 };

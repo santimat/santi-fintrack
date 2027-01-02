@@ -323,7 +323,7 @@ export function ReserveDetailView({
             type="button"
             onClick={() => setDeleteReserveOpen(true)}
             aria-label="Eliminar reserva"
-            className="h-[34px] w-[34px] rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-white hover:bg-brand-red-hover inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer shadow-[0_6px_14px_rgba(168,35,35,0.26),inset_0_1px_0_rgba(255,255,255,0.22)]"
+            className="h-[34px] w-[34px] rounded-full border border-[rgba(138,27,27,0.28)] bg-brand-red text-on-accent hover:bg-brand-red-hover inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer shadow-[0_6px_14px_rgba(168,35,35,0.26),inset_0_1px_0_rgba(255,255,255,0.22)]"
           >
             <Trash2 className="h-4 w-4" />
           </button>

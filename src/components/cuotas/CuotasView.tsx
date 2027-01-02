@@ -559,7 +559,7 @@ export function CuotasView({
               type="button"
               onClick={() => setPlanToDelete(plan)}
               aria-label="Eliminar compra"
-              className="h-[30px] w-[30px] sm:h-[34px] sm:w-[34px] rounded-[9px] sm:rounded-[var(--radius-sm)] border border-border bg-glass-subtle text-muted hover:bg-brand-red hover:text-white hover:border-brand-red-hover sm:bg-brand-red sm:text-white sm:border-[rgba(138,27,27,0.28)] sm:shadow-[0_5px_12px_rgba(168,35,35,0.24),inset_0_1px_0_rgba(255,255,255,0.20)] sm:hover:bg-brand-red-hover inline-flex items-center justify-center transition-all cursor-pointer"
+              className="h-[30px] w-[30px] sm:h-[34px] sm:w-[34px] rounded-[9px] sm:rounded-[var(--radius-sm)] border border-border bg-glass-subtle text-muted hover:bg-brand-red hover:text-on-accent hover:border-brand-red-hover sm:bg-brand-red sm:text-on-accent sm:border-[rgba(138,27,27,0.28)] sm:shadow-[0_5px_12px_rgba(168,35,35,0.24),inset_0_1px_0_rgba(255,255,255,0.20)] sm:hover:bg-brand-red-hover inline-flex items-center justify-center transition-all cursor-pointer"
             >
               <Trash2 className="h-[13px] w-[13px] sm:h-[14px] sm:w-[14px]" />
             </button>

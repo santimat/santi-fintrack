@@ -34,9 +34,9 @@ const TONE_CLASSES: Record<GlassButtonTone, string> = {
   glass:
     "bg-glass-strong text-foreground border-glass-border backdrop-blur-[16px] backdrop-saturate-[160%] shadow-[var(--glass-shadow-sm),0_0_0_1px_var(--glass-ring),inset_0_1px_0_var(--glass-inset)] hover:bg-surface hover:shadow-[var(--glass-shadow-md),0_0_0_1px_var(--glass-ring-hover),inset_0_1px_0_var(--glass-inset-strong)]",
   danger:
-    "bg-brand-red text-white border-[rgba(138,27,27,0.28)] shadow-[0_3px_10px_rgba(168,35,35,0.18),inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-brand-red-hover hover:shadow-[0_5px_12px_rgba(168,35,35,0.22),inset_0_1px_0_rgba(255,255,255,0.26)]",
+    "bg-brand-red text-on-accent border-[rgba(138,27,27,0.28)] shadow-[0_3px_10px_rgba(168,35,35,0.18),inset_0_1px_0_rgba(255,255,255,0.22)] hover:bg-brand-red-hover hover:shadow-[0_5px_12px_rgba(168,35,35,0.22),inset_0_1px_0_rgba(255,255,255,0.26)]",
   warning:
-    "bg-warning text-white border-[rgba(146,84,12,0.24)] shadow-[0_3px_10px_rgba(184,110,20,0.16),inset_0_1px_0_rgba(255,255,255,0.24)] hover:opacity-95",
+    "bg-warning text-on-accent border-[rgba(146,84,12,0.24)] shadow-[0_3px_10px_rgba(184,110,20,0.16),inset_0_1px_0_rgba(255,255,255,0.24)] hover:opacity-95",
   "soft-red":
     "bg-brand-red-soft text-brand-red border-[rgba(168,35,35,0.14)] hover:opacity-90",
   "soft-income":

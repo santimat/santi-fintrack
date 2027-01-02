@@ -691,7 +691,7 @@ export function InstallmentFormModal({
                       onClick={() => setReminderDaysBefore(String(days))}
                       className={`h-[24px] px-2 rounded-full text-[10.5px] font-semibold transition-all cursor-pointer ${
                         active
-                          ? "bg-warning text-white shadow-[0_3px_8px_rgba(184,110,20,0.25)]"
+                          ? "bg-warning text-on-accent shadow-[0_3px_8px_rgba(184,110,20,0.25)]"
                           : "bg-pill text-foreground hover:bg-border/75"
                       }`}
                     >

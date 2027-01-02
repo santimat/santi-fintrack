@@ -393,7 +393,7 @@ export function SubscriptionsView({
                 onClick={() => openPayModal(sub)}
                 className={`h-[34px] px-[13px] rounded-full text-[12px] font-semibold whitespace-nowrap transition-all cursor-pointer active:scale-[0.97] hover:-translate-y-px ${
                   isPendingThisMonth
-                    ? "bg-brand-red text-white shadow-[0_6px_14px_rgba(168,35,35,0.26)] hover:bg-brand-red-hover"
+                    ? "bg-brand-red text-on-accent shadow-[0_6px_14px_rgba(168,35,35,0.26)] hover:bg-brand-red-hover"
                     : "bg-foreground text-background shadow-[0_2px_8px_rgba(74,62,54,0.10)] hover:bg-ink-soft"
                 }`}
               >
@@ -523,7 +523,7 @@ export function SubscriptionsView({
               <button
                 type="button"
                 onClick={() => openPayModal(sub)}
-                className="h-[30px] px-3 rounded-full bg-brand-red text-white text-[11px] font-semibold shadow-[0_4px_10px_rgba(168,35,35,0.22)] cursor-pointer active:scale-[0.97]"
+                className="h-[30px] px-3 rounded-full bg-brand-red text-on-accent text-[11px] font-semibold shadow-[0_4px_10px_rgba(168,35,35,0.22)] cursor-pointer active:scale-[0.97]"
               >
                 Registrar pago
               </button>

@@ -20,9 +20,9 @@ export interface GlassSelectRowProps {
 }
 
 const ACCENT_CLASSES: Record<GlassSelectRowAccent, string> = {
-  blue: "bg-tag-blue text-[#FFFBF7]",
-  red: "bg-brand-red text-[#FFFBF7]",
-  income: "bg-income text-[#FFFBF7]",
+  blue: "bg-tag-blue text-on-accent",
+  red: "bg-brand-red text-on-accent",
+  income: "bg-income text-on-accent",
   neutral: "bg-pill text-foreground",
 };
 

@@ -94,7 +94,7 @@ export function PendingActionRow({
               type="button"
               onClick={onConfirm}
               disabled={loading}
-              className="h-8 px-[13px] rounded-[var(--radius-sm)] bg-income text-[#FFFBF7] text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 shadow-[0_2px_8px_rgba(30,107,69,0.16)] hover:opacity-92 hover:-translate-y-px active:scale-[0.97] transition-all duration-180 cursor-pointer disabled:opacity-60"
+              className="h-8 px-[13px] rounded-[var(--radius-sm)] bg-income text-on-accent text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 shadow-[0_2px_8px_rgba(30,107,69,0.16)] hover:opacity-92 hover:-translate-y-px active:scale-[0.97] transition-all duration-180 cursor-pointer disabled:opacity-60"
             >
               {loading ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

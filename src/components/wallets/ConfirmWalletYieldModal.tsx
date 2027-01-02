@@ -247,7 +247,7 @@ export function ConfirmWalletYieldModal({
                   />
                 }
                 label={isPending ? "Asentando..." : "Confirmar rendimiento"}
-                className="bg-income hover:bg-income/90 text-white"
+                className="bg-income hover:bg-income/90 text-on-accent"
               />
             </div>
           </div>
@@ -267,7 +267,7 @@ export function ConfirmWalletYieldModal({
                 />
               }
               label={isPending ? "Asentando..." : "Confirmar rendimiento"}
-              className="h-11 bg-income hover:bg-income/90 text-white"
+              className="h-11 bg-income hover:bg-income/90 text-on-accent"
             />
             <div className="flex items-center justify-center gap-3 text-xs font-semibold text-muted">
               <button

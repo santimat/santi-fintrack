@@ -347,7 +347,7 @@ export function ConfirmPendingModal({
                 type="submit"
                 form={formId}
                 disabled={isPending || (!isYield && activeWallets.length === 0)}
-                className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-full bg-income text-[#FFFBF7] border border-[rgba(20,76,48,0.28)] text-[13px] font-semibold shadow-[0_3px_10px_rgba(30,107,69,0.18),inset_0_1px_0_rgba(255,255,255,0.22)] hover:opacity-92 hover:-translate-y-px active:scale-[0.97] transition-all cursor-pointer disabled:opacity-55 disabled:pointer-events-none"
+                className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-full bg-income text-on-accent border border-[rgba(20,76,48,0.28)] text-[13px] font-semibold shadow-[0_3px_10px_rgba(30,107,69,0.18),inset_0_1px_0_rgba(255,255,255,0.22)] hover:opacity-92 hover:-translate-y-px active:scale-[0.97] transition-all cursor-pointer disabled:opacity-55 disabled:pointer-events-none"
               >
                 {isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -365,7 +365,7 @@ export function ConfirmPendingModal({
               type="submit"
               form={formId}
               disabled={isPending || (!isYield && activeWallets.length === 0)}
-              className="w-full inline-flex items-center justify-center gap-2 h-12 px-4 rounded-full bg-income text-[#FFFBF7] border border-[rgba(20,76,48,0.28)] text-[14px] font-semibold shadow-[0_3px_10px_rgba(30,107,69,0.18),inset_0_1px_0_rgba(255,255,255,0.22)] hover:opacity-92 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-55 disabled:pointer-events-none"
+              className="w-full inline-flex items-center justify-center gap-2 h-12 px-4 rounded-full bg-income text-on-accent border border-[rgba(20,76,48,0.28)] text-[14px] font-semibold shadow-[0_3px_10px_rgba(30,107,69,0.18),inset_0_1px_0_rgba(255,255,255,0.22)] hover:opacity-92 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-55 disabled:pointer-events-none"
             >
               {isPending ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

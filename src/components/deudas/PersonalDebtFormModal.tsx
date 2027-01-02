@@ -229,7 +229,7 @@ export function PersonalDebtFormModal({
             onClick={() => setDirection("receivable")}
             className={`h-9 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               isReceivable
-                ? "bg-income text-white shadow-[0_5px_14px_rgba(30,107,69,0.25),inset_0_1px_0_rgba(255,255,255,0.22)]"
+                ? "bg-income text-on-accent shadow-[0_5px_14px_rgba(30,107,69,0.25),inset_0_1px_0_rgba(255,255,255,0.22)]"
                 : "text-muted hover:text-foreground"
             }`}
           >
@@ -243,7 +243,7 @@ export function PersonalDebtFormModal({
             onClick={() => setDirection("payable")}
             className={`h-9 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               !isReceivable
-                ? "bg-brand-red text-white shadow-[0_5px_14px_rgba(168,35,35,0.25),inset_0_1px_0_rgba(255,255,255,0.22)]"
+                ? "bg-brand-red text-on-accent shadow-[0_5px_14px_rgba(168,35,35,0.25),inset_0_1px_0_rgba(255,255,255,0.22)]"
                 : "text-muted hover:text-foreground"
             }`}
           >

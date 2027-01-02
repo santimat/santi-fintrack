@@ -1,6 +1,9 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: light;
+
   /* Marca */
   --brand-red: #A82323;
   --brand-red-hover: #8A1B1B;
@@ -22,6 +25,7 @@
   --income-soft: #E3F1EA;
   --warning: #B86E14;
   --warning-soft: #F9EFE0;
+  --on-accent: #FFFBF7;
 
   /* Etiquetas de budgets y gráficos */
   --tag-blue: #234E6B;
@@ -62,35 +66,49 @@
 }
 
 .dark {
-  --background: #000000;
-  --foreground: #FFF4EA;
-  --ink-soft: #F3E5D8;
-  --surface: #141211;
-  --border: #2B2623;
-  --muted: #B8ACA3;
-  --pill: #231F1D;
+  color-scheme: dark;
 
-  --brand-red-soft: rgba(168, 35, 35, 0.22);
-  --income-soft: rgba(30, 107, 69, 0.22);
-  --warning-soft: rgba(184, 110, 20, 0.22);
+  /* Neutros cálidos */
+  --background: #110F0E;
+  --foreground: #F7EFE6;
+  --ink-soft: #E6DBD0;
+  --surface: #1A1715;
+  --border: #2E2926;
+  --muted: #A89D94;
+  --pill: #26221F;
+
+  /* Semánticos financieros (WCAG AA >= 4.5:1) */
+  --brand-red: #F06A6A;
+  --brand-red-hover: #F48383;
+  --brand-red-soft: rgba(240, 106, 106, 0.16);
+  --income: #4CC38A;
+  --income-soft: rgba(76, 195, 138, 0.15);
+  --warning: #E8A849;
+  --warning-soft: rgba(232, 168, 73, 0.16);
+  --on-accent: #110F0E;
+
+  /* Etiquetas de budgets y gráficos */
+  --tag-blue: #7EB8E2;
+  --tag-plum: #D18CC0;
+  --tag-charcoal: #A89F98;
 
   /* Liquid Glass dark */
-  --glass: rgba(28, 25, 23, 0.62);
-  --glass-strong: rgba(24, 21, 19, 0.82);
-  --glass-subtle: rgba(38, 34, 31, 0.44);
-  --glass-border: rgba(255, 244, 234, 0.14);
-  --glass-dialog: rgba(22, 19, 17, 0.985);
-  --glass-popover: rgba(24, 21, 19, 0.90);
-  --glass-ring: rgba(255, 244, 234, 0.06);
-  --glass-ring-hover: rgba(255, 244, 234, 0.12);
-  --glass-inset: rgba(255, 244, 234, 0.10);
-  --glass-inset-strong: rgba(255, 244, 234, 0.16);
+  --glass: rgba(26, 23, 21, 0.70);
+  --glass-strong: rgba(24, 21, 19, 0.86);
+  --glass-subtle: rgba(38, 34, 31, 0.50);
+  --glass-border: rgba(247, 239, 230, 0.11);
+  --glass-dialog: rgba(22, 19, 17, 0.96);
+  --glass-popover: rgba(26, 23, 21, 0.94);
+  --glass-ring: rgba(247, 239, 230, 0.06);
+  --glass-ring-hover: rgba(247, 239, 230, 0.13);
+  --glass-inset: rgba(247, 239, 230, 0.08);
+  --glass-inset-strong: rgba(247, 239, 230, 0.14);
   --glass-shadow-sm: 0 2px 6px rgba(12, 10, 9, 0.20), 0 1px 2px rgba(12, 10, 9, 0.14);
   --glass-shadow-md: 0 4px 12px rgba(12, 10, 9, 0.26), 0 1px 3px rgba(12, 10, 9, 0.18);
   --glass-shadow-lg: 0 8px 20px rgba(12, 10, 9, 0.32), 0 2px 6px rgba(12, 10, 9, 0.20);
   --glass-shadow-xl: 0 14px 32px rgba(12, 10, 9, 0.40), 0 4px 10px rgba(12, 10, 9, 0.24);
-  --glass-well-border: rgba(255, 244, 234, 0.10);
-  --glass-divider: rgba(255, 244, 234, 0.10);
+  --glass-well-border: rgba(247, 239, 230, 0.10);
+  --glass-divider: rgba(247, 239, 230, 0.10);
 }
 
 @theme inline {
@@ -117,6 +135,7 @@
   --color-income-soft: var(--income-soft);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
+  --color-on-accent: var(--on-accent);
 
   --color-tag-blue: var(--tag-blue);
   --color-tag-plum: var(--tag-plum);
@@ -217,9 +236,9 @@ body {
 
   .dark .ambient-canvas {
     background-image:
-      radial-gradient(640px 420px at 14% 8%, rgba(168, 35, 35, 0.14), transparent 70%),
-      radial-gradient(560px 440px at 88% 12%, rgba(30, 107, 69, 0.12), transparent 70%),
-      radial-gradient(520px 460px at 52% 62%, rgba(184, 110, 20, 0.08), transparent 72%);
+      radial-gradient(640px 420px at 14% 8%, rgba(240, 106, 106, 0.08), transparent 70%),
+      radial-gradient(560px 440px at 88% 12%, rgba(76, 195, 138, 0.07), transparent 70%),
+      radial-gradient(520px 460px at 52% 62%, rgba(232, 168, 73, 0.045), transparent 72%);
   }
 
   @media (max-width: 959px) {
@@ -232,9 +251,9 @@ body {
 
     .dark .ambient-canvas {
       background-image:
-        radial-gradient(320px 260px at 12% 6%, rgba(168, 35, 35, 0.15), transparent 72%),
-        radial-gradient(300px 280px at 90% 18%, rgba(30, 107, 69, 0.13), transparent 72%),
-        radial-gradient(280px 260px at 45% 65%, rgba(184, 110, 20, 0.09), transparent 74%);
+        radial-gradient(320px 260px at 12% 6%, rgba(240, 106, 106, 0.08), transparent 72%),
+        radial-gradient(300px 280px at 90% 18%, rgba(76, 195, 138, 0.07), transparent 72%),
+        radial-gradient(280px 260px at 45% 65%, rgba(232, 168, 73, 0.045), transparent 74%);
     }
   }
 

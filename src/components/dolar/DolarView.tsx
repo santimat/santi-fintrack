@@ -9,6 +9,7 @@ import {
   Clock,
   RefreshCw,
 } from "lucide-react";
+import { HorizontalCardCarousel } from "@/components/HorizontalCardCarousel";
 import { PageHeader } from "@/components/PageHeader";
 import { GlassButton, SegmentedControl } from "@/components/ui";
 import type { DolarQuote } from "@/lib/dolar";
@@ -457,10 +458,13 @@ export function DolarView({
         ) : null}
       </div>
 
-      {/* Otras cotizaciones (4 cards) */}
+      {/* Otras cotizaciones (carrusel en una sola fila) */}
       {otherQuotes.length > 0 ? (
         <section aria-label="Otras cotizaciones">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+          <HorizontalCardCarousel
+            variant="compact"
+            ariaLabel="Otras cotizaciones del dólar"
+          >
             {otherQuotes.map((q) => {
               const selected = activeQuote?.casa === q.casa;
               const tag = getShortTag(q.casa);
@@ -469,7 +473,7 @@ export function DolarView({
                   key={q.casa}
                   type="button"
                   onClick={() => handleSelectCasa(q.casa)}
-                  className={`text-left rounded-[16px] sm:rounded-[18px] p-3 sm:p-3.5 border backdrop-blur-[16px] backdrop-saturate-[160%] transition-all duration-200 cursor-pointer flex flex-col gap-2 ${
+                  className={`w-full text-left rounded-[16px] sm:rounded-[18px] p-3 sm:p-3.5 border backdrop-blur-[16px] backdrop-saturate-[160%] transition-all duration-200 cursor-pointer flex flex-col gap-2 ${
                     selected
                       ? "bg-foreground text-background border-transparent shadow-[0_3px_10px_rgba(74,62,54,0.12),inset_0_1px_0_rgba(255,255,255,0.2)]"
                       : "bg-glass-strong text-foreground border-glass-border shadow-[var(--glass-shadow-sm),0_0_0_1px_var(--glass-ring),inset_0_1px_0_var(--glass-inset)] hover:-translate-y-0.5 hover:bg-surface"
@@ -521,7 +525,7 @@ export function DolarView({
                 </button>
               );
             })}
-          </div>
+          </HorizontalCardCarousel>
         </section>
       ) : null}
 

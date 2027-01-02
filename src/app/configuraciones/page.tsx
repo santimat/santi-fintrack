@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, Settings, ShieldAlert } from "lucide-react";
 import { PushNotificationsCard } from "@/components/PushNotificationsManager";
+import { ThemeSettingsCard } from "@/components/ThemeSettingsCard";
 
 export const metadata: Metadata = {
   title: "Configuraciones",
@@ -18,6 +19,8 @@ export default function ConfiguracionesPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <ThemeSettingsCard />
+
         <Link
           href="/reservas"
           className="group rounded-2xl bg-surface border border-border p-6 hover:border-foreground/30 transition-all"

@@ -8,12 +8,40 @@ import {
   Inbox,
   LogOut,
   MessageSquarePlus,
+  Monitor,
+  Moon,
   Settings,
+  Sun,
   Upload,
 } from "lucide-react";
 import type { AuthUserProfile } from "@/app/auth/me/route";
 import { FeedbackModal } from "@/components/feedback/FeedbackModal";
+import { useTheme } from "@/components/ThemeProvider";
+import {
+  SegmentedControl,
+  type SegmentedControlOption,
+} from "@/components/ui/SegmentedControl";
 import { isFeedbackAdmin } from "@/lib/feedback";
+import type { ThemePreference } from "@/lib/theme";
+
+const USER_MENU_THEME_OPTIONS: readonly SegmentedControlOption<ThemePreference>[] =
+  [
+    {
+      value: "light",
+      label: "Claro",
+      icon: <Sun className="h-3 w-3 shrink-0" />,
+    },
+    {
+      value: "dark",
+      label: "Oscuro",
+      icon: <Moon className="h-3 w-3 shrink-0" />,
+    },
+    {
+      value: "system",
+      label: "Sistema",
+      icon: <Monitor className="h-3 w-3 shrink-0" />,
+    },
+  ];
 
 interface UserMenuProps {
   user: AuthUserProfile | null;
@@ -74,6 +102,7 @@ export function UserMenu({ user, variant, collapsed }: UserMenuProps) {
   const [open, setOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const { preference, setPreference } = useTheme();
 
   const isAdmin = isFeedbackAdmin(user?.email);
   const isSidebarVariant = variant === "sidebar" || variant === "rail";
@@ -227,6 +256,21 @@ export function UserMenu({ user, variant, collapsed }: UserMenuProps) {
               <Settings className="h-4 w-4 text-muted shrink-0" />
               <span>Configuraciones</span>
             </Link>
+          </div>
+
+          <div className="px-2.5 py-2 border-t border-[var(--glass-divider)]">
+            <p className="px-1 mb-1.5 text-[11px] font-medium text-muted">
+              Tema
+            </p>
+            <SegmentedControl
+              options={USER_MENU_THEME_OPTIONS}
+              value={preference}
+              onChange={setPreference}
+              ariaLabel="Tema de la interfaz"
+              size="xs"
+              fullWidth
+              className="[&_.segmented-btn]:px-1.5 [&_.segmented-btn]:h-6"
+            />
           </div>
 
           <div className="p-1.5 border-t border-[var(--glass-divider)]">
