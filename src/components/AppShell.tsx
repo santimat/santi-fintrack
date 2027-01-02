@@ -1,8 +1,8 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, LayoutGrid, Plus, X } from "lucide-react";
 import type { AuthUserProfile } from "@/app/auth/me/route";
 import { AppLogo } from "@/components/AppLogo";
@@ -45,15 +45,46 @@ const MENU_TONE_CLASSES = {
   warning: "bg-warning-soft text-warning",
 } as const;
 
+function FeedbackPromptListener({
+  isStandalone,
+  onOpen,
+}: {
+  isStandalone: boolean;
+  onOpen: () => void;
+}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const wantsFeedbackFromUrl =
+    !isStandalone && searchParams.get("feedback") === "1";
+
+  useEffect(() => {
+    if (!wantsFeedbackFromUrl) return;
+
+    const timer = window.setTimeout(() => {
+      onOpen();
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete("feedback");
+      const cleanUrl = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`;
+      router.replace(cleanUrl, { scroll: false });
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [wantsFeedbackFromUrl, onOpen, router]);
+
+  return null;
+}
+
 function AppShellInner({ children }: AppShellProps) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const headerAction = useCurrentHeaderAction();
   const headerBack = useCurrentHeaderBack();
   const [user, setUser] = useState<AuthUserProfile | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
+  const handleOpenFeedbackModal = useCallback(() => {
+    setFeedbackModalOpen(true);
+  }, []);
   const sidebarCloseTimerRef = useRef<number | null>(null);
 
   const sidebarCollapsed = !sidebarExpanded;
@@ -118,23 +149,6 @@ function AppShellInner({ children }: AppShellProps) {
       active = false;
     };
   }, [isStandalone]);
-
-  const wantsFeedbackFromUrl =
-    !isStandalone && searchParams.get("feedback") === "1";
-
-  useEffect(() => {
-    if (!wantsFeedbackFromUrl) return;
-
-    const timer = window.setTimeout(() => {
-      setFeedbackModalOpen(true);
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.delete("feedback");
-      const cleanUrl = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`;
-      window.history.replaceState(window.history.state, "", cleanUrl);
-    }, 0);
-
-    return () => window.clearTimeout(timer);
-  }, [wantsFeedbackFromUrl]);
 
   useEffect(() => {
     if (
@@ -520,6 +534,13 @@ function AppShellInner({ children }: AppShellProps) {
           </button>
         ) : null}
       </div>
+
+      <Suspense fallback={null}>
+        <FeedbackPromptListener
+          isStandalone={isStandalone}
+          onOpen={handleOpenFeedbackModal}
+        />
+      </Suspense>
 
       <FeedbackModal
         open={feedbackModalOpen}
