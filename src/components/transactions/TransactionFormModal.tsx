@@ -220,8 +220,56 @@ export function TransactionFormModal({
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [categoryModalKey, setCategoryModalKey] = useState(0);
   const [swapCount, setSwapCount] = useState(0);
+  const fromCardRef = useRef<HTMLDivElement>(null);
+  const toCardRef = useRef<HTMLDivElement>(null);
+  const prevSwapRectsRef = useRef<{ from: DOMRect; to: DOMRect } | null>(null);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
   const amountCaretRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const prev = prevSwapRectsRef.current;
+    const fromEl = fromCardRef.current;
+    const toEl = toCardRef.current;
+    if (!prev || !fromEl || !toEl) return;
+    prevSwapRectsRef.current = null;
+
+    const pairs: Array<[HTMLDivElement, DOMRect]> = [
+      [fromEl, prev.to],
+      [toEl, prev.from],
+    ];
+
+    const cleanups: Array<() => void> = [];
+
+    for (const [el, prevRect] of pairs) {
+      const nextRect = el.getBoundingClientRect();
+      const dx = prevRect.left - nextRect.left;
+      const dy = prevRect.top - nextRect.top;
+      if (dx === 0 && dy === 0) continue;
+
+      el.style.transition = "none";
+      el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+      // Force reflow so the browser registers the inverted starting position
+      el.getBoundingClientRect();
+      el.style.transition = "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)";
+      el.style.transform = "translate3d(0, 0, 0)";
+
+      const reset = () => {
+        el.style.transition = "";
+        el.style.transform = "";
+      };
+      const timer = window.setTimeout(reset, 360);
+      el.addEventListener("transitionend", reset, { once: true });
+      cleanups.push(() => {
+        window.clearTimeout(timer);
+        el.removeEventListener("transitionend", reset);
+        reset();
+      });
+    }
+
+    return () => {
+      cleanups.forEach((fn) => fn());
+    };
+  }, [swapCount]);
 
   useLayoutEffect(() => {
     const input = amountInputRef.current;
@@ -1092,7 +1140,7 @@ export function TransactionFormModal({
               <input type="hidden" name="to_wallet_id" value={toWalletId} />
               <input type="hidden" name="to_reserve_id" value={toReserveId} />
 
-              <div className="space-y-1.5">
+              <div ref={fromCardRef} className="space-y-1.5">
                 <GlassSelectRow
                   id="tx-from-wallet"
                   label="Origen · De dónde sale"
@@ -1247,6 +1295,14 @@ export function TransactionFormModal({
                 <button
                   type="button"
                   onClick={() => {
+                    const fromEl = fromCardRef.current;
+                    const toEl = toCardRef.current;
+                    if (fromEl && toEl) {
+                      prevSwapRectsRef.current = {
+                        from: fromEl.getBoundingClientRect(),
+                        to: toEl.getBoundingClientRect(),
+                      };
+                    }
                     const prevFromWallet = fromWalletId;
                     const prevFromReserve = fromReserveId;
                     setFromWalletId(toWalletId);
@@ -1268,7 +1324,7 @@ export function TransactionFormModal({
                 </button>
               </div>
 
-              <div className="space-y-1.5">
+              <div ref={toCardRef} className="space-y-1.5">
                 <GlassSelectRow
                   id="tx-to-wallet"
                   label="Destino · Adónde va"

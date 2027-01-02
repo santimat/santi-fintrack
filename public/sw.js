@@ -43,6 +43,8 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const targetUrl =
     (event.notification.data && event.notification.data.url) || "/reservas";
+  const resolvedUrl = new URL(targetUrl, self.location.origin).href;
+  const wantsFeedback = targetUrl.includes("feedback=1");
 
   event.waitUntil(
     self.clients
@@ -50,11 +52,25 @@ self.addEventListener("notificationclick", (event) => {
       .then((clientList) => {
         for (const client of clientList) {
           if ("focus" in client) {
-            client.focus();
-            if ("navigate" in client) {
-              return client.navigate(targetUrl);
-            }
-            return client;
+            return client.focus().then((focused) => {
+              const target = focused || client;
+              if (wantsFeedback && typeof target.postMessage === "function") {
+                target.postMessage({ type: "OPEN_FEEDBACK_MODAL" });
+              }
+              if ("navigate" in target && target.url !== resolvedUrl) {
+                return target.navigate(targetUrl).then((navigated) => {
+                  if (
+                    wantsFeedback &&
+                    navigated &&
+                    typeof navigated.postMessage === "function"
+                  ) {
+                    navigated.postMessage({ type: "OPEN_FEEDBACK_MODAL" });
+                  }
+                  return navigated;
+                });
+              }
+              return target;
+            });
           }
         }
         return self.clients.openWindow(targetUrl);

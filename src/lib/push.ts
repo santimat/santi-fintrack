@@ -683,3 +683,166 @@ export async function runDueScheduledIncomeReminders(): Promise<{
 
   return { checked: incomeRows.length, notified, skipped: false };
 }
+
+const FEEDBACK_PROMPT_MIN_DAYS = 5;
+const FEEDBACK_PROMPT_MIN_TRANSACTIONS = 5;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export async function sendFeedbackPromptNotifications(): Promise<{
+  checked: number;
+  notified: number;
+  skipped: boolean;
+  reason?: string;
+}> {
+  if (!isSupabaseAdminConfigured()) {
+    return {
+      checked: 0,
+      notified: 0,
+      skipped: true,
+      reason: "SUPABASE_SERVICE_ROLE_KEY no está configurada.",
+    };
+  }
+  if (!ensureVapidConfigured()) {
+    return {
+      checked: 0,
+      notified: 0,
+      skipped: true,
+      reason: "Las claves VAPID no están configuradas.",
+    };
+  }
+
+  const supabase = createAdminClient();
+  const cutoffMs = Date.now() - FEEDBACK_PROMPT_MIN_DAYS * MS_PER_DAY;
+
+  const { data: subRows, error: subsError } = await supabase
+    .from("push_subscriptions")
+    .select("id, user_id, endpoint, p256dh, auth, created_at");
+
+  if (subsError || !subRows || subRows.length === 0) {
+    return { checked: 0, notified: 0, skipped: false };
+  }
+
+  const subsByUser = new Map<string, PushSubscriptionRecord[]>();
+  const earliestSubMsByUser = new Map<string, number>();
+
+  for (const row of subRows) {
+    const list = subsByUser.get(row.user_id);
+    const record: PushSubscriptionRecord = {
+      id: row.id,
+      user_id: row.user_id,
+      endpoint: row.endpoint,
+      p256dh: row.p256dh,
+      auth: row.auth,
+    };
+    if (list) list.push(record);
+    else subsByUser.set(row.user_id, [record]);
+
+    if (row.created_at) {
+      const ts = Date.parse(String(row.created_at));
+      if (!Number.isNaN(ts)) {
+        const prev = earliestSubMsByUser.get(row.user_id);
+        if (prev === undefined || ts < prev) {
+          earliestSubMsByUser.set(row.user_id, ts);
+        }
+      }
+    }
+  }
+
+  const userIds = Array.from(subsByUser.keys());
+
+  const [deliveredRes, feedbackRes] = await Promise.all([
+    supabase
+      .from("feedback_prompt_deliveries")
+      .select("user_id")
+      .in("user_id", userIds),
+    supabase.from("user_feedback").select("user_id").in("user_id", userIds),
+  ]);
+
+  const excludedUserIds = new Set<string>();
+  for (const row of deliveredRes.data ?? []) {
+    if (row.user_id) excludedUserIds.add(row.user_id);
+  }
+  for (const row of feedbackRes.data ?? []) {
+    if (row.user_id) excludedUserIds.add(row.user_id);
+  }
+
+  const candidateUserIds = userIds.filter((id) => !excludedUserIds.has(id));
+  if (candidateUserIds.length === 0) {
+    return { checked: 0, notified: 0, skipped: false };
+  }
+
+  const txStats = await Promise.all(
+    candidateUserIds.map(async (userId) => {
+      const { data, count, error } = await supabase
+        .from("transactions")
+        .select("created_at", { count: "exact" })
+        .eq("user_id", userId)
+        .order("created_at", { ascending: true })
+        .limit(1);
+
+      if (error) {
+        return { userId, count: 0, earliestTxMs: undefined };
+      }
+
+      const firstCreatedAt = data?.[0]?.created_at;
+      const parsed = firstCreatedAt ? Date.parse(String(firstCreatedAt)) : NaN;
+      return {
+        userId,
+        count: count ?? 0,
+        earliestTxMs: Number.isNaN(parsed) ? undefined : parsed,
+      };
+    })
+  );
+
+  let notified = 0;
+  const expiredSubIds: string[] = [];
+
+  for (const { userId, count, earliestTxMs } of txStats) {
+    if (count < FEEDBACK_PROMPT_MIN_TRANSACTIONS) continue;
+
+    const earliestSubMs = earliestSubMsByUser.get(userId);
+    let earliestUsageMs: number | undefined;
+    if (earliestSubMs !== undefined && earliestTxMs !== undefined) {
+      earliestUsageMs = Math.min(earliestSubMs, earliestTxMs);
+    } else {
+      earliestUsageMs = earliestSubMs ?? earliestTxMs;
+    }
+
+    if (earliestUsageMs === undefined || earliestUsageMs > cutoffMs) {
+      continue;
+    }
+
+    const userSubs = subsByUser.get(userId) ?? [];
+    if (userSubs.length === 0) continue;
+
+    const res = await sendWebPushToSubscriptions(userSubs, {
+      title: "¿Cómo venís usando FinTrack?",
+      body: "Contanos qué te sirve o qué mejorarías — te lleva 10 segundos.",
+      url: "/?feedback=1",
+      tag: "feedback-prompt",
+    });
+
+    if (res.expiredSubscriptionIds.length > 0) {
+      expiredSubIds.push(...res.expiredSubscriptionIds);
+    }
+
+    if (res.sentCount > 0) {
+      notified += 1;
+      await supabase
+        .from("feedback_prompt_deliveries")
+        .upsert(
+          { user_id: userId },
+          { onConflict: "user_id", ignoreDuplicates: true }
+        );
+    }
+  }
+
+  if (expiredSubIds.length > 0) {
+    await supabase
+      .from("push_subscriptions")
+      .delete()
+      .in("id", Array.from(new Set(expiredSubIds)));
+  }
+
+  return { checked: candidateUserIds.length, notified, skipped: false };
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -84,6 +84,11 @@ export function DolarView({
 
   const [selectedCasa, setSelectedCasa] = useState<string>("blue");
   const [rateSide, setRateSide] = useState<RateSide>("venta");
+  const [isReversed, setIsReversed] = useState(false);
+  const [swapCount, setSwapCount] = useState(0);
+  const usdCardRef = useRef<HTMLLabelElement>(null);
+  const arsCardRef = useRef<HTMLLabelElement>(null);
+  const prevRectsRef = useRef<{ usd: DOMRect; ars: DOMRect } | null>(null);
   const [usdInput, setUsdInput] = useState("100");
   const [arsInput, setArsInput] = useState(() => {
     const blue = initialQuotes.find((q) => q.casa === "blue");
@@ -154,6 +159,64 @@ export function DolarView({
     if (side === "promedio") return (quote.compra + quote.venta) / 2;
     return quote.venta;
   }
+
+  function handleSwapCards() {
+    const usdEl = usdCardRef.current;
+    const arsEl = arsCardRef.current;
+    if (usdEl && arsEl) {
+      prevRectsRef.current = {
+        usd: usdEl.getBoundingClientRect(),
+        ars: arsEl.getBoundingClientRect(),
+      };
+    }
+    setIsReversed((prev) => !prev);
+    setSwapCount((c) => c + 1);
+  }
+
+  useLayoutEffect(() => {
+    const prev = prevRectsRef.current;
+    const usdEl = usdCardRef.current;
+    const arsEl = arsCardRef.current;
+    if (!prev || !usdEl || !arsEl) return;
+    prevRectsRef.current = null;
+
+    const pairs: Array<[HTMLLabelElement, DOMRect]> = [
+      [usdEl, prev.usd],
+      [arsEl, prev.ars],
+    ];
+
+    const cleanups: Array<() => void> = [];
+
+    for (const [el, prevRect] of pairs) {
+      const nextRect = el.getBoundingClientRect();
+      const dx = prevRect.left - nextRect.left;
+      const dy = prevRect.top - nextRect.top;
+      if (dx === 0 && dy === 0) continue;
+
+      el.style.transition = "none";
+      el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+      // Force reflow so the browser registers the inverted starting position
+      el.getBoundingClientRect();
+      el.style.transition = "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)";
+      el.style.transform = "translate3d(0, 0, 0)";
+
+      const reset = () => {
+        el.style.transition = "";
+        el.style.transform = "";
+      };
+      const timer = window.setTimeout(reset, 360);
+      el.addEventListener("transitionend", reset, { once: true });
+      cleanups.push(() => {
+        window.clearTimeout(timer);
+        el.removeEventListener("transitionend", reset);
+        reset();
+      });
+    }
+
+    return () => {
+      cleanups.forEach((fn) => fn());
+    };
+  }, [isReversed]);
 
   function handleChangeSide(nextSide: RateSide) {
     setRateSide(nextSide);
@@ -490,8 +553,11 @@ export function DolarView({
           <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-center gap-2 md:gap-3">
             {/* Input USD */}
             <label
+              ref={usdCardRef}
               htmlFor="conv-usd"
-              className="rounded-[14px] sm:rounded-[var(--radius-md)] bg-surface border border-border px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-text focus-within:ring-2 focus-within:ring-brand-red/35 focus-within:border-brand-red transition-all"
+              className={`${
+                isReversed ? "order-3" : "order-1"
+              } rounded-[14px] sm:rounded-[var(--radius-md)] bg-surface border border-border px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-text focus-within:ring-2 focus-within:ring-brand-red/35 focus-within:border-brand-red transition-[border-color,box-shadow]`}
             >
               <div className="min-w-0 flex-1">
                 <span className="block text-[10px] font-bold uppercase text-muted">
@@ -520,17 +586,30 @@ export function DolarView({
               </span>
             </label>
 
-            {/* Swap badge */}
-            <div className="flex justify-center -my-3 md:my-0 z-10">
-              <span className="h-8 w-8 rounded-full bg-foreground text-background inline-flex items-center justify-center shadow-[0_2px_8px_rgba(74,62,54,0.12)]">
-                <ArrowUpDown className="h-3.5 w-3.5" strokeWidth={2.2} />
-              </span>
+            {/* Swap button */}
+            <div className="order-2 flex justify-center -my-3 md:my-0 z-10">
+              <button
+                type="button"
+                onClick={handleSwapCards}
+                aria-label="Intercambiar dólares y pesos"
+                title="Intercambiar USD y ARS"
+                className="h-8 w-8 rounded-full bg-foreground text-background inline-flex items-center justify-center shadow-[0_2px_8px_rgba(74,62,54,0.12)] cursor-pointer hover:scale-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red/40"
+              >
+                <ArrowUpDown
+                  className="h-3.5 w-3.5 transition-transform duration-300 ease-out"
+                  strokeWidth={2.2}
+                  style={{ transform: `rotate(${swapCount * 180}deg)` }}
+                />
+              </button>
             </div>
 
             {/* Input ARS */}
             <label
+              ref={arsCardRef}
               htmlFor="conv-ars"
-              className={`${glassWellClass} px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-text focus-within:ring-2 focus-within:ring-brand-red/35 focus-within:border-brand-red transition-all`}
+              className={`${
+                isReversed ? "order-1" : "order-3"
+              } ${glassWellClass} px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-text focus-within:ring-2 focus-within:ring-brand-red/35 focus-within:border-brand-red transition-[border-color,box-shadow]`}
             >
               <div className="min-w-0 flex-1">
                 <span className="block text-[10px] font-bold uppercase text-muted">

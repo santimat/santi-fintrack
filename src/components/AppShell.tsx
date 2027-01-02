@@ -2,10 +2,11 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, LayoutGrid, Plus, X } from "lucide-react";
 import type { AuthUserProfile } from "@/app/auth/me/route";
 import { AppLogo } from "@/components/AppLogo";
+import { FeedbackModal } from "@/components/feedback/FeedbackModal";
 import {
   HeaderActionProvider,
   useCurrentHeaderAction,
@@ -46,11 +47,13 @@ const MENU_TONE_CLASSES = {
 
 function AppShellInner({ children }: AppShellProps) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const headerAction = useCurrentHeaderAction();
   const headerBack = useCurrentHeaderBack();
   const [user, setUser] = useState<AuthUserProfile | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
+  const [feedbackModalOpen, setFeedbackModalOpen] = useState(false);
   const sidebarCloseTimerRef = useRef<number | null>(null);
 
   const sidebarCollapsed = !sidebarExpanded;
@@ -113,6 +116,44 @@ function AppShellInner({ children }: AppShellProps) {
 
     return () => {
       active = false;
+    };
+  }, [isStandalone]);
+
+  const wantsFeedbackFromUrl =
+    !isStandalone && searchParams.get("feedback") === "1";
+
+  useEffect(() => {
+    if (!wantsFeedbackFromUrl) return;
+
+    const timer = window.setTimeout(() => {
+      setFeedbackModalOpen(true);
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.delete("feedback");
+      const cleanUrl = `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`;
+      window.history.replaceState(window.history.state, "", cleanUrl);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [wantsFeedbackFromUrl]);
+
+  useEffect(() => {
+    if (
+      isStandalone ||
+      typeof navigator === "undefined" ||
+      !("serviceWorker" in navigator)
+    ) {
+      return;
+    }
+
+    function handleSwMessage(event: MessageEvent) {
+      if (event.data?.type === "OPEN_FEEDBACK_MODAL") {
+        setFeedbackModalOpen(true);
+      }
+    }
+
+    navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener("message", handleSwMessage);
     };
   }, [isStandalone]);
 
@@ -479,6 +520,11 @@ function AppShellInner({ children }: AppShellProps) {
           </button>
         ) : null}
       </div>
+
+      <FeedbackModal
+        open={feedbackModalOpen}
+        onClose={() => setFeedbackModalOpen(false)}
+      />
     </div>
   );
 }
