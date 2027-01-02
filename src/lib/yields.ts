@@ -1,7 +1,11 @@
 import { normalizeKey } from "@/lib/transactions";
-import type { Transaction, Wallet, WalletYieldDay } from "@/lib/wallets";
+import type { Reserve, Transaction, Wallet, WalletYieldDay } from "@/lib/wallets";
 
 export type WalletYieldMode = "none" | "synced" | "manual";
+
+export const FCI_CUTOFF_TIME = "16:00";
+
+const AVAILABLE_POCKET_KEY = "__available__";
 
 export interface YieldProviderDefinition {
   id: string;
@@ -101,6 +105,16 @@ export interface YieldProviderRate {
   capArs: number | null;
   updatedAt: string | null; // YYYY-MM-DD
   note: string | null;
+  referenceTna30d?: number | null;
+  source?: "fci" | "otros";
+}
+
+export interface PendingYieldPocketBreakdown {
+  reserveId: string | null; // null = Saldo disponible
+  label: string;
+  color: string | null;
+  baseBalanceArs: number;
+  estimatedAmountArs: number;
 }
 
 export interface PendingWalletYieldDay {
@@ -108,6 +122,9 @@ export interface PendingWalletYieldDay {
   walletName: string;
   walletColor: string;
   yieldDate: string;
+  includedDates: string[];
+  creditReserves: boolean;
+  pocketBreakdown: PendingYieldPocketBreakdown[];
   estimatedAmountArs: number;
   baseBalanceArs: number;
   tna: number;
@@ -150,44 +167,282 @@ function diffIsoDays(fromIso: string, toIso: string): number {
   return Math.round((to.getTime() - from.getTime()) / 86_400_000);
 }
 
-function getWalletArsDelta(tx: Transaction, walletId: string): number {
-  let delta = 0;
+function isBusinessDayIso(iso: string): boolean {
+  const dt = parseIsoDateUtc(iso);
+  if (!dt) return false;
+  const dow = dt.getUTCDay();
+  return dow !== 0 && dow !== 6;
+}
 
-  if (tx.type === "income") {
-    if (tx.to_wallet_id === walletId && tx.currency === "ARS") {
-      delta += tx.amount;
-    }
-  } else if (tx.type === "expense") {
-    if (tx.from_wallet_id === walletId && tx.currency === "ARS") {
-      delta -= tx.amount;
-    }
-  } else if (tx.type === "transfer") {
-    if (tx.currency === "ARS") {
-      if (tx.from_wallet_id === walletId && tx.to_wallet_id !== walletId) {
-        delta -= tx.amount;
-      } else if (tx.to_wallet_id === walletId && tx.from_wallet_id !== walletId) {
-        delta += tx.amount;
+function nextBusinessDayIso(iso: string): string {
+  let cursor = addDaysIso(iso, 1);
+  while (!isBusinessDayIso(cursor)) {
+    cursor = addDaysIso(cursor, 1);
+  }
+  return cursor;
+}
+
+function isFciWallet(
+  wallet: Pick<Wallet, "yield_mode" | "yield_provider">
+): boolean {
+  if (wallet.yield_mode !== "synced") return false;
+  return YIELD_PROVIDERS_BY_ID.get(wallet.yield_provider ?? "")?.source === "fci";
+}
+
+function getLastLiquidatableIso(
+  todayIso: string,
+  updatedAt: string | null,
+  isFci: boolean
+): string {
+  if (!isFci) return todayIso;
+  if (updatedAt && parseIsoDateUtc(updatedAt) && updatedAt < todayIso) {
+    return updatedAt;
+  }
+  return todayIso;
+}
+
+function getEffectiveTxDate(tx: Transaction, isFci: boolean): string {
+  if (!isFci) return tx.transaction_date;
+  const txTime = tx.transaction_time ?? null;
+  if (
+    !isBusinessDayIso(tx.transaction_date) ||
+    (txTime !== null && txTime >= FCI_CUTOFF_TIME)
+  ) {
+    return nextBusinessDayIso(tx.transaction_date);
+  }
+  return tx.transaction_date;
+}
+
+interface PocketDeltaEntry {
+  pocketKey: string;
+  delta: number;
+}
+
+function getWalletPocketArsDeltas(
+  tx: Transaction,
+  walletId: string
+): {
+  totalDelta: number;
+  isInternalTransfer: boolean;
+  entries: PocketDeltaEntry[];
+} {
+  const amount = Number(tx.amount) || 0;
+  if (amount <= 0) {
+    return { totalDelta: 0, isInternalTransfer: false, entries: [] };
+  }
+
+  const entries: PocketDeltaEntry[] = [];
+  let totalDelta = 0;
+  const isInternalTransfer =
+    tx.type === "transfer" &&
+    tx.from_wallet_id === walletId &&
+    tx.to_wallet_id === walletId &&
+    tx.currency === "ARS";
+
+  // Outflow leg
+  if (tx.from_wallet_id === walletId && tx.currency === "ARS") {
+    if (tx.from_reserve_id) {
+      if (tx.type === "expense") {
+        const fromRes =
+          tx.reserve_amount !== null && tx.reserve_amount !== undefined
+            ? Math.min(amount, Math.max(0, Number(tx.reserve_amount)))
+            : amount;
+        const fromAvail = round2(amount - fromRes);
+        if (fromRes > 0) {
+          entries.push({ pocketKey: tx.from_reserve_id, delta: -fromRes });
+        }
+        if (fromAvail > 0) {
+          entries.push({ pocketKey: AVAILABLE_POCKET_KEY, delta: -fromAvail });
+        }
+        totalDelta = round2(totalDelta - amount);
+      } else {
+        entries.push({ pocketKey: tx.from_reserve_id, delta: -amount });
+        totalDelta = round2(totalDelta - amount);
       }
-    }
-  } else if (tx.type === "exchange") {
-    if (tx.from_wallet_id === walletId && tx.currency === "ARS") {
-      delta -= tx.amount;
-    }
-    if (
-      tx.to_wallet_id === walletId &&
-      tx.to_currency === "ARS" &&
-      tx.to_amount !== null
-    ) {
-      delta += tx.to_amount;
-    }
-  } else if (tx.type === "adjustment") {
-    if (tx.currency === "ARS") {
-      if (tx.to_wallet_id === walletId) delta += tx.amount;
-      if (tx.from_wallet_id === walletId) delta -= tx.amount;
+    } else {
+      entries.push({ pocketKey: AVAILABLE_POCKET_KEY, delta: -amount });
+      totalDelta = round2(totalDelta - amount);
     }
   }
 
-  return delta;
+  // Inflow leg
+  if (tx.to_wallet_id === walletId) {
+    const inAmount =
+      tx.type === "exchange" && tx.to_amount !== null
+        ? Number(tx.to_amount) || 0
+        : amount;
+    const inCurrency =
+      tx.type === "exchange" && tx.to_currency ? tx.to_currency : tx.currency;
+
+    if (inCurrency === "ARS" && inAmount > 0) {
+      const targetKey = tx.to_reserve_id ?? AVAILABLE_POCKET_KEY;
+      entries.push({ pocketKey: targetKey, delta: inAmount });
+      totalDelta = round2(totalDelta + inAmount);
+    }
+  }
+
+  return { totalDelta, isInternalTransfer, entries };
+}
+
+function addMapNumber(
+  map: Map<string, number>,
+  key: string,
+  delta: number
+): void {
+  if (delta === 0) return;
+  map.set(key, round2((map.get(key) ?? 0) + delta));
+}
+
+function addDatePocketDelta(
+  byDate: Map<string, Map<string, number>>,
+  dateIso: string,
+  pocketKey: string,
+  delta: number
+): void {
+  if (delta === 0) return;
+  let dateMap = byDate.get(dateIso);
+  if (!dateMap) {
+    dateMap = new Map<string, number>();
+    byDate.set(dateIso, dateMap);
+  }
+  addMapNumber(dateMap, pocketKey, delta);
+}
+
+interface DayPocketAllocation {
+  pocketKey: string;
+  baseBalanceArs: number;
+  estimatedAmountArs: number;
+}
+
+function computeDayPocketAllocations(
+  pocketRunning: Map<string, number>,
+  pocketIntradayOut: Map<string, number> | undefined,
+  pocketPendingYield: Map<string, number>,
+  targetRemuneratedTotal: number,
+  targetDayYield: number,
+  dailyRate: number
+): DayPocketAllocation[] {
+  if (targetRemuneratedTotal <= 0 && targetDayYield <= 0) {
+    return [];
+  }
+
+  const keys = new Set<string>([
+    ...pocketRunning.keys(),
+    ...(pocketIntradayOut ? pocketIntradayOut.keys() : []),
+    ...pocketPendingYield.keys(),
+  ]);
+
+  const positive: Array<{ pocketKey: string; rawBase: number }> = [];
+  let sumPositive = 0;
+
+  for (const key of keys) {
+    const rawBase = round2(
+      (pocketRunning.get(key) ?? 0) +
+        (pocketIntradayOut?.get(key) ?? 0) +
+        (pocketPendingYield.get(key) ?? 0)
+    );
+    if (rawBase > 0) {
+      positive.push({ pocketKey: key, rawBase });
+      sumPositive = round2(sumPositive + rawBase);
+    }
+  }
+
+  if (positive.length === 0 || sumPositive <= 0) {
+    return [];
+  }
+
+  const needsScale = Math.abs(sumPositive - targetRemuneratedTotal) > 0.005;
+  const scale = needsScale ? targetRemuneratedTotal / sumPositive : 1;
+
+  const allocations: DayPocketAllocation[] = positive.map((item) => {
+    const baseBalanceArs = round2(item.rawBase * scale);
+    const estimatedAmountArs =
+      dailyRate > 0 ? round2(baseBalanceArs * dailyRate) : 0;
+    return {
+      pocketKey: item.pocketKey,
+      baseBalanceArs,
+      estimatedAmountArs,
+    };
+  });
+
+  // Ajustar centavos de redondeo en el bolsillo de mayor saldo
+  let largestIdx = 0;
+  for (let i = 1; i < allocations.length; i++) {
+    if (allocations[i].baseBalanceArs > allocations[largestIdx].baseBalanceArs) {
+      largestIdx = i;
+    }
+  }
+
+  if (needsScale) {
+    const sumBase = allocations.reduce((acc, a) => round2(acc + a.baseBalanceArs), 0);
+    const baseDiff = round2(targetRemuneratedTotal - sumBase);
+    if (Math.abs(baseDiff) > 0) {
+      allocations[largestIdx].baseBalanceArs = Math.max(
+        0,
+        round2(allocations[largestIdx].baseBalanceArs + baseDiff)
+      );
+    }
+  }
+
+  if (targetDayYield > 0) {
+    const sumEst = allocations.reduce(
+      (acc, a) => round2(acc + a.estimatedAmountArs),
+      0
+    );
+    const estDiff = round2(targetDayYield - sumEst);
+    if (Math.abs(estDiff) > 0) {
+      allocations[largestIdx].estimatedAmountArs = Math.max(
+        0,
+        round2(allocations[largestIdx].estimatedAmountArs + estDiff)
+      );
+    }
+  }
+
+  return allocations;
+}
+
+function buildPocketBreakdown(
+  estimatedByPocket: Map<string, number>,
+  baseByPocket: Map<string, number>,
+  reservesById: Map<string, Reserve>
+): PendingYieldPocketBreakdown[] {
+  const breakdown: PendingYieldPocketBreakdown[] = [];
+
+  for (const [key, rawEst] of estimatedByPocket.entries()) {
+    const estimatedAmountArs = round2(rawEst);
+    if (estimatedAmountArs <= 0) continue;
+
+    const baseBalanceArs = Math.max(0, round2(baseByPocket.get(key) ?? 0));
+    if (key === AVAILABLE_POCKET_KEY) {
+      breakdown.push({
+        reserveId: null,
+        label: "Saldo disponible",
+        color: null,
+        baseBalanceArs,
+        estimatedAmountArs,
+      });
+    } else {
+      const reserve = reservesById.get(key);
+      breakdown.push({
+        reserveId: key,
+        label: reserve?.name ?? "Reserva",
+        color: reserve?.color ?? null,
+        baseBalanceArs,
+        estimatedAmountArs,
+      });
+    }
+  }
+
+  breakdown.sort((a, b) => {
+    if (a.reserveId === null && b.reserveId !== null) return -1;
+    if (b.reserveId === null && a.reserveId !== null) return 1;
+    if (b.estimatedAmountArs !== a.estimatedAmountArs) {
+      return b.estimatedAmountArs - a.estimatedAmountArs;
+    }
+    return a.label.localeCompare(b.label, "es-AR");
+  });
+
+  return breakdown;
 }
 
 interface ResolvedWalletYieldRate {
@@ -256,7 +511,8 @@ export function collectPendingWalletYieldDays(
   transactions: Transaction[],
   yieldDays: WalletYieldDay[],
   ratesByProvider: Record<string, YieldProviderRate>,
-  todayIso: string
+  todayIso: string,
+  reserves: Reserve[] = []
 ): PendingWalletYieldDay[] {
   if (!parseIsoDateUtc(todayIso)) {
     return [];
@@ -266,6 +522,7 @@ export function collectPendingWalletYieldDays(
   const resolvedKeys = new Set<string>(
     yieldDays.map((yd) => `${yd.wallet_id}:${yd.yield_date}`)
   );
+  const reservesById = new Map<string, Reserve>(reserves.map((r) => [r.id, r]));
 
   const pending: PendingWalletYieldDay[] = [];
 
@@ -277,24 +534,94 @@ export function collectPendingWalletYieldDays(
       continue;
     }
 
+    const isFci = isFciWallet(wallet);
+    const creditReserves = Boolean(wallet.yield_credit_reserves);
+    const lastLiquidatableIso = getLastLiquidatableIso(
+      todayIso,
+      resolvedRate.updatedAt,
+      isFci
+    );
+
     const rawStart = wallet.yield_started_at ?? todayIso;
     const effectiveStart = rawStart < minStartIso ? minStartIso : rawStart;
-    if (effectiveStart > todayIso) continue;
+    if (effectiveStart > lastLiquidatableIso) continue;
 
     let openingBalance = wallet.initial_balance_ars;
-    const deltasByDate = new Map<string, number>();
+    const intradayOutByDate = new Map<string, number>();
+    const closingDeltaByDate = new Map<string, number>();
     const recordedYieldDates = new Set<string>();
 
+    const pocketRunning = new Map<string, number>();
+    if (wallet.initial_balance_ars !== 0) {
+      pocketRunning.set(AVAILABLE_POCKET_KEY, wallet.initial_balance_ars);
+    }
+    const pocketIntradayByDate = new Map<string, Map<string, number>>();
+    const pocketClosingByDate = new Map<string, Map<string, number>>();
+
     for (const tx of transactions) {
-      const delta = getWalletArsDelta(tx, wallet.id);
-      if (delta !== 0) {
-        if (tx.transaction_date < effectiveStart) {
-          openingBalance += delta;
-        } else if (tx.transaction_date <= todayIso) {
-          deltasByDate.set(
-            tx.transaction_date,
-            (deltasByDate.get(tx.transaction_date) ?? 0) + delta
-          );
+      const { totalDelta, isInternalTransfer, entries } =
+        getWalletPocketArsDeltas(tx, wallet.id);
+
+      if (entries.length > 0) {
+        const effectiveDate = getEffectiveTxDate(tx, isFci);
+        if (effectiveDate < effectiveStart) {
+          openingBalance = round2(openingBalance + totalDelta);
+          if (creditReserves) {
+            for (const entry of entries) {
+              addMapNumber(pocketRunning, entry.pocketKey, entry.delta);
+            }
+          }
+        } else if (effectiveDate <= lastLiquidatableIso) {
+          if (isFci) {
+            if (isInternalTransfer) {
+              if (creditReserves) {
+                for (const entry of entries) {
+                  addDatePocketDelta(
+                    pocketClosingByDate,
+                    effectiveDate,
+                    entry.pocketKey,
+                    entry.delta
+                  );
+                }
+              }
+            } else {
+              for (const entry of entries) {
+                if (entry.delta < 0) {
+                  addMapNumber(intradayOutByDate, effectiveDate, entry.delta);
+                  if (creditReserves) {
+                    addDatePocketDelta(
+                      pocketIntradayByDate,
+                      effectiveDate,
+                      entry.pocketKey,
+                      entry.delta
+                    );
+                  }
+                } else if (entry.delta > 0) {
+                  addMapNumber(closingDeltaByDate, effectiveDate, entry.delta);
+                  if (creditReserves) {
+                    addDatePocketDelta(
+                      pocketClosingByDate,
+                      effectiveDate,
+                      entry.pocketKey,
+                      entry.delta
+                    );
+                  }
+                }
+              }
+            }
+          } else {
+            addMapNumber(closingDeltaByDate, effectiveDate, totalDelta);
+            if (creditReserves) {
+              for (const entry of entries) {
+                addDatePocketDelta(
+                  pocketClosingByDate,
+                  effectiveDate,
+                  entry.pocketKey,
+                  entry.delta
+                );
+              }
+            }
+          }
         }
       }
 
@@ -303,7 +630,7 @@ export function collectPendingWalletYieldDays(
         tx.to_wallet_id === wallet.id &&
         tx.currency === "ARS" &&
         tx.transaction_date >= effectiveStart &&
-        tx.transaction_date <= todayIso &&
+        tx.transaction_date <= lastLiquidatableIso &&
         normalizeKey(tx.category ?? "") === "rendimientos"
       ) {
         recordedYieldDates.add(tx.transaction_date);
@@ -313,13 +640,20 @@ export function collectPendingWalletYieldDays(
     const dailyRate = resolvedRate.tna / 100 / 365;
     let runningBalance = openingBalance;
     let pendingCompoundedYield = 0;
+    const pocketPendingYield = new Map<string, number>();
+
+    // Acumulador de grupo para FCI (fines de semana y días previos no hábiles)
+    let groupDates: string[] = [];
+    let groupEstimatedArs = 0;
+    let groupPocketEstimated = new Map<string, number>();
+    let groupPocketBase = new Map<string, number>();
 
     let cursorIso = effectiveStart;
-    while (cursorIso <= todayIso) {
-      // Saldo de apertura del día (antes de movimientos de cursorIso) + capitalización de días pendientes previos
+    while (cursorIso <= lastLiquidatableIso) {
+      const intradayOut = intradayOutByDate.get(cursorIso) ?? 0;
       const baseBalance = Math.max(
         0,
-        round2(runningBalance + pendingCompoundedYield)
+        round2(runningBalance + intradayOut + pendingCompoundedYield)
       );
       const remuneratedBalance =
         resolvedRate.capArs !== null
@@ -331,27 +665,124 @@ export function collectPendingWalletYieldDays(
         resolvedKeys.has(`${wallet.id}:${cursorIso}`) ||
         recordedYieldDates.has(cursorIso);
 
-      if (!isResolved && estimatedAmountArs > 0) {
-        pending.push({
-          walletId: wallet.id,
-          walletName: wallet.name,
-          walletColor: wallet.color,
-          yieldDate: cursorIso,
+      let dayPocketAllocations: DayPocketAllocation[] = [];
+      if (creditReserves && !isResolved && estimatedAmountArs > 0) {
+        dayPocketAllocations = computeDayPocketAllocations(
+          pocketRunning,
+          pocketIntradayByDate.get(cursorIso),
+          pocketPendingYield,
+          remuneratedBalance,
           estimatedAmountArs,
-          baseBalanceArs: round2(remuneratedBalance),
-          tna: resolvedRate.tna,
-          providerLabel: resolvedRate.providerLabel,
-          daysAgo: Math.max(0, diffIsoDays(cursorIso, todayIso)),
-        });
-        pendingCompoundedYield = round2(
-          pendingCompoundedYield + estimatedAmountArs
+          dailyRate
         );
       }
 
-      // Al cierre del día se incorporan los movimientos de cursorIso para el día siguiente
+      if (!isResolved && estimatedAmountArs > 0) {
+        pendingCompoundedYield = round2(
+          pendingCompoundedYield + estimatedAmountArs
+        );
+        if (creditReserves) {
+          for (const alloc of dayPocketAllocations) {
+            addMapNumber(
+              pocketPendingYield,
+              alloc.pocketKey,
+              alloc.estimatedAmountArs
+            );
+          }
+        }
+
+        if (isFci) {
+          groupDates.push(cursorIso);
+          groupEstimatedArs = round2(groupEstimatedArs + estimatedAmountArs);
+          if (creditReserves) {
+            for (const alloc of dayPocketAllocations) {
+              addMapNumber(
+                groupPocketEstimated,
+                alloc.pocketKey,
+                alloc.estimatedAmountArs
+              );
+              groupPocketBase.set(alloc.pocketKey, alloc.baseBalanceArs);
+            }
+          }
+        } else {
+          let pocketBreakdown: PendingYieldPocketBreakdown[] = [];
+          if (creditReserves) {
+            const estMap = new Map<string, number>();
+            const baseMap = new Map<string, number>();
+            for (const alloc of dayPocketAllocations) {
+              estMap.set(alloc.pocketKey, alloc.estimatedAmountArs);
+              baseMap.set(alloc.pocketKey, alloc.baseBalanceArs);
+            }
+            pocketBreakdown = buildPocketBreakdown(estMap, baseMap, reservesById);
+          }
+
+          pending.push({
+            walletId: wallet.id,
+            walletName: wallet.name,
+            walletColor: wallet.color,
+            yieldDate: cursorIso,
+            includedDates: [cursorIso],
+            creditReserves,
+            pocketBreakdown,
+            estimatedAmountArs,
+            baseBalanceArs: round2(remuneratedBalance),
+            tna: resolvedRate.tna,
+            providerLabel: resolvedRate.providerLabel,
+            daysAgo: Math.max(0, diffIsoDays(cursorIso, todayIso)),
+          });
+        }
+      }
+
+      if (isFci && isBusinessDayIso(cursorIso) && groupDates.length > 0) {
+        if (groupEstimatedArs > 0) {
+          const pocketBreakdown = creditReserves
+            ? buildPocketBreakdown(
+                groupPocketEstimated,
+                groupPocketBase,
+                reservesById
+              )
+            : [];
+
+          pending.push({
+            walletId: wallet.id,
+            walletName: wallet.name,
+            walletColor: wallet.color,
+            yieldDate: cursorIso,
+            includedDates: [...groupDates],
+            creditReserves,
+            pocketBreakdown,
+            estimatedAmountArs: round2(groupEstimatedArs),
+            baseBalanceArs: round2(remuneratedBalance),
+            tna: resolvedRate.tna,
+            providerLabel: resolvedRate.providerLabel,
+            daysAgo: Math.max(0, diffIsoDays(cursorIso, todayIso)),
+          });
+        }
+
+        groupDates = [];
+        groupEstimatedArs = 0;
+        groupPocketEstimated = new Map<string, number>();
+        groupPocketBase = new Map<string, number>();
+      }
+
+      // Al cierre del día se incorporan egresos intradía y entradas para el día siguiente
       runningBalance = round2(
-        runningBalance + (deltasByDate.get(cursorIso) ?? 0)
+        runningBalance + intradayOut + (closingDeltaByDate.get(cursorIso) ?? 0)
       );
+      if (creditReserves) {
+        const intradayMap = pocketIntradayByDate.get(cursorIso);
+        if (intradayMap) {
+          for (const [key, delta] of intradayMap.entries()) {
+            addMapNumber(pocketRunning, key, delta);
+          }
+        }
+        const closingMap = pocketClosingByDate.get(cursorIso);
+        if (closingMap) {
+          for (const [key, delta] of closingMap.entries()) {
+            addMapNumber(pocketRunning, key, delta);
+          }
+        }
+      }
       cursorIso = addDaysIso(cursorIso, 1);
     }
   }
@@ -388,12 +819,14 @@ export function computeWalletMonthlyYield(
   wallet: Pick<
     Wallet,
     "id" | "initial_balance_ars" | "yield_mode" | "yield_provider" | "yield_tna"
-  > & { yield_started_at?: string | null },
+  > & { yield_started_at?: string | null; yield_credit_reserves?: boolean },
   transactions: Transaction[],
   ratesByProvider: Record<string, YieldProviderRate>,
   todayIso: string,
-  yieldDays: WalletYieldDay[] = []
+  yieldDays: WalletYieldDay[] = [],
+  reserves: Reserve[] = []
 ): WalletYieldSummary | null {
+  void reserves;
   const resolvedRate = resolveWalletYieldRate(wallet, ratesByProvider);
   if (!resolvedRate) {
     return null;
@@ -403,6 +836,13 @@ export function computeWalletMonthlyYield(
   if (!match) {
     return null;
   }
+
+  const isFci = isFciWallet(wallet);
+  const lastLiquidatableIso = getLastLiquidatableIso(
+    todayIso,
+    resolvedRate.updatedAt,
+    isFci
+  );
 
   const year = Number(match[1]);
   const month = Number(match[2]);
@@ -427,21 +867,34 @@ export function computeWalletMonthlyYield(
   );
 
   let openingBalance = wallet.initial_balance_ars;
-  const deltasByDate = new Map<string, number>();
+  const intradayOutByDate = new Map<string, number>();
+  const closingDeltaByDate = new Map<string, number>();
   const recordedYieldDates = new Set<string>();
   let recordedThisMonthArs = 0;
   let lastRecordedYieldDate: string | null = null;
 
   for (const tx of transactions) {
-    const delta = getWalletArsDelta(tx, wallet.id);
-    if (delta !== 0) {
-      if (tx.transaction_date < simStartIso) {
-        openingBalance += delta;
-      } else if (tx.transaction_date <= todayIso) {
-        deltasByDate.set(
-          tx.transaction_date,
-          (deltasByDate.get(tx.transaction_date) ?? 0) + delta
-        );
+    const { totalDelta, isInternalTransfer, entries } =
+      getWalletPocketArsDeltas(tx, wallet.id);
+
+    if (entries.length > 0) {
+      const effectiveDate = getEffectiveTxDate(tx, isFci);
+      if (effectiveDate < simStartIso) {
+        openingBalance = round2(openingBalance + totalDelta);
+      } else if (effectiveDate <= todayIso) {
+        if (isFci) {
+          if (!isInternalTransfer) {
+            for (const entry of entries) {
+              if (entry.delta < 0) {
+                addMapNumber(intradayOutByDate, effectiveDate, entry.delta);
+              } else if (entry.delta > 0) {
+                addMapNumber(closingDeltaByDate, effectiveDate, entry.delta);
+              }
+            }
+          }
+        } else {
+          addMapNumber(closingDeltaByDate, effectiveDate, totalDelta);
+        }
       }
     }
 
@@ -468,6 +921,8 @@ export function computeWalletMonthlyYield(
   let monthTotalEstimated = 0;
   let unsettledMonth = 0;
   let unsettledDaysCount = 0;
+  let pendingGroupDatesCount = 0;
+  let pendingGroupAmount = 0;
   let todayEstimated = 0;
   let currentRemuneratedBalance = 0;
 
@@ -478,10 +933,10 @@ export function computeWalletMonthlyYield(
 
   let cursorIso = simStartIso;
   while (cursorIso <= todayIso) {
-    // Saldo de apertura del día + capitalización de rendimientos pendientes previos
+    const intradayOut = intradayOutByDate.get(cursorIso) ?? 0;
     const baseBalance = Math.max(
       0,
-      round2(runningBalance + pendingCompoundedYield)
+      round2(runningBalance + intradayOut + pendingCompoundedYield)
     );
     const remuneratedBalance =
       resolvedRate.capArs !== null
@@ -495,10 +950,30 @@ export function computeWalletMonthlyYield(
 
     const isResolved =
       resolvedDates.has(cursorIso) || recordedYieldDates.has(cursorIso);
-    if (cursorIso >= effectivePendingStart && !isResolved && dayYield > 0) {
-      unsettledMonth += dayYield;
-      unsettledDaysCount += 1;
+    const isLiquidatableWindow =
+      cursorIso >= effectivePendingStart && cursorIso <= lastLiquidatableIso;
+
+    if (isLiquidatableWindow && !isResolved && dayYield > 0) {
       pendingCompoundedYield = round2(pendingCompoundedYield + dayYield);
+      if (isFci) {
+        pendingGroupDatesCount += 1;
+        pendingGroupAmount = round2(pendingGroupAmount + dayYield);
+      } else {
+        unsettledMonth += dayYield;
+        unsettledDaysCount += 1;
+      }
+    }
+
+    if (
+      isFci &&
+      cursorIso <= lastLiquidatableIso &&
+      isBusinessDayIso(cursorIso) &&
+      pendingGroupDatesCount > 0
+    ) {
+      unsettledMonth += pendingGroupAmount;
+      unsettledDaysCount += 1;
+      pendingGroupDatesCount = 0;
+      pendingGroupAmount = 0;
     }
 
     if (cursorIso === todayIso) {
@@ -507,7 +982,7 @@ export function computeWalletMonthlyYield(
     }
 
     runningBalance = round2(
-      runningBalance + (deltasByDate.get(cursorIso) ?? 0)
+      runningBalance + intradayOut + (closingDeltaByDate.get(cursorIso) ?? 0)
     );
     cursorIso = addDaysIso(cursorIso, 1);
   }

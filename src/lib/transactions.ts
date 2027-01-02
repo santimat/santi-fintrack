@@ -25,6 +25,34 @@ export function normalizeKey(raw: string): string {
   return raw.trim().toLocaleLowerCase("es-AR");
 }
 
+const TRANSACTION_TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * Devuelve la hora actual "HH:MM" en horario de Argentina (ej: "14:35").
+ */
+export function getTodayArgentinaTime(): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+
+  const rawHour = parts.find((p) => p.type === "hour")?.value ?? "00";
+  const hour = rawHour === "24" ? "00" : rawHour.padStart(2, "0");
+  const minute = (parts.find((p) => p.type === "minute")?.value ?? "00").padStart(2, "0");
+  return `${hour}:${minute}`;
+}
+
+/**
+ * Valida y normaliza una hora en formato "HH:MM" (24 hs).
+ */
+export function normalizeTransactionTime(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  return TRANSACTION_TIME_REGEX.test(trimmed) ? trimmed : null;
+}
+
 export function getMonthLabel(monthKey: string): string {
   const [yearStr, monthStr] = monthKey.split("-");
   const year = Number(yearStr);
@@ -374,6 +402,7 @@ export function mapWalletRow(row: Record<string, unknown>): Wallet {
     yield_started_at: row.yield_started_at
       ? String(row.yield_started_at).slice(0, 10)
       : null,
+    yield_credit_reserves: Boolean(row.yield_credit_reserves),
     archived: Boolean(row.archived),
     note: row.note ? String(row.note) : null,
     created_at: String(row.created_at),
@@ -453,6 +482,9 @@ export function mapTransactionRow(row: Record<string, unknown>): Transaction {
     to_reserve_id: row.to_reserve_id ? String(row.to_reserve_id) : null,
     subscription_id: row.subscription_id ? String(row.subscription_id) : null,
     transaction_date: String(row.transaction_date),
+    transaction_time: normalizeTransactionTime(
+      row.transaction_time ? String(row.transaction_time) : null
+    ),
     note: row.note ? String(row.note) : null,
     created_at: String(row.created_at),
   };
@@ -480,6 +512,64 @@ export function mapWalletYieldDayRow(
         : null,
     transaction_id: row.transaction_id ? String(row.transaction_id) : null,
     resolved_at: String(row.resolved_at ?? row.created_at ?? ""),
+    created_at: String(row.created_at ?? ""),
+  };
+}
+
+export type CategoryIconName =
+  | "shopping-cart"
+  | "utensils"
+  | "coffee"
+  | "bus"
+  | "zap"
+  | "home"
+  | "dumbbell"
+  | "heart"
+  | "shopping-bag"
+  | "graduation-cap"
+  | "plane"
+  | "gamepad-2";
+
+export const CATEGORY_ICON_NAMES: readonly CategoryIconName[] = [
+  "shopping-cart",
+  "utensils",
+  "coffee",
+  "bus",
+  "zap",
+  "home",
+  "dumbbell",
+  "heart",
+  "shopping-bag",
+  "graduation-cap",
+  "plane",
+  "gamepad-2",
+] as const;
+
+export interface TransactionCategory {
+  id: string;
+  kind: "expense" | "income";
+  name: string;
+  icon: CategoryIconName;
+  color: string;
+  created_at: string;
+}
+
+export function parseCategoryIconName(raw: string | null | undefined): CategoryIconName {
+  if (raw && (CATEGORY_ICON_NAMES as readonly string[]).includes(raw)) {
+    return raw as CategoryIconName;
+  }
+  return "shopping-cart";
+}
+
+export function mapTransactionCategoryRow(
+  row: Record<string, unknown>
+): TransactionCategory {
+  return {
+    id: String(row.id),
+    kind: row.kind === "income" ? "income" : "expense",
+    name: String(row.name ?? "").trim(),
+    icon: parseCategoryIconName(row.icon ? String(row.icon) : null),
+    color: String(row.color ?? "#234E6B"),
     created_at: String(row.created_at ?? ""),
   };
 }

@@ -18,6 +18,7 @@ create table if not exists public.wallets (
   yield_provider text check (yield_provider is null or char_length(trim(yield_provider)) > 0),
   yield_tna numeric(6, 2) check (yield_tna is null or (yield_tna > 0 and yield_tna <= 1000)),
   yield_started_at date,
+  yield_credit_reserves boolean not null default false,
   archived boolean not null default false,
   note text,
   created_at timestamptz not null default now(),
@@ -139,6 +140,8 @@ create table if not exists public.subscriptions (
   trial_reminder_enabled boolean not null default false,
   trial_reminder_days_before smallint not null default 3 check (trial_reminder_days_before >= 0 and trial_reminder_days_before <= 30),
   note text,
+  service_key text,
+  icon text,
   created_at timestamptz not null default now(),
   constraint subscriptions_billing_reminder_check check (
     (not billing_reminder_enabled) or (billing_day is not null)
@@ -217,6 +220,7 @@ create table if not exists public.transactions (
   to_reserve_id uuid references public.reserves(id) on delete set null,
   subscription_id uuid references public.subscriptions(id) on delete set null,
   transaction_date date not null default current_date,
+  transaction_time text,
   note text,
   created_at timestamptz not null default now(),
   constraint transactions_shape_check check (
@@ -241,6 +245,9 @@ create table if not exists public.transactions (
   ),
   constraint transactions_reserve_amount_lte_amount_check check (
     reserve_amount is null or reserve_amount <= amount
+  ),
+  constraint transactions_time_format_check check (
+    transaction_time is null or transaction_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
   )
 );
 
@@ -786,3 +793,95 @@ drop policy if exists "Users can delete their own wallet yield days" on public.w
 create policy "Users can delete their own wallet yield days"
   on public.wallet_yield_days for delete to authenticated
   using ((select auth.uid()) = user_id);
+
+-- =============================================================================
+-- Categorías personalizadas de transacciones (ícono + color de acento)
+-- =============================================================================
+
+create table if not exists public.transaction_categories (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('expense', 'income')),
+  name text not null,
+  icon text not null default 'shopping-cart',
+  color text not null default '#234E6B',
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists transaction_categories_user_kind_name_uidx
+  on public.transaction_categories (user_id, kind, lower(trim(name)));
+
+create index if not exists transaction_categories_user_kind_idx
+  on public.transaction_categories (user_id, kind, created_at desc);
+
+alter table public.transaction_categories enable row level security;
+
+drop policy if exists "Users can view their own transaction categories" on public.transaction_categories;
+create policy "Users can view their own transaction categories"
+  on public.transaction_categories for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can insert their own transaction categories" on public.transaction_categories;
+create policy "Users can insert their own transaction categories"
+  on public.transaction_categories for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can update their own transaction categories" on public.transaction_categories;
+create policy "Users can update their own transaction categories"
+  on public.transaction_categories for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can delete their own transaction categories" on public.transaction_categories;
+create policy "Users can delete their own transaction categories"
+  on public.transaction_categories for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- =============================================================================
+-- Feedback de usuarios y bandeja de administración
+-- =============================================================================
+
+create table if not exists public.user_feedback (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  user_email text,
+  user_name text,
+  type text not null check (type in ('idea', 'improvement', 'bug')),
+  message text not null check (char_length(trim(message)) >= 5 and char_length(message) <= 2000),
+  page_path text not null default '/',
+  status text not null default 'pending' check (status in ('pending', 'in_progress', 'done')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists user_feedback_status_created_idx
+  on public.user_feedback (status, created_at desc);
+
+create index if not exists user_feedback_user_id_idx
+  on public.user_feedback (user_id);
+
+alter table public.user_feedback enable row level security;
+
+drop policy if exists "Users can insert their own feedback" on public.user_feedback;
+create policy "Users can insert their own feedback"
+  on public.user_feedback for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "Users can view their own feedback or admin can view all" on public.user_feedback;
+create policy "Users can view their own feedback or admin can view all"
+  on public.user_feedback for select to authenticated
+  using (
+    (select auth.uid()) = user_id
+    or lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'tinomaturo14@gmail.com'
+  );
+
+drop policy if exists "Admin can update feedback" on public.user_feedback;
+create policy "Admin can update feedback"
+  on public.user_feedback for update to authenticated
+  using (lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'tinomaturo14@gmail.com')
+  with check (lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'tinomaturo14@gmail.com');
+
+drop policy if exists "Admin can delete feedback" on public.user_feedback;
+create policy "Admin can delete feedback"
+  on public.user_feedback for delete to authenticated
+  using (lower(coalesce((select auth.jwt()) ->> 'email', '')) = 'tinomaturo14@gmail.com');

@@ -171,6 +171,8 @@ export async function fetchWalletYieldRates(): Promise<
         capArs,
         updatedAt: fecha,
         note,
+        referenceTna30d: null,
+        source: "otros",
       };
       continue;
     }
@@ -185,10 +187,26 @@ export async function fetchWalletYieldRates(): Promise<
       continue;
     }
 
-    // 1. Intentar TNA anualizada sobre ventana de ~30 días
-    let tnaPct: number | null = null;
-    let used30dWindow = false;
+    // 1. Calcular TNA real del último VCP publicado (ultimo vs penultimo)
+    let dailyTna: number | null = null;
+    const penultimo = fciPenultimoByFund.get(provider.fundName);
+    if (penultimo) {
+      const vcpPenultimo = Number(penultimo.vcp);
+      const fechaPenultimo =
+        typeof penultimo.fecha === "string"
+          ? penultimo.fecha.slice(0, 10)
+          : "";
+      dailyTna = computeAnnualizedTnaFromVcp(
+        vcpUltimo,
+        fechaUltimo,
+        vcpPenultimo,
+        fechaPenultimo,
+        1
+      );
+    }
 
+    // 2. Calcular TNA anualizada de referencia sobre ventana de ~30 días
+    let referenceTna30d: number | null = null;
     for (const offset of FCI_30D_OFFSETS) {
       const targetIso = addDaysIso(fechaUltimo, offset);
       if (!targetIso) continue;
@@ -210,31 +228,13 @@ export async function fetchWalletYieldRates(): Promise<
         15
       );
       if (candidateTna !== null) {
-        tnaPct = candidateTna;
-        used30dWindow = true;
+        referenceTna30d = candidateTna;
         break;
       }
     }
 
-    // 2. Fallback limpio al cálculo con penultimo si no hubo snapshot ~30 días
-    if (tnaPct === null) {
-      const penultimo = fciPenultimoByFund.get(provider.fundName);
-      if (penultimo) {
-        const vcpPenultimo = Number(penultimo.vcp);
-        const fechaPenultimo =
-          typeof penultimo.fecha === "string"
-            ? penultimo.fecha.slice(0, 10)
-            : "";
-        tnaPct = computeAnnualizedTnaFromVcp(
-          vcpUltimo,
-          fechaUltimo,
-          vcpPenultimo,
-          fechaPenultimo,
-          1
-        );
-      }
-    }
-
+    // 3. Usar VCP diario como tasa principal; fallback a TNA 30d solo si falla penultimo
+    const tnaPct = dailyTna ?? referenceTna30d;
     if (tnaPct === null) continue;
 
     result[provider.id] = {
@@ -243,9 +243,14 @@ export async function fetchWalletYieldRates(): Promise<
       tna: tnaPct,
       capArs: null,
       updatedAt: fechaUltimo,
-      note: used30dWindow
-        ? "FCI Money Market (TNA 30d CAFCI)"
-        : "FCI Money Market (CAFCI)",
+      note:
+        dailyTna !== null
+          ? "FCI Money Market (VCP diario CAFCI)"
+          : referenceTna30d !== null
+            ? "FCI Money Market (TNA 30d CAFCI)"
+            : "FCI Money Market (CAFCI)",
+      referenceTna30d,
+      source: "fci",
     };
   }
 

@@ -5,6 +5,7 @@ import { BUDGET_TAG_COLORS, normalizeHexColor } from "@/lib/constants";
 import { getTodayArgentinaIsoDate } from "@/lib/format";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { normalizeTransactionTime } from "@/lib/transactions";
 import {
   parseCurrency,
   type Currency,
@@ -138,6 +139,11 @@ export async function createReserve(
   }
 
   if (initialAmountParsed.value && initialWalletId) {
+    const transactionTime = normalizeTransactionTime(
+      formData.get("transaction_time")
+        ? String(formData.get("transaction_time"))
+        : null
+    );
     await supabase.from("transactions").insert({
       user_id: user.id,
       type: "transfer",
@@ -149,6 +155,7 @@ export async function createReserve(
       to_wallet_id: initialWalletId,
       to_reserve_id: created.id,
       transaction_date: getTodayArgentinaIsoDate(),
+      transaction_time: transactionTime,
       note: "Reserva inicial",
     });
   }

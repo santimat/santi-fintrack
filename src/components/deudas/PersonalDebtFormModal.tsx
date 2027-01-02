@@ -1,18 +1,29 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
-import { AlertCircle, ArrowDownLeft, ArrowUpRight, Loader2, X } from "lucide-react";
+import { useActionState, useEffect, useId, useState } from "react";
+import {
+  AlertCircle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Check,
+  FileText,
+  Pencil,
+  User,
+  Wallet as WalletIconLucide,
+  X,
+} from "lucide-react";
 import {
   createPersonalDebt,
   updatePersonalDebt,
   type PersonalDebtActionState,
 } from "@/app/deudas/actions";
 import { BottomSheet } from "@/components/BottomSheet";
-import { CurrencyInput } from "@/components/CurrencyInput";
 import { DatePicker } from "@/components/DatePicker";
-import { SelectField } from "@/components/SelectField";
+import { GlassOptionPicker } from "@/components/deudas/GlassOptionPicker";
+import { GlassButton } from "@/components/ui/GlassButton";
 import {
   formatArsFromNumber,
+  formatArsInput,
   formatCurrency,
   formatUsd,
   parseArsInput,
@@ -53,6 +64,7 @@ export function PersonalDebtFormModal({
   alreadyPaidAmount = 0,
   onClose,
 }: PersonalDebtFormModalProps) {
+  const formId = useId();
   const isEditing = Boolean(editingDebt);
   const activeWallets = wallets.filter((w) => !w.archived);
 
@@ -91,7 +103,8 @@ export function PersonalDebtFormModal({
     }
   }, [state, onClose]);
 
-  const parsedTotal = Number(parseArsInput(totalAmount));
+  const parsedTotalRaw = parseArsInput(totalAmount);
+  const parsedTotal = Number(parsedTotalRaw);
   const belowAlreadyPaid =
     isEditing &&
     alreadyPaidAmount > 0 &&
@@ -140,14 +153,46 @@ export function PersonalDebtFormModal({
       onClose={onClose}
       disabled={isPending}
       title={isEditing ? "Editar deuda personal" : "Nueva deuda personal"}
-      description="Las deudas personales se registran fuera del Saldo Total de tus Billeteras hasta que asentás cada pago."
+      description="Se registra fuera del Saldo Total de tus billeteras hasta que asentás cada pago."
+      footer={
+        <div className="flex items-center justify-end gap-2.5">
+          <GlassButton
+            tone="glass"
+            size="md"
+            onClick={onClose}
+            disabled={isPending}
+            label="Cancelar"
+          />
+          <GlassButton
+            type="submit"
+            form={formId}
+            tone="primary"
+            size="md"
+            loading={isPending}
+            icon={<Check className="h-[15px] w-[15px]" strokeWidth={2.4} />}
+            label={
+              isPending
+                ? "Guardando..."
+                : isEditing
+                  ? "Guardar cambios"
+                  : "Crear deuda"
+            }
+            disabled={
+              isPending ||
+              belowAlreadyPaid ||
+              (!isEditing && recordInitialTx && activeWallets.length === 0)
+            }
+          />
+        </div>
+      }
     >
-      <form action={formAction} onSubmit={handleSubmit} className="space-y-4">
+      <form id={formId} action={formAction} onSubmit={handleSubmit} className="space-y-3">
         {editingDebt ? (
           <input type="hidden" name="id" value={editingDebt.id} />
         ) : null}
         <input type="hidden" name="direction" value={direction} />
         <input type="hidden" name="currency" value={currency} />
+        <input type="hidden" name="total_amount" value={parsedTotalRaw} />
         <input
           type="hidden"
           name="record_initial_transaction"
@@ -165,64 +210,141 @@ export function PersonalDebtFormModal({
         />
 
         {errorToShow ? (
-          <div className="flex items-start gap-2 rounded-xl bg-brand-red-soft border border-brand-red/20 px-3.5 py-2.5 text-xs text-brand-red">
+          <div className="flex items-start gap-2 rounded-[14px] bg-brand-red-soft border border-brand-red/20 px-3.5 py-2.5 text-xs font-medium text-brand-red">
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{errorToShow}</span>
           </div>
         ) : null}
 
-        {/* Dirección */}
-        <div className="space-y-1.5">
-          <span className="block text-xs font-medium text-foreground">
-            Tipo de deuda
-          </span>
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-pill p-1">
-            <button
-              type="button"
-              onClick={() => setDirection("receivable")}
-              className={`h-10 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                isReceivable
-                  ? "bg-income text-white"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              <ArrowDownLeft className="h-3.5 w-3.5" />
-              <span>A cobrar (me deben)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDirection("payable")}
-              className={`h-10 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                !isReceivable
-                  ? "bg-brand-red text-white"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              <ArrowUpRight className="h-3.5 w-3.5" />
-              <span>A pagar (debo)</span>
-            </button>
-          </div>
+        {/* Direction Switcher */}
+        <div
+          role="tablist"
+          aria-label="Tipo de deuda"
+          className="grid grid-cols-2 gap-1.5 rounded-full bg-pill p-1 shadow-[inset_0_1px_2px_rgba(54,44,38,0.08)]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isReceivable}
+            onClick={() => setDirection("receivable")}
+            className={`h-9 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              isReceivable
+                ? "bg-income text-white shadow-[0_5px_14px_rgba(30,107,69,0.25),inset_0_1px_0_rgba(255,255,255,0.22)]"
+                : "text-muted hover:text-foreground"
+            }`}
+          >
+            <ArrowDownLeft className="h-3.5 w-3.5" strokeWidth={2.4} />
+            <span>A cobrar (me deben)</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isReceivable}
+            onClick={() => setDirection("payable")}
+            className={`h-9 rounded-full text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              !isReceivable
+                ? "bg-brand-red text-white shadow-[0_5px_14px_rgba(168,35,35,0.25),inset_0_1px_0_rgba(255,255,255,0.22)]"
+                : "text-muted hover:text-foreground"
+            }`}
+          >
+            <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={2.4} />
+            <span>A pagar (debo)</span>
+          </button>
         </div>
 
-        {/* Persona con autocompletado */}
+        {/* Focal Amount + Currency Well */}
+        <div className="rounded-[14px] glass-subtle border border-border/80 px-4 py-3 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="pd-total-amount"
+              className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted"
+            >
+              Monto total
+            </label>
+            <div className="inline-flex rounded-full bg-pill p-[3px] gap-0.5">
+              {(["ARS", "USD"] as const).map((cur) => (
+                <button
+                  key={cur}
+                  type="button"
+                  onClick={() => setCurrency(cur)}
+                  className={`h-6 px-2.5 rounded-full font-mono text-[11px] font-bold transition-colors cursor-pointer ${
+                    currency === cur
+                      ? "bg-foreground text-background"
+                      : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  {cur}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-baseline gap-1.5">
+            <span
+              className={`font-mono text-[22px] font-bold shrink-0 ${
+                isReceivable ? "text-income" : "text-brand-red"
+              }`}
+            >
+              {currency === "USD" ? "US$" : "$"}
+            </span>
+            <input
+              id="pd-total-amount"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              required
+              value={totalAmount}
+              onChange={(e) => {
+                setClientError(null);
+                setTotalAmount(formatArsInput(e.target.value));
+              }}
+              placeholder="0"
+              className={`w-full bg-transparent font-mono text-[30px] sm:text-[32px] font-bold tracking-[-0.04em] leading-none tabular-nums text-foreground placeholder:text-muted/35 focus:outline-none ${
+                isReceivable ? "caret-income" : "caret-brand-red"
+              }`}
+            />
+          </div>
+
+          {isEditing && alreadyPaidAmount > 0 ? (
+            <p
+              className={`text-[11px] ${
+                belowAlreadyPaid ? "text-brand-red font-medium" : "text-muted"
+              }`}
+            >
+              Ya pagado:{" "}
+              <span className="font-mono font-semibold tabular-nums">
+                {formatMoney(alreadyPaidAmount, currency)}
+              </span>
+              . El monto total no puede quedar por debajo de este importe.
+            </p>
+          ) : null}
+        </div>
+
+        {/* Persona + Autocomplete Suggestions */}
         <div className="space-y-1.5">
           <label
             htmlFor="pd-person"
-            className="block text-xs font-medium text-foreground"
+            className="block text-xs font-semibold text-foreground pl-0.5"
           >
             Persona
           </label>
-          <input
-            id="pd-person"
-            name="person_name"
-            type="text"
-            list="pd-person-suggestions"
-            required
-            value={personName}
-            onChange={(e) => setPersonName(e.target.value)}
-            placeholder="Ej: Martín, Sofía, Papá"
-            className="w-full h-10 px-3 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted/60 focus:outline-none focus:border-foreground"
-          />
+          <div className="relative">
+            <User
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted"
+              strokeWidth={2}
+            />
+            <input
+              id="pd-person"
+              name="person_name"
+              type="text"
+              list="pd-person-suggestions"
+              required
+              value={personName}
+              onChange={(e) => setPersonName(e.target.value)}
+              placeholder="Ej: Martín, Sofía, Papá"
+              className="w-full h-10 pl-9 pr-3 rounded-[12px] bg-glass-strong border border-border/85 text-[13px] font-medium text-foreground placeholder:text-muted/65 shadow-[0_3px_10px_rgba(54,44,38,0.04),inset_0_1px_0_var(--glass-inset)] focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
+            />
+          </div>
           {existingPersonNames.length > 0 ? (
             <>
               <datalist id="pd-person-suggestions">
@@ -232,21 +354,25 @@ export function PersonalDebtFormModal({
               </datalist>
               {visibleSuggestions.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {visibleSuggestions.map((name) => (
-                    <button
-                      key={name}
-                      type="button"
-                      onClick={() => setPersonName(name)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
-                        personName.trim().toLocaleLowerCase("es-AR") ===
-                        name.toLocaleLowerCase("es-AR")
-                          ? "bg-foreground text-background border-foreground"
-                          : "bg-background text-muted border-border hover:text-foreground hover:bg-pill"
-                      }`}
-                    >
-                      {name}
-                    </button>
-                  ))}
+                  {visibleSuggestions.map((name) => {
+                    const active =
+                      personName.trim().toLocaleLowerCase("es-AR") ===
+                      name.toLocaleLowerCase("es-AR");
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() => setPersonName(name)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          active
+                            ? "bg-foreground text-background border-foreground"
+                            : "bg-glass-strong text-muted border-border/85 hover:text-foreground"
+                        }`}
+                      >
+                        {name}
+                      </button>
+                    );
+                  })}
                 </div>
               ) : null}
             </>
@@ -257,80 +383,34 @@ export function PersonalDebtFormModal({
         <div className="space-y-1.5">
           <label
             htmlFor="pd-title"
-            className="block text-xs font-medium text-foreground"
+            className="block text-xs font-semibold text-foreground pl-0.5"
           >
             Concepto / Título
           </label>
-          <input
-            id="pd-title"
-            name="title"
-            type="text"
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Ej: Cena del viernes, Préstamo alquiler"
-            className="w-full h-10 px-3 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted/60 focus:outline-none focus:border-foreground"
-          />
-        </div>
-
-        {/* Monto total + moneda */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between">
-            <label
-              htmlFor="pd-total-amount"
-              className="text-xs font-medium text-foreground"
-            >
-              Monto total
-            </label>
-            <div className="inline-flex rounded-md bg-pill p-0.5 text-[10px] font-semibold">
-              {(["ARS", "USD"] as const).map((cur) => (
-                <button
-                  key={cur}
-                  type="button"
-                  onClick={() => setCurrency(cur)}
-                  className={`px-2 py-0.5 rounded cursor-pointer ${
-                    currency === cur
-                      ? "bg-foreground text-background"
-                      : "text-muted"
-                  }`}
-                >
-                  {cur}
-                </button>
-              ))}
-            </div>
+          <div className="relative">
+            <Pencil
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted"
+              strokeWidth={2}
+            />
+            <input
+              id="pd-title"
+              name="title"
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ej: Cena del viernes, Préstamo alquiler"
+              className="w-full h-10 pl-9 pr-3 rounded-[12px] bg-glass-strong border border-border/85 text-[13px] font-medium text-foreground placeholder:text-muted/65 shadow-[0_3px_10px_rgba(54,44,38,0.04),inset_0_1px_0_var(--glass-inset)] focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
+            />
           </div>
-          <CurrencyInput
-            id="pd-total-amount"
-            name="total_amount"
-            prefix={currency === "USD" ? "US$" : "$"}
-            required
-            value={totalAmount}
-            onChange={(val) => {
-              setClientError(null);
-              setTotalAmount(val);
-            }}
-          />
-          {isEditing && alreadyPaidAmount > 0 ? (
-            <p
-              className={`text-[11px] ${
-                belowAlreadyPaid ? "text-brand-red font-medium" : "text-muted"
-              }`}
-            >
-              Ya pagado:{" "}
-              <span className="font-semibold tabular-nums">
-                {formatMoney(alreadyPaidAmount, currency)}
-              </span>
-              . El monto total no puede quedar por debajo de este importe.
-            </p>
-          ) : null}
         </div>
 
         {/* Fechas */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div className="space-y-1.5">
             <label
               htmlFor="pd-origin-date"
-              className="block text-xs font-medium text-foreground"
+              className="block text-xs font-semibold text-foreground pl-0.5"
             >
               Fecha de origen
             </label>
@@ -344,10 +424,10 @@ export function PersonalDebtFormModal({
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between px-0.5">
               <label
                 htmlFor="pd-due-date"
-                className="text-xs font-medium text-foreground"
+                className="text-xs font-semibold text-foreground"
               >
                 Fecha límite{" "}
                 <span className="text-muted font-normal">(opcional)</span>
@@ -356,7 +436,7 @@ export function PersonalDebtFormModal({
                 <button
                   type="button"
                   onClick={() => setDueDate("")}
-                  className="text-[11px] text-muted hover:text-foreground inline-flex items-center gap-0.5 cursor-pointer"
+                  className="text-[11px] font-medium text-muted hover:text-foreground inline-flex items-center gap-0.5 cursor-pointer"
                 >
                   <X className="h-3 w-3" />
                   <span>Quitar</span>
@@ -374,51 +454,58 @@ export function PersonalDebtFormModal({
 
         {/* Toggle movimiento inicial en billetera (solo al crear) */}
         {!isEditing ? (
-          <div className="rounded-xl border border-border bg-background/60 p-3 space-y-3">
-            <label className="flex items-start justify-between gap-3 cursor-pointer">
+          <div className="rounded-[14px] glass-subtle border border-border/80 p-3 space-y-2.5">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={recordInitialTx}
+              onClick={() => {
+                setRecordInitialTx((prev) => !prev);
+                setClientError(null);
+              }}
+              className="w-full flex items-start justify-between gap-3 text-left cursor-pointer"
+            >
               <div className="space-y-0.5">
-                <span className="block text-xs font-semibold text-foreground">
+                <span className="block text-xs font-bold text-foreground">
                   Registrar movimiento inicial en billetera
                 </span>
-                <span className="block text-[11px] text-muted">
+                <span className="block text-[11px] text-muted leading-snug">
                   {isReceivable
-                    ? "Si activás esta opción se asentará un Gasto por el dinero prestado."
-                    : "Si activás esta opción se asentará un Ingreso por el dinero recibido."}
+                    ? "Se asentará un Gasto por el dinero prestado en la fecha de origen."
+                    : "Se asentará un Ingreso por el dinero recibido en la fecha de origen."}
                 </span>
               </div>
-              <input
-                type="checkbox"
-                checked={recordInitialTx}
-                onChange={(e) => {
-                  setRecordInitialTx(e.target.checked);
-                  setClientError(null);
-                }}
-                className="h-4 w-4 mt-0.5 accent-foreground cursor-pointer shrink-0"
-              />
-            </label>
+              <span
+                aria-hidden="true"
+                className={`mt-0.5 w-10 h-[22px] rounded-full p-[2px] flex items-center shrink-0 transition-colors duration-200 ${
+                  recordInitialTx
+                    ? isReceivable
+                      ? "bg-income justify-end"
+                      : "bg-brand-red justify-end"
+                    : "bg-pill justify-start border border-border"
+                }`}
+              >
+                <span className="w-[18px] h-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(74,62,54,0.16)]" />
+              </span>
+            </button>
 
             {recordInitialTx ? (
-              <div className="space-y-3 pt-2 border-t border-border/70">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="pd-initial-wallet"
-                    className="block text-xs font-medium text-foreground"
-                  >
-                    {isReceivable
-                      ? "¿De qué billetera salió el dinero?"
-                      : "¿A qué billetera ingresó el dinero?"}
-                  </label>
-                  {activeWallets.length === 0 ? (
-                    <p className="text-xs text-brand-red">
-                      Primero creá una billetera desde Inicio para registrar el
-                      movimiento inicial.
-                    </p>
-                  ) : (
-                    <SelectField
+              <div className="pt-2.5 border-t border-border/65 space-y-2">
+                {activeWallets.length === 0 ? (
+                  <p className="text-xs text-brand-red">
+                    Primero creá una billetera desde Inicio para registrar el
+                    movimiento inicial.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    <GlassOptionPicker
                       id="pd-initial-wallet"
+                      label={
+                        isReceivable ? "Salió de billetera" : "Ingresó en"
+                      }
                       value={initialWalletId}
                       onChange={setInitialWalletId}
-                      ariaLabel="Billetera del movimiento inicial"
+                      accent={isReceivable ? "blue" : "income"}
                       options={activeWallets.map((w) => ({
                         value: w.id,
                         label: w.name,
@@ -426,42 +513,36 @@ export function PersonalDebtFormModal({
                         walletKind: w.kind,
                       }))}
                     />
-                  )}
-                </div>
 
-                {reserves.length > 0 ? (
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="pd-initial-reserve"
-                      className="block text-xs font-medium text-foreground"
-                    >
-                      Reserva{" "}
-                      <span className="text-muted font-normal">(opcional)</span>
-                    </label>
-                    <SelectField
-                      id="pd-initial-reserve"
-                      value={initialReserveId}
-                      onChange={setInitialReserveId}
-                      ariaLabel="Reserva del movimiento inicial"
-                      options={[
-                        { value: "", label: "Saldo disponible" },
-                        ...reserves.map((r) => ({
-                          value: r.id,
-                          label: r.name,
-                          color: r.color,
-                        })),
-                      ]}
-                    />
+                    {reserves.length > 0 ? (
+                      <GlassOptionPicker
+                        id="pd-initial-reserve"
+                        label="Reserva (opc.)"
+                        value={initialReserveId}
+                        onChange={setInitialReserveId}
+                        accent="neutral"
+                        icon={
+                          <WalletIconLucide
+                            className="h-[15px] w-[15px]"
+                            strokeWidth={2}
+                          />
+                        }
+                        options={[
+                          {
+                            value: "",
+                            label: "Saldo disponible",
+                            muted: true,
+                          },
+                          ...reserves.map((r) => ({
+                            value: r.id,
+                            label: r.name,
+                            color: r.color,
+                          })),
+                        ]}
+                      />
+                    ) : null}
                   </div>
-                ) : null}
-
-                <p className="text-[11px] text-muted">
-                  Se registrará como{" "}
-                  <strong className="text-foreground">
-                    {isReceivable ? "Gasto" : "Ingreso"}
-                  </strong>{" "}
-                  en la fecha de origen.
-                </p>
+                )}
               </div>
             ) : null}
           </div>
@@ -471,49 +552,27 @@ export function PersonalDebtFormModal({
         <div className="space-y-1.5">
           <label
             htmlFor="pd-note"
-            className="block text-xs font-medium text-foreground"
+            className="block text-xs font-semibold text-foreground pl-0.5"
           >
             Nota <span className="text-muted font-normal">(opcional)</span>
           </label>
-          <input
-            id="pd-note"
-            name="note"
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Ej: Acordamos dividirlo en dos pagos"
-            className="w-full h-10 px-3 rounded-xl bg-background border border-border text-sm text-foreground placeholder:text-muted/60 focus:outline-none focus:border-foreground"
-          />
+          <div className="relative">
+            <FileText
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted"
+              strokeWidth={2}
+            />
+            <input
+              id="pd-note"
+              name="note"
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Ej: Acordamos dividirlo en dos pagos"
+              className="w-full h-10 pl-9 pr-3 rounded-[12px] bg-glass-strong border border-border/85 text-[13px] font-medium text-foreground placeholder:text-muted/65 shadow-[0_3px_10px_rgba(54,44,38,0.04),inset_0_1px_0_var(--glass-inset)] focus:outline-none focus:ring-2 focus:ring-brand-red/40 focus:border-brand-red"
+            />
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 pt-2">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isPending}
-            className="flex-1 h-11 rounded-xl border border-border bg-background text-sm font-semibold text-foreground hover:bg-pill transition-colors cursor-pointer disabled:opacity-50"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            disabled={
-              isPending ||
-              belowAlreadyPaid ||
-              (!isEditing && recordInitialTx && activeWallets.length === 0)
-            }
-            className="flex-1 h-11 rounded-xl bg-foreground text-background text-sm font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
-          >
-            {isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            <span>
-              {isPending
-                ? "Guardando..."
-                : isEditing
-                  ? "Guardar cambios"
-                  : "Crear deuda"}
-            </span>
-          </button>
-        </div>
       </form>
     </BottomSheet>
   );

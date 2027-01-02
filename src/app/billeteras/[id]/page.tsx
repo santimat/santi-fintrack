@@ -15,8 +15,12 @@ import {
 } from "@/lib/transaction-origins";
 import { fetchWalletYieldRates } from "@/lib/yields-server";
 import {
+  DEFAULT_PAGE_SIZE,
+  fetchTransactionsForStats,
+  fetchTransactionsPage,
+} from "@/lib/queries/transactions-page";
+import {
   mapReserveRow,
-  mapTransactionRow,
   mapWalletRow,
   mapWalletYieldDayRow,
 } from "@/lib/transactions";
@@ -32,9 +36,27 @@ export const metadata: Metadata = {
 function WalletDetailSkeleton() {
   return (
     <div className="space-y-5">
-      <div className="h-10 w-52 rounded-xl bg-pill animate-pulse" />
-      <div className="h-36 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="h-48 rounded-2xl bg-surface border border-border animate-pulse" />
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="h-12 w-12 rounded-[15px] bg-pill animate-pulse" />
+          <div className="space-y-2">
+            <div className="h-6 w-44 rounded-full bg-pill animate-pulse" />
+            <div className="h-3.5 w-60 rounded-full bg-pill/80 animate-pulse" />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="h-9 w-28 rounded-full bg-pill animate-pulse" />
+          <div className="h-9 w-20 rounded-full bg-pill animate-pulse" />
+        </div>
+      </div>
+      <div className="h-40 rounded-[var(--radius-xl)] bg-glass border border-glass-border animate-pulse" />
+      <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-[18px]">
+        <div className="space-y-4">
+          <div className="h-44 rounded-[var(--radius-xl)] bg-glass border border-glass-border animate-pulse" />
+          <div className="h-48 rounded-[var(--radius-xl)] bg-glass border border-glass-border animate-pulse" />
+        </div>
+        <div className="h-80 rounded-[var(--radius-xl)] bg-glass border border-glass-border animate-pulse" />
+      </div>
     </div>
   );
 }
@@ -50,10 +72,19 @@ async function WalletDetailContent({ id }: { id: string }) {
   }
 
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    notFound();
+  }
+
   const [
     walletsRes,
     reservesRes,
-    txsRes,
+    statTransactions,
+    transactionsPage,
     walletYieldDaysRes,
     originSources,
     yieldRates,
@@ -61,7 +92,7 @@ async function WalletDetailContent({ id }: { id: string }) {
       supabase
         .from("wallets")
         .select(
-          "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, yield_started_at, archived, note, created_at, updated_at"
+          "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, yield_started_at, yield_credit_reserves, archived, note, created_at, updated_at"
         )
         .order("created_at", { ascending: true }),
       supabase
@@ -70,13 +101,13 @@ async function WalletDetailContent({ id }: { id: string }) {
           "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, default_wallet_id, note, created_at"
         )
         .order("created_at", { ascending: false }),
-      supabase
-        .from("transactions")
-        .select(
-          "id, type, name, category, currency, amount, to_currency, to_amount, exchange_rate, from_wallet_id, from_reserve_id, reserve_amount, to_wallet_id, to_reserve_id, subscription_id, transaction_date, note, created_at"
-        )
-        .order("transaction_date", { ascending: false })
-        .order("created_at", { ascending: false }),
+      fetchTransactionsForStats(supabase, user.id),
+      fetchTransactionsPage(supabase, user.id, {
+        walletId: id,
+        walletFilter: "all",
+        page: 1,
+        pageSize: DEFAULT_PAGE_SIZE,
+      }),
       supabase
         .from("wallet_yield_days")
         .select(
@@ -96,9 +127,7 @@ async function WalletDetailContent({ id }: { id: string }) {
     notFound();
   }
 
-  const mappedTransactions = (txsRes.data ?? []).map((r) =>
-    mapTransactionRow(r as Record<string, unknown>)
-  );
+  const mappedTransactions = statTransactions;
   const mappedWalletYieldDays =
     walletYieldDaysRes.error || !walletYieldDaysRes.data
       ? []
@@ -118,6 +147,7 @@ async function WalletDetailContent({ id }: { id: string }) {
         mapReserveRow(r as Record<string, unknown>)
       )}
       transactions={mappedTransactions}
+      initialTransactionsPage={transactionsPage}
       originsByTxId={originsByTxId}
       yieldRates={yieldRates}
       walletYieldDays={mappedWalletYieldDays}

@@ -38,8 +38,10 @@ export function SelectField({
   const [open, setOpen] = useState(false);
 
   const selected = options.find((opt) => opt.value === value) ?? null;
-  const triggerBg = surface === "surface" ? "bg-surface" : "bg-background";
-  const panelBg = surface === "surface" ? "bg-surface" : "bg-background";
+  const triggerBg =
+    surface === "surface" ? "bg-glass-strong" : "bg-glass-subtle";
+  const panelBg =
+    surface === "surface" ? "bg-glass-strong" : "bg-glass-popover";
 
   function handleSelect(nextValue: string) {
     onChange(nextValue);
@@ -55,23 +57,24 @@ export function SelectField({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-label={ariaLabel}
-        className={`w-full ${compact ? "h-10 px-3" : "h-11 px-3.5"} rounded-xl ${triggerBg} border text-left flex items-center justify-between gap-2 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-red/40 ${
-          open ? "border-brand-red" : "border-border hover:border-foreground/30"
+        className={`w-full ${compact ? "h-10 px-3" : "h-11 px-3.5"} rounded-[14px] ${triggerBg} border backdrop-blur-[16px] shadow-[0_4px_12px_rgba(54,44,38,0.06),inset_0_1px_0_var(--glass-inset)] text-left flex items-center justify-between gap-2 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-red/40 ${
+          open ? "border-brand-red" : "border-glass-border hover:border-border"
         }`}
       >
         <span className="flex items-center gap-2 min-w-0">
           {selected?.walletKind ? (
-            <span className="inline-flex items-center gap-1.5 shrink-0">
-              {selected.color ? (
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 rounded-full shrink-0"
-                  style={{ backgroundColor: selected.color }}
-                />
-              ) : null}
+            <span
+              className="inline-flex h-5 w-5 items-center justify-center rounded-[5px] shrink-0 overflow-hidden text-foreground"
+              style={
+                selected.color
+                  ? { backgroundColor: selected.color, color: "#FFFBF7" }
+                  : undefined
+              }
+            >
               <WalletIcon
                 kind={selected.walletKind}
-                className="h-4 w-4 text-foreground shrink-0"
+                name={selected.label}
+                className="h-3 w-3 shrink-0"
               />
             </span>
           ) : selected?.color ? (
@@ -110,7 +113,7 @@ export function SelectField({
           role="listbox"
           aria-label={ariaLabel ?? placeholder}
           onTouchStart={(e) => e.stopPropagation()}
-          className={`animate-grow-up rounded-2xl ${panelBg} border border-border p-1.5 shadow-sm max-h-56 overflow-y-auto overscroll-y-contain space-y-0.5`}
+          className={`animate-grow-up rounded-[var(--radius-md)] ${panelBg} backdrop-blur-xl border border-glass-border p-1.5 shadow-[var(--glass-shadow-md),inset_0_1px_0_var(--glass-inset)] max-h-56 overflow-y-auto overscroll-y-contain space-y-0.5`}
         >
           {options.map((opt) => {
             const isSelected = opt.value === value;
@@ -121,7 +124,7 @@ export function SelectField({
                 role="option"
                 aria-selected={isSelected}
                 onClick={() => handleSelect(opt.value)}
-                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-medium transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-[var(--radius-sm)] text-left text-xs font-medium transition-colors cursor-pointer ${
                   isSelected
                     ? "bg-foreground text-background"
                     : opt.muted
@@ -131,17 +134,21 @@ export function SelectField({
               >
                 <span className="flex items-center gap-2 min-w-0">
                   {opt.walletKind ? (
-                    <span className="inline-flex items-center gap-1.5 shrink-0">
-                      {opt.color ? (
-                        <span
-                          aria-hidden="true"
-                          className={`h-2 w-2 rounded-full shrink-0 ${
-                            isSelected ? "ring-1 ring-background/40" : ""
-                          }`}
-                          style={{ backgroundColor: opt.color }}
-                        />
-                      ) : null}
-                      <WalletIcon kind={opt.walletKind} className="h-3.5 w-3.5 shrink-0" />
+                    <span
+                      className={`inline-flex h-5 w-5 items-center justify-center rounded-[5px] shrink-0 overflow-hidden ${
+                        isSelected ? "ring-1 ring-background/30" : ""
+                      }`}
+                      style={
+                        opt.color
+                          ? { backgroundColor: opt.color, color: "#FFFBF7" }
+                          : undefined
+                      }
+                    >
+                      <WalletIcon
+                        kind={opt.walletKind}
+                        name={opt.label}
+                        className="h-3 w-3 shrink-0"
+                      />
                     </span>
                   ) : opt.color ? (
                     <span

@@ -23,8 +23,13 @@ import { fetchWalletYieldRates } from "@/lib/yields-server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import {
+  DEFAULT_PAGE_SIZE,
+  fetchTransactionsForStats,
+  fetchTransactionsPage,
+} from "@/lib/queries/transactions-page";
+import {
   mapReserveRow,
-  mapTransactionRow,
+  mapTransactionCategoryRow,
   mapWalletRow,
   mapWalletYieldDayRow,
 } from "@/lib/transactions";
@@ -32,9 +37,14 @@ import {
 function HomeSkeleton() {
   return (
     <div className="space-y-5">
-      <div className="h-40 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="h-36 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="h-56 rounded-2xl bg-surface border border-border animate-pulse" />
+      <div className="h-44 rounded-[var(--radius-xl)] glass-card animate-pulse" />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="h-16 rounded-[var(--radius-lg)] glass-card animate-pulse" />
+        <div className="h-16 rounded-[var(--radius-lg)] glass-card animate-pulse" />
+        <div className="h-16 rounded-[var(--radius-lg)] glass-card animate-pulse" />
+      </div>
+      <div className="h-52 rounded-[var(--radius-xl)] glass-card animate-pulse" />
+      <div className="h-64 rounded-[var(--radius-xl)] glass-card animate-pulse" />
     </div>
   );
 }
@@ -52,6 +62,13 @@ async function HomeLoader() {
         wallets={[]}
         reserves={[]}
         transactions={[]}
+        initialTransactionsPage={{
+          items: [],
+          totalCount: 0,
+          page: 1,
+          pageSize: DEFAULT_PAGE_SIZE,
+        }}
+        categories={[]}
         installments={[]}
         installmentPayments={[]}
         scheduledIncomes={[]}
@@ -69,11 +86,45 @@ async function HomeLoader() {
   }
 
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return (
+      <HomeDashboardView
+        wallets={[]}
+        reserves={[]}
+        transactions={[]}
+        initialTransactionsPage={{
+          items: [],
+          totalCount: 0,
+          page: 1,
+          pageSize: DEFAULT_PAGE_SIZE,
+        }}
+        categories={[]}
+        installments={[]}
+        installmentPayments={[]}
+        scheduledIncomes={[]}
+        scheduledIncomeOccurrences={[]}
+        personalDebts={[]}
+        personalDebtPayments={[]}
+        originsByTxId={{}}
+        yieldRates={{}}
+        walletYieldDays={[]}
+        currentMonthKey={currentMonthKey}
+        todayIso={todayIso}
+        usdRate={null}
+      />
+    );
+  }
 
   const [
     walletsRes,
     reservesRes,
-    txsRes,
+    statTransactions,
+    transactionsPage,
+    categoriesRes,
     installmentsRes,
     paymentsRes,
     subsRes,
@@ -88,7 +139,7 @@ async function HomeLoader() {
     supabase
       .from("wallets")
       .select(
-        "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, yield_started_at, archived, note, created_at, updated_at"
+        "id, name, kind, color, initial_balance_ars, initial_balance_usd, yield_mode, yield_provider, yield_tna, yield_started_at, yield_credit_reserves, archived, note, created_at, updated_at"
       )
       .order("created_at", { ascending: true }),
     supabase
@@ -97,12 +148,14 @@ async function HomeLoader() {
         "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, default_wallet_id, note, created_at"
       )
       .order("created_at", { ascending: false }),
+    fetchTransactionsForStats(supabase, user.id),
+    fetchTransactionsPage(supabase, user.id, {
+      page: 1,
+      pageSize: DEFAULT_PAGE_SIZE,
+    }),
     supabase
-      .from("transactions")
-      .select(
-        "id, type, name, category, currency, amount, to_currency, to_amount, exchange_rate, from_wallet_id, from_reserve_id, reserve_amount, to_wallet_id, to_reserve_id, subscription_id, transaction_date, note, created_at"
-      )
-      .order("transaction_date", { ascending: false })
+      .from("transaction_categories")
+      .select("id, kind, name, icon, color, created_at")
       .order("created_at", { ascending: false }),
     supabase
       .from("installments")
@@ -148,9 +201,13 @@ async function HomeLoader() {
   const usdRate =
     dollarRates.dolarTarjeta?.venta ?? dollarRates.dolarBlue?.venta ?? null;
 
-  const mappedTransactions = (txsRes.data ?? []).map((r) =>
-    mapTransactionRow(r as Record<string, unknown>)
-  );
+  const mappedTransactions = statTransactions;
+  const mappedCategories =
+    categoriesRes.error || !categoriesRes.data
+      ? []
+      : categoriesRes.data.map((r) =>
+          mapTransactionCategoryRow(r as Record<string, unknown>)
+        );
   const mappedInstallments = (installmentsRes.data ?? []).map((r) =>
     mapInstallmentRow(r as Record<string, unknown>)
   );
@@ -194,6 +251,8 @@ async function HomeLoader() {
       wallets={(walletsRes.data ?? []).map((r) => mapWalletRow(r as Record<string, unknown>))}
       reserves={(reservesRes.data ?? []).map((r) => mapReserveRow(r as Record<string, unknown>))}
       transactions={mappedTransactions}
+      initialTransactionsPage={transactionsPage}
+      categories={mappedCategories}
       installments={mappedInstallments}
       installmentPayments={mappedInstallmentPayments}
       scheduledIncomes={mappedScheduledIncomes}

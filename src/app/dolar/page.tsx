@@ -18,9 +18,25 @@ export const metadata: Metadata = {
 
 function DolarSkeleton() {
   return (
-    <div className="space-y-5">
-      <div className="h-44 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="h-48 rounded-2xl bg-surface border border-border animate-pulse" />
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-4 pb-1">
+        <div className="space-y-2">
+          <div className="h-7 w-36 rounded-lg bg-pill/80 animate-pulse" />
+          <div className="h-3.5 w-64 rounded-lg bg-pill/60 animate-pulse" />
+        </div>
+        <div className="h-8 w-28 rounded-full bg-pill/80 animate-pulse" />
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_1fr] gap-4">
+        <div className="h-48 rounded-[var(--radius-xl)] bg-glass-strong border border-glass-border animate-pulse" />
+        <div className="h-48 rounded-[var(--radius-xl)] bg-glass-strong border border-glass-border animate-pulse" />
+      </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="h-24 rounded-[18px] bg-glass-strong border border-glass-border animate-pulse" />
+        <div className="h-24 rounded-[18px] bg-glass-strong border border-glass-border animate-pulse" />
+        <div className="h-24 rounded-[18px] bg-glass-strong border border-glass-border animate-pulse" />
+        <div className="h-24 rounded-[18px] bg-glass-strong border border-glass-border animate-pulse" />
+      </div>
+      <div className="h-64 rounded-[var(--radius-xl)] bg-glass-strong border border-glass-border animate-pulse" />
     </div>
   );
 }

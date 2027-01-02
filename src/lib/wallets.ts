@@ -32,6 +32,7 @@ export interface Wallet {
   yield_provider: string | null;
   yield_tna: number | null;
   yield_started_at: string | null;
+  yield_credit_reserves?: boolean;
   archived: boolean;
   note: string | null;
   created_at: string;
@@ -84,6 +85,7 @@ export interface Transaction {
   to_reserve_id: string | null;
   subscription_id: string | null;
   transaction_date: string;
+  transaction_time?: string | null;
   note: string | null;
   created_at: string;
 }

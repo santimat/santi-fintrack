@@ -74,8 +74,8 @@ export function HorizontalCardCarousel({
   const itemWidthClass =
     variant === "wide"
       ? count <= 1
-        ? "w-full sm:w-[calc((100%-0.75rem)/2)] lg:w-[calc((100%-1.5rem)/3)]"
-        : "w-[86%] sm:w-[calc((100%-0.75rem)/2)] lg:w-[calc((100%-1.5rem)/3)]"
+        ? "w-full sm:w-[calc((100%-0.875rem)/2)] lg:w-[calc((100%-1.75rem)/3)]"
+        : "w-[86%] sm:w-[calc((100%-0.875rem)/2)] lg:w-[calc((100%-1.75rem)/3)]"
       : count <= 2
         ? "w-[calc((100%-0.625rem)/2)] sm:w-[calc((100%-0.75rem)/2)] lg:w-[calc((100%-1.5rem)/3)]"
         : "w-[46%] min-w-[164px] sm:w-[44%] sm:min-w-[200px] lg:w-[calc((100%-1.5rem)/3)] lg:min-w-0";
@@ -86,8 +86,8 @@ export function HorizontalCardCarousel({
         ref={trackRef}
         role="region"
         aria-label={ariaLabel}
-        className={`flex flex-nowrap overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pb-0.5 ${
-          variant === "wide" ? "gap-3" : "gap-2.5 sm:gap-3"
+        className={`flex flex-nowrap overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar -my-5 py-5 -mx-3 px-3 ${
+          variant === "wide" ? "gap-3.5" : "gap-2.5 sm:gap-3"
         }`}
       >
         {items.map((child, idx) => (
@@ -100,38 +100,38 @@ export function HorizontalCardCarousel({
         ))}
       </div>
 
-      {/* Gradiente + botón izquierdo cuando hay contenido previo */}
+      {/* Gradiente suave + botón Liquid Glass izquierdo */}
       {canScrollLeft ? (
         <>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 w-8 sm:w-10 bg-gradient-to-r from-background to-transparent"
+            className="pointer-events-none absolute -top-2 -bottom-2 left-0 w-10 sm:w-14 bg-gradient-to-r from-background via-background/65 to-transparent"
           />
           <button
             type="button"
             onClick={() => scrollByDirection("left")}
             aria-label="Desplazar hacia la izquierda"
-            className="hidden sm:inline-flex absolute left-1.5 top-1/2 -translate-y-1/2 z-10 h-8 w-8 items-center justify-center rounded-full bg-surface/95 border border-border text-foreground shadow-sm hover:bg-pill transition-all cursor-pointer"
+            className="hidden sm:inline-flex glass-strong absolute left-1.5 top-1/2 -translate-y-1/2 z-10 h-8 w-8 items-center justify-center rounded-full text-foreground hover:bg-surface active:scale-95 transition-all cursor-pointer"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="h-4 w-4" strokeWidth={2.3} />
           </button>
         </>
       ) : null}
 
-      {/* Gradiente + botón derecho cuando hay más cards */}
+      {/* Gradiente suave + botón Liquid Glass derecho */}
       {canScrollRight ? (
         <>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 w-8 sm:w-10 bg-gradient-to-l from-background to-transparent"
+            className="pointer-events-none absolute -top-2 -bottom-2 right-0 w-10 sm:w-16 bg-gradient-to-l from-background via-background/65 to-transparent"
           />
           <button
             type="button"
             onClick={() => scrollByDirection("right")}
             aria-label="Desplazar hacia la derecha"
-            className="hidden sm:inline-flex absolute right-1.5 top-1/2 -translate-y-1/2 z-10 h-8 w-8 items-center justify-center rounded-full bg-surface/95 border border-border text-foreground shadow-sm hover:bg-pill transition-all cursor-pointer"
+            className="hidden sm:inline-flex glass-strong absolute right-1.5 top-1/2 -translate-y-1/2 z-10 h-8 w-8 items-center justify-center rounded-full text-foreground hover:bg-surface active:scale-95 transition-all cursor-pointer"
           >
-            <ChevronRight className="h-4 w-4" />
+            <ChevronRight className="h-4 w-4" strokeWidth={2.3} />
           </button>
         </>
       ) : null}

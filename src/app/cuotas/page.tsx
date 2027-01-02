@@ -12,13 +12,14 @@ import {
   mapInstallmentRow,
   type InstallmentSettings,
 } from "@/lib/installments";
+import {
+  DEFAULT_PAGE_SIZE,
+  fetchTransactionsForStats,
+  fetchTransactionsPage,
+} from "@/lib/queries/transactions-page";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import {
-  mapReserveRow,
-  mapTransactionRow,
-  mapWalletRow,
-} from "@/lib/transactions";
+import { mapReserveRow, mapWalletRow } from "@/lib/transactions";
 
 export const metadata: Metadata = {
   title: "Cuotas",
@@ -27,8 +28,22 @@ export const metadata: Metadata = {
 function CuotasSkeleton() {
   return (
     <div className="space-y-5">
-      <div className="h-32 rounded-2xl bg-surface border border-border animate-pulse" />
-      <div className="h-52 rounded-2xl bg-surface border border-border animate-pulse" />
+      <div className="flex items-center justify-between gap-4">
+        <div className="space-y-2">
+          <div className="h-7 w-28 rounded-full bg-glass-subtle animate-pulse" />
+          <div className="h-4 w-56 rounded-full bg-glass-subtle animate-pulse" />
+        </div>
+        <div className="h-10 w-36 rounded-full bg-glass-subtle animate-pulse" />
+      </div>
+      <div className="glass-panel rounded-[var(--radius-xl)] p-3.5 grid grid-cols-1 md:grid-cols-[1.28fr_1fr_1.12fr] gap-3">
+        <div className="h-28 rounded-[var(--radius-md)] bg-pill/60 animate-pulse" />
+        <div className="h-28 rounded-[var(--radius-md)] bg-pill/50 animate-pulse" />
+        <div className="h-28 rounded-[var(--radius-md)] bg-pill/50 animate-pulse" />
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="glass-panel h-48 rounded-[var(--radius-lg)] animate-pulse" />
+        <div className="glass-panel h-48 rounded-[var(--radius-lg)] animate-pulse" />
+      </div>
     </div>
   );
 }
@@ -49,6 +64,12 @@ async function CuotasLoader() {
         wallets={[]}
         reserves={[]}
         transactions={[]}
+        initialPaymentsPage={{
+          items: [],
+          totalCount: 0,
+          page: 1,
+          pageSize: DEFAULT_PAGE_SIZE,
+        }}
         currentMonthKey={currentMonthKey}
         todayIso={todayIso}
         usdRate={null}
@@ -58,6 +79,33 @@ async function CuotasLoader() {
   }
 
   const supabase = await createClient();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return (
+      <CuotasView
+        installments={[]}
+        installmentPayments={[]}
+        settings={{ monthly_limit: null, alert_pct: 80 }}
+        wallets={[]}
+        reserves={[]}
+        transactions={[]}
+        initialPaymentsPage={{
+          items: [],
+          totalCount: 0,
+          page: 1,
+          pageSize: DEFAULT_PAGE_SIZE,
+        }}
+        currentMonthKey={currentMonthKey}
+        todayIso={todayIso}
+        usdRate={null}
+        usdRateLabel={null}
+      />
+    );
+  }
 
   const [
     installmentsRes,
@@ -65,7 +113,8 @@ async function CuotasLoader() {
     settingsRes,
     walletsRes,
     reservesRes,
-    txsRes,
+    statTransactions,
+    initialPaymentsPage,
     dollarRates,
   ] = await Promise.all([
     supabase
@@ -97,12 +146,12 @@ async function CuotasLoader() {
         "id, name, color, monthly_amount, monthly_currency, goal_amount, goal_currency, spending_limit, spending_limit_period, spending_limit_alert_pct, default_wallet_id, note, created_at"
       )
       .order("created_at", { ascending: false }),
-    supabase
-      .from("transactions")
-      .select(
-        "id, type, name, category, currency, amount, to_currency, to_amount, exchange_rate, from_wallet_id, from_reserve_id, reserve_amount, to_wallet_id, to_reserve_id, subscription_id, transaction_date, note, created_at"
-      )
-      .order("transaction_date", { ascending: false }),
+    fetchTransactionsForStats(supabase, user.id),
+    fetchTransactionsPage(supabase, user.id, {
+      installmentOnly: true,
+      page: 1,
+      pageSize: 20,
+    }),
     fetchBudgetDollarRates(),
   ]);
 
@@ -142,9 +191,8 @@ async function CuotasLoader() {
       reserves={(reservesRes.data ?? []).map((r) =>
         mapReserveRow(r as Record<string, unknown>)
       )}
-      transactions={(txsRes.data ?? []).map((r) =>
-        mapTransactionRow(r as Record<string, unknown>)
-      )}
+      transactions={statTransactions}
+      initialPaymentsPage={initialPaymentsPage}
       currentMonthKey={currentMonthKey}
       todayIso={todayIso}
       usdRate={usdRate}

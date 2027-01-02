@@ -37,8 +37,12 @@ Operación explícita que corrige el saldo de una **Billetera** para hacerlo coi
 _Avoid_: Corrección manual, Reconciliación
 
 **Rendimiento**:
-Ganancia generada por el **Saldo Total** en ARS de una **Billetera** remunerada según su TNA (sincronizada o manual), estimada día a día desde el ledger y asentada como un **Ingreso** real al confirmar el cierre del período.
+Ganancia generada por el **Saldo Total** en ARS de una **Billetera** remunerada (FCI Money Market o cuenta remunerada) reconstruida desde el ledger y asentada como uno o más **Ingresos** reales al confirmar cada liquidación, pudiendo acreditarse por separado en el **Saldo Disponible** y en cada **Reserva** alojada en esa **Billetera**.
 _Avoid_: Interés automático, Ganancia diaria fija
+
+**Hora de Corte FCI**:
+Horario límite en días hábiles (16:00 hs Argentina) a partir del cual una **Transacción** en una **Billetera** tipo FCI Money Market pasa a impactar el saldo remunerado del siguiente día hábil en lugar del día en curso.
+_Avoid_: Cierre bancario, Cutoff genérico
 
 ### Transacciones
 

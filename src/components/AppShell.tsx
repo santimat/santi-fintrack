@@ -1,9 +1,9 @@
 "use client";
 
-import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { ArrowLeft, LayoutGrid, Plus, X } from "lucide-react";
 import type { AuthUserProfile } from "@/app/auth/me/route";
 import { AppLogo } from "@/components/AppLogo";
 import {
@@ -12,13 +12,19 @@ import {
   useCurrentHeaderBack,
 } from "@/components/HeaderActionContext";
 import { UserMenu } from "@/components/UserMenu";
-import { NAV_ITEMS, type NavItem } from "@/lib/navigation";
+import { GlassButton, NavItem as NavItemLink } from "@/components/ui";
+import {
+  MOBILE_DOCK_ITEMS,
+  MOBILE_MENU_ITEMS,
+  NAV_ITEMS,
+  type NavItem,
+} from "@/lib/navigation";
 
 interface AppShellProps {
   children: React.ReactNode;
 }
 
-function isRouteActive(pathname: string, item: NavItem): boolean {
+function isRouteActive(pathname: string, item: Pick<NavItem, "href" | "extraPrefixes">): boolean {
   if (item.href === "/") {
     if (pathname === "/") return true;
     return (item.extraPrefixes ?? []).some(
@@ -29,54 +35,67 @@ function isRouteActive(pathname: string, item: NavItem): boolean {
 }
 
 const STANDALONE_PATHS = ["/acceso"];
-const SIDEBAR_STORAGE_KEY = "fintrack-sidebar-collapsed";
-const SIDEBAR_EVENT = "fintrack-sidebar-change";
 
-function subscribeSidebarState(callback: () => void) {
-  window.addEventListener("storage", callback);
-  window.addEventListener(SIDEBAR_EVENT, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(SIDEBAR_EVENT, callback);
-  };
-}
-
-function getSidebarCollapsedSnapshot(): boolean {
-  try {
-    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-function getServerSidebarCollapsedSnapshot(): boolean {
-  return false;
-}
+const MENU_TONE_CLASSES = {
+  income: "bg-income-soft text-income",
+  expense: "bg-brand-red-soft text-brand-red",
+  neutral: "bg-pill text-foreground",
+  warning: "bg-warning-soft text-warning",
+} as const;
 
 function AppShellInner({ children }: AppShellProps) {
   const pathname = usePathname();
   const headerAction = useCurrentHeaderAction();
   const headerBack = useCurrentHeaderBack();
   const [user, setUser] = useState<AuthUserProfile | null>(null);
-  const sidebarCollapsed = useSyncExternalStore(
-    subscribeSidebarState,
-    getSidebarCollapsedSnapshot,
-    getServerSidebarCollapsedSnapshot
-  );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(false);
+  const sidebarCloseTimerRef = useRef<number | null>(null);
+
+  const sidebarCollapsed = !sidebarExpanded;
 
   const isStandalone = STANDALONE_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`)
   );
 
-  function toggleSidebar() {
-    try {
-      const next = !getSidebarCollapsedSnapshot();
-      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
-      window.dispatchEvent(new Event(SIDEBAR_EVENT));
-    } catch {
-      // ignore storage errors
+  const isMobileMenuRouteActive = MOBILE_MENU_ITEMS.some((item) =>
+    isRouteActive(pathname, { href: item.href })
+  );
+
+  function openSidebar() {
+    if (sidebarCloseTimerRef.current !== null) {
+      window.clearTimeout(sidebarCloseTimerRef.current);
+      sidebarCloseTimerRef.current = null;
     }
+    setSidebarExpanded(true);
   }
+
+  function scheduleCloseSidebar() {
+    if (sidebarCloseTimerRef.current !== null) {
+      window.clearTimeout(sidebarCloseTimerRef.current);
+    }
+    sidebarCloseTimerRef.current = window.setTimeout(() => {
+      sidebarCloseTimerRef.current = null;
+      setSidebarExpanded(false);
+    }, 120);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (sidebarCloseTimerRef.current !== null) {
+        window.clearTimeout(sidebarCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (isStandalone) return;
@@ -126,8 +145,6 @@ function AppShellInner({ children }: AppShellProps) {
         ) {
           return;
         }
-        // Work around iOS standalone WebKit leaving fixed bottom elements
-        // shifted upward after dismissing the virtual keyboard.
         window.scrollTo(window.scrollX, window.scrollY);
       }, 120);
     }
@@ -144,96 +161,106 @@ function AppShellInner({ children }: AppShellProps) {
   }
 
   return (
-    <div className="pwa-app-shell flex flex-col min-[960px]:flex-row bg-background text-foreground">
-      {/* Desktop Sidebar (>= 960px, collapsible) */}
-      <aside
-        aria-hidden={sidebarCollapsed}
-        className={`hidden min-[960px]:flex min-[960px]:shrink-0 min-[960px]:flex-col min-[960px]:sticky min-[960px]:top-0 min-[960px]:h-dvh bg-surface transition-[width,border-color] duration-200 ease-out overflow-hidden ${
-          sidebarCollapsed
-            ? "min-[960px]:w-0 border-r-0 pointer-events-none"
-            : "min-[960px]:w-64 border-r border-border"
-        }`}
-      >
-        <div className="w-64 flex flex-col h-full">
-          <div className="px-5 py-5 border-b border-border/70 flex items-start justify-between gap-2">
-            <div>
+    <div className="pwa-app-shell ambient-canvas flex flex-col min-[960px]:flex-row text-foreground min-[960px]:gap-6 min-[960px]:p-6">
+      {/* Desktop Floating Liquid Glass Sidebar (>= 960px: Collapsed Rail 76px, expands on hover to 244px as overlay) */}
+      <div className="hidden min-[960px]:block min-[960px]:w-[76px] min-[960px]:shrink-0 min-[960px]:sticky min-[960px]:top-6 min-[960px]:h-[calc(100dvh-3rem)] z-30">
+        <aside
+          aria-label={
+            sidebarCollapsed ? "Barra lateral colapsada" : "Barra lateral"
+          }
+          onMouseEnter={openSidebar}
+          onMouseLeave={scheduleCloseSidebar}
+          onFocus={openSidebar}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              scheduleCloseSidebar();
+            }
+          }}
+          className={`flex flex-col justify-between h-full px-3 pt-4 pb-3.5 items-stretch rounded-[var(--radius-xl)] transition-[width,background-color,box-shadow] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            sidebarCollapsed
+              ? "w-[76px] glass-panel"
+              : "w-[244px] glass-strong shadow-[var(--glass-shadow-xl),0_0_0_1px_var(--glass-ring-hover),inset_0_1.5px_0_var(--glass-inset-strong)]"
+          }`}
+        >
+          <div className="flex flex-col min-h-0 flex-1 w-full">
+            {/* Logo */}
+            <div className="w-full border-b border-[var(--glass-divider)] pb-4 pt-1">
               <Link
                 href="/"
-                tabIndex={sidebarCollapsed ? -1 : undefined}
-                className="inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red rounded-md"
+                aria-label={sidebarCollapsed ? "Ir al inicio" : undefined}
+                className="flex items-center w-full rounded-md overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
               >
-                <AppLogo size="md" />
-              </Link>
-              <p className="mt-2 text-xs text-muted">Finanzas personales</p>
-            </div>
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              tabIndex={sidebarCollapsed ? -1 : undefined}
-              aria-label="Contraer barra lateral"
-              title="Contraer barra lateral"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-pill/80 hover:text-foreground transition-colors cursor-pointer shrink-0"
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
-          </div>
-
-          <nav
-            aria-label="Navegación principal"
-            className="flex-1 px-3 py-5 flex flex-col gap-1 overflow-y-auto"
-          >
-            {NAV_ITEMS.map((item) => {
-              const active = isRouteActive(pathname, item);
-              const Icon = item.icon;
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  tabIndex={sidebarCollapsed ? -1 : undefined}
-                  aria-current={active ? "page" : undefined}
-                  className={`group flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                    active
-                      ? "bg-foreground text-background shadow-xs"
-                      : "text-muted hover:bg-pill/70 hover:text-foreground"
+                <span className="w-[52px] shrink-0 flex items-center justify-center">
+                  <AppLogo size="md" showText={false} />
+                </span>
+                <span
+                  aria-hidden={sidebarCollapsed}
+                  className={`flex flex-col min-w-0 flex-1 overflow-hidden whitespace-nowrap transition-opacity duration-200 ${
+                    sidebarCollapsed
+                      ? "opacity-0 pointer-events-none"
+                      : "opacity-100"
                   }`}
                 >
-                  <Icon
-                    className={`h-4 w-4 shrink-0 transition-colors ${
-                      active
-                        ? "text-brand-red"
-                        : "text-muted group-hover:text-foreground"
-                    }`}
-                    strokeWidth={active ? 2.25 : 1.9}
-                  />
-                  <span className="truncate">{item.label}</span>
-                  {active && (
-                    <span
-                      className="ml-auto h-1.5 w-1.5 rounded-full bg-brand-red"
-                      aria-hidden="true"
-                    />
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
+                  <span className="text-[20px] font-extrabold tracking-[-0.03em] leading-none text-foreground">
+                    FinTrack<span className="text-brand-red">.</span>
+                  </span>
+                  <span className="mt-1 text-[11px] leading-none text-muted tracking-[-0.01em]">
+                    Finanzas personales
+                  </span>
+                </span>
+              </Link>
+            </div>
 
-          <div className="px-3 py-3 border-t border-border/70">
-            <UserMenu user={user} variant="sidebar" />
+            {/* Primary Navigation */}
+            <nav
+              aria-label="Navegación principal"
+              className="flex-1 flex flex-col overflow-y-auto no-scrollbar -mx-2 px-2 gap-1.5 py-3"
+            >
+              {NAV_ITEMS.map((item) => {
+                const active = isRouteActive(pathname, item);
+                const Icon = item.icon;
+
+                return (
+                  <NavItemLink
+                    key={item.href}
+                    href={item.href}
+                    label={item.label}
+                    active={active}
+                    badge={item.badge}
+                    collapsed={sidebarCollapsed}
+                    icon={
+                      <Icon
+                        className="h-[18px] w-[18px]"
+                        strokeWidth={active ? 2.1 : 1.9}
+                      />
+                    }
+                  />
+                );
+              })}
+            </nav>
           </div>
-        </div>
-      </aside>
+
+          {/* Bottom User Menu */}
+          <div className="w-full border-t border-[var(--glass-divider)] pt-3.5 flex flex-col">
+            <UserMenu
+              user={user}
+              variant="sidebar"
+              collapsed={sidebarCollapsed}
+            />
+          </div>
+        </aside>
+      </div>
 
       {/* Dedicated opaque top edge bar in standalone PWA mode so iOS 26 WebKit's
           fixed color-extension suppresses the Liquid Glass scroll-edge blur */}
       <div
-        className="pwa-top-edge-bar min-[960px]:hidden fixed inset-x-0 top-0 z-[35] pointer-events-none bg-surface"
+        className="pwa-top-edge-bar min-[960px]:hidden fixed inset-x-0 top-0 z-[35] pointer-events-none bg-background"
         aria-hidden="true"
       />
 
-      {/* Mobile / Narrow Top Header (< 960px, 100% opaque to avoid iOS 26 Liquid Glass blur overlay) */}
-      <header className="min-[960px]:hidden fixed inset-x-0 top-0 z-30 pt-[var(--pwa-top-inset)] bg-surface border-b border-border">
-        <div className="flex items-center justify-between gap-2 px-4 h-14">
+      {/* Mobile / Narrow Top Header (< 960px, opaque for iOS 26 standalone PWA safety) */}
+      <header className="min-[960px]:hidden fixed inset-x-0 top-0 z-30 pt-[var(--pwa-top-inset)] bg-background border-b border-border/50">
+        <div className="flex items-center justify-between gap-3 px-[18px] h-14">
           {headerBack ? (
             <Link
               href={headerBack.href}
@@ -251,17 +278,6 @@ function AppShellInner({ children }: AppShellProps) {
             </Link>
           )}
           <div className="flex items-center gap-2.5 shrink-0">
-            {headerAction ? (
-              <button
-                type="button"
-                onClick={headerAction.onClick}
-                aria-label={headerAction.label}
-                title={headerAction.label}
-                className="h-9 w-9 rounded-full bg-foreground text-background inline-flex items-center justify-center hover:bg-ink-soft active:scale-95 transition-all cursor-pointer shadow-xs"
-              >
-                <Plus className="h-5 w-5" strokeWidth={2.25} />
-              </button>
-            ) : null}
             <UserMenu user={user} variant="header" />
           </div>
         </div>
@@ -273,102 +289,196 @@ function AppShellInner({ children }: AppShellProps) {
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Desktop Sticky Header (>= 960px) */}
-        <header className="hidden min-[960px]:flex sticky top-0 z-30 h-14 items-center justify-between gap-4 px-8 bg-background/85 backdrop-blur-md border-b border-border/60">
-          <div className="flex items-center gap-2 min-w-0">
-            {sidebarCollapsed ? (
-              <button
-                type="button"
-                onClick={toggleSidebar}
-                aria-label="Abrir barra lateral"
-                title="Abrir barra lateral"
-                className="inline-flex h-9 w-9 -ml-2 items-center justify-center rounded-xl text-muted hover:text-foreground hover:bg-pill/70 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
-              >
-                <PanelLeftOpen className="h-4 w-4" />
-              </button>
-            ) : null}
-            {headerBack ? (
-              <Link
-                href={headerBack.href}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-sm font-medium text-muted hover:text-foreground hover:bg-pill/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red ${
-                  sidebarCollapsed ? "" : "-ml-2"
-                }`}
-              >
-                <ArrowLeft className="h-4 w-4 shrink-0" />
-                <span className="truncate">{headerBack.label}</span>
-              </Link>
-            ) : null}
-          </div>
+        {/* Desktop Context Action Bar (>= 960px, shown when back link or action is registered) */}
+        {headerBack || headerAction ? (
+          <div className="hidden min-[960px]:flex sticky top-4 z-20 items-center justify-between gap-4 pb-3 pt-1">
+            <div className="flex items-center gap-2 min-w-0">
+              {headerBack ? (
+                <Link
+                  href={headerBack.href}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-subtle text-[13px] font-medium text-muted hover:text-foreground hover:bg-glass-strong transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+                >
+                  <ArrowLeft className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{headerBack.label}</span>
+                </Link>
+              ) : null}
+            </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
             {headerAction ? (
-              <button
-                type="button"
+              <GlassButton
+                tone="primary"
+                size="md"
                 onClick={headerAction.onClick}
-                aria-label={headerAction.label}
-                title={headerAction.label}
-                className="h-9 w-9 rounded-full bg-foreground text-background inline-flex items-center justify-center hover:bg-ink-soft active:scale-95 transition-all cursor-pointer shadow-xs shrink-0"
-              >
-                <Plus className="h-5 w-5" strokeWidth={2.25} />
-              </button>
+                icon={<Plus className="h-4 w-4" strokeWidth={2.4} />}
+                label={headerAction.label}
+              />
             ) : null}
-            {sidebarCollapsed ? <UserMenu user={user} variant="header" /> : null}
           </div>
-        </header>
+        ) : null}
 
         <main className="flex-1 min-w-0">
-          <div className="mx-auto w-full max-w-5xl px-4 py-5 pb-24 min-[960px]:px-8 min-[960px]:py-7 min-[960px]:pb-10">
+          <div className="mx-auto w-full max-w-5xl px-4 py-4 pb-28 min-[960px]:px-1 min-[960px]:py-1 min-[960px]:pb-10">
             {children}
           </div>
         </main>
       </div>
 
-      {/* Mobile / Narrow Floating Pill Navigation (< 960px, Apple-style) */}
-      <div className="min-[960px]:hidden fixed inset-x-0 bottom-0 z-40 pointer-events-none flex justify-center px-2.5 min-[390px]:px-3 pb-[var(--pwa-nav-bottom-offset)]">
-        <nav
-          aria-label="Navegación inferior"
-          className="pointer-events-auto w-full max-w-md rounded-full bg-surface/85 backdrop-blur-xl border border-border/90 shadow-[0_10px_32px_rgba(0,0,0,0.12)] ring-1 ring-black/5 p-1.5"
-        >
-          <div className="flex items-center justify-between gap-0.5">
-            {NAV_ITEMS.map((item) => {
-              const active = isRouteActive(pathname, item);
+      {/* Mobile Liquid Glass Upward Menu Popover (< 960px, Doop `YmTqVoWyiI`) */}
+      {mobileMenuOpen ? (
+        <div className="min-[960px]:hidden fixed inset-0 z-40">
+          <div
+            aria-hidden="true"
+            onClick={() => setMobileMenuOpen(false)}
+            className="animate-backdrop-fade absolute inset-0 glass-scrim"
+          />
+          <div
+            role="menu"
+            aria-label="Más secciones"
+            className="animate-glass-popover-up glass-popover absolute left-4 right-4 bottom-[calc(var(--pwa-nav-bottom-offset)+4.25rem)] rounded-[26px] p-2.5 flex flex-col gap-1"
+          >
+            <div className="px-2.5 pt-1 pb-1.5 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+                Más secciones
+              </span>
+              <span className="text-[11px] text-muted">FinTrack.</span>
+            </div>
+
+            {MOBILE_MENU_ITEMS.map((item) => {
               const Icon = item.icon;
+              const active = isRouteActive(pathname, { href: item.href });
 
               return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  aria-label={item.label}
-                  title={item.label}
-                  className={`mobile-nav-item inline-flex h-11 items-center justify-center rounded-full active:scale-95 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red ${
-                    active
-                      ? "min-w-0 bg-foreground text-background shadow-xs px-3 min-[390px]:px-3.5"
-                      : "shrink-0 min-w-9 min-[390px]:min-w-10 px-2 min-[390px]:px-2.5 text-muted hover:text-foreground hover:bg-pill/60"
-                  }`}
-                >
-                  <Icon
-                    className={`h-[18px] w-[18px] shrink-0 transition-colors motion-reduce:transition-none ${
-                      active ? "text-brand-red" : ""
+                <div key={item.href}>
+                  {item.dividerBefore ? (
+                    <div className="h-px glass-divider mx-2.5 my-1" />
+                  ) : null}
+                  <Link
+                    href={item.href}
+                    role="menuitem"
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-[16px] no-underline transition-all duration-180 active:scale-[0.99] ${
+                      active
+                        ? "bg-foreground text-background shadow-xs"
+                        : "text-foreground hover:bg-pill/65"
                     }`}
-                    strokeWidth={active ? 2.25 : 1.9}
-                  />
-                  <span
-                    aria-hidden={!active}
-                    data-active={active ? "true" : "false"}
-                    className="mobile-nav-label"
                   >
-                    <span className="min-w-0 overflow-hidden whitespace-nowrap">
-                      <span className="inline-block pl-1.5 text-xs font-semibold leading-none tracking-[-0.01em]">
-                        {item.label}
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[12px] ${
+                          active
+                            ? "bg-background/15 text-brand-red"
+                            : MENU_TONE_CLASSES[item.tone]
+                        }`}
+                      >
+                        <Icon className="h-[18px] w-[18px]" strokeWidth={2} />
                       </span>
-                    </span>
-                  </span>
-                </Link>
+                      <div className="min-w-0">
+                        <div className="text-[14px] font-semibold leading-snug truncate">
+                          {item.label}
+                        </div>
+                        <div
+                          className={`text-[11px] truncate ${
+                            active ? "text-background/70" : "text-muted"
+                          }`}
+                        >
+                          {item.description}
+                        </div>
+                      </div>
+                    </div>
+                  </Link>
+                </div>
               );
             })}
           </div>
+        </div>
+      ) : null}
+
+      {/* Mobile Floating Liquid Glass Bottom Dock + Detached + FAB (< 960px, Doop `ss_ICBElw4`) */}
+      <div className="min-[960px]:hidden fixed inset-x-0 bottom-0 z-50 pointer-events-none flex items-center justify-center gap-2.5 px-4 pb-[var(--pwa-nav-bottom-offset)]">
+        <nav
+          aria-label="Navegación inferior"
+          className="pointer-events-auto glass-strong flex-1 max-w-[294px] rounded-full p-1.5 flex items-center justify-between gap-1"
+        >
+          {MOBILE_DOCK_ITEMS.map((item) => {
+            const active = isRouteActive(pathname, item) && !mobileMenuOpen;
+            const Icon = item.icon;
+
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                aria-current={active ? "page" : undefined}
+                aria-label={item.label}
+                title={item.label}
+                className={`mobile-nav-item inline-flex h-[42px] min-w-[40px] items-center justify-center rounded-full active:scale-95 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red ${
+                  active
+                    ? "bg-foreground text-background shadow-[0_3px_10px_rgba(74,62,54,0.12)] px-3.5"
+                    : "px-2.5 text-muted hover:text-foreground hover:bg-pill/50"
+                }`}
+              >
+                <Icon
+                  className={`h-[18px] w-[18px] shrink-0 transition-colors motion-reduce:transition-none ${
+                    active ? "text-brand-red" : ""
+                  }`}
+                  strokeWidth={active ? 2.2 : 1.9}
+                />
+                <span
+                  aria-hidden={!active}
+                  data-active={active ? "true" : "false"}
+                  className="mobile-nav-label"
+                >
+                  <span className="min-w-0 overflow-hidden whitespace-nowrap">
+                    <span className="inline-block pl-1.5 text-[12px] font-semibold leading-none tracking-[-0.01em]">
+                      {item.shortLabel}
+                    </span>
+                  </span>
+                </span>
+              </Link>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-expanded={mobileMenuOpen}
+            aria-label={mobileMenuOpen ? "Cerrar menú" : "Más secciones"}
+            className={`mobile-nav-item inline-flex h-[42px] min-w-[40px] items-center justify-center rounded-full cursor-pointer active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red ${
+              mobileMenuOpen
+                ? "bg-pill text-foreground px-2.5"
+                : isMobileMenuRouteActive
+                  ? "bg-foreground text-background shadow-[0_3px_10px_rgba(74,62,54,0.12)] px-3"
+                  : "px-2.5 text-muted hover:text-foreground hover:bg-pill/50"
+            }`}
+          >
+            {mobileMenuOpen ? (
+              <X className="h-[18px] w-[18px] shrink-0" strokeWidth={2.2} />
+            ) : (
+              <LayoutGrid
+                className={`h-[18px] w-[18px] shrink-0 ${
+                  isMobileMenuRouteActive ? "text-brand-red" : ""
+                }`}
+                strokeWidth={isMobileMenuRouteActive ? 2.2 : 2}
+              />
+            )}
+          </button>
         </nav>
+
+        {headerAction ? (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              headerAction.onClick();
+            }}
+            aria-label={headerAction.label}
+            title={headerAction.label}
+            className="pointer-events-auto h-[54px] w-[54px] rounded-full border border-white/22 bg-foreground text-background inline-flex items-center justify-center shrink-0 cursor-pointer shadow-[0_6px_16px_rgba(74,62,54,0.14),0_2px_6px_rgba(74,62,54,0.08),inset_0_1.5px_0_rgba(255,255,255,0.26)] dark:shadow-[0_6px_18px_rgba(12,10,9,0.42),0_2px_6px_rgba(12,10,9,0.24),inset_0_1.5px_0_rgba(255,255,255,0.2)] active:scale-95 transition-transform duration-180 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-red"
+          >
+            <Plus className="h-[22px] w-[22px]" strokeWidth={2.4} />
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -379,7 +489,7 @@ export function AppShell({ children }: AppShellProps) {
     <HeaderActionProvider>
       <Suspense
         fallback={
-          <div className="pwa-app-shell bg-background text-foreground">
+          <div className="pwa-app-shell ambient-canvas text-foreground">
             {children}
           </div>
         }

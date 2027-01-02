@@ -1,7 +1,8 @@
 import {
-  ArrowLeftRight,
+  CalendarClock,
   DollarSign,
   Handshake,
+  Home,
   Layers,
   PieChart,
   Repeat,
@@ -15,6 +16,16 @@ export interface NavItem {
   description: string;
   icon: LucideIcon;
   extraPrefixes?: string[];
+  badge?: string;
+}
+
+export interface MobileMenuItem {
+  href: string;
+  label: string;
+  description: string;
+  icon: LucideIcon;
+  tone: "income" | "expense" | "neutral" | "warning";
+  dividerBefore?: boolean;
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -23,10 +34,9 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Inicio",
     shortLabel: "Inicio",
     description: "Billeteras, saldos y transacciones",
-    icon: ArrowLeftRight,
+    icon: Home,
     extraPrefixes: [
       "/ingresos",
-      "/ingresos-programados",
       "/gastos",
       "/importar",
       "/billeteras",
@@ -55,6 +65,13 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Handshake,
   },
   {
+    href: "/ingresos-programados",
+    label: "Ingresos prog.",
+    shortLabel: "Ingresos",
+    description: "Becas, sueldos y cobros programados",
+    icon: CalendarClock,
+  },
+  {
     href: "/suscripciones",
     label: "Suscripciones",
     shortLabel: "Suscr.",
@@ -67,5 +84,45 @@ export const NAV_ITEMS: NavItem[] = [
     shortLabel: "Dólar",
     description: "Cotización en vivo compra y venta",
     icon: DollarSign,
+  },
+];
+
+/** Secciones fijadas en el dock flotante móvil (Doop `ss_ICBElw4`) */
+export const MOBILE_DOCK_HREFS = ["/", "/reservas", "/cuotas"] as const;
+
+export const MOBILE_DOCK_ITEMS: NavItem[] = NAV_ITEMS.filter((item) =>
+  (MOBILE_DOCK_HREFS as readonly string[]).includes(item.href)
+);
+
+/** Secciones desplegadas en el menú Liquid Glass móvil (Doop `YmTqVoWyiI`) */
+export const MOBILE_MENU_ITEMS: MobileMenuItem[] = [
+  {
+    href: "/deudas",
+    label: "Deudas personales",
+    description: "A cobrar y a pagar",
+    icon: Handshake,
+    tone: "income",
+  },
+  {
+    href: "/suscripciones",
+    label: "Suscripciones",
+    description: "Servicios recurrentes y pruebas",
+    icon: Repeat,
+    tone: "expense",
+  },
+  {
+    href: "/dolar",
+    label: "Dólar Blue",
+    description: "Cotización en vivo compra / venta",
+    icon: DollarSign,
+    tone: "neutral",
+  },
+  {
+    href: "/ingresos-programados",
+    label: "Ingresos programados",
+    description: "Becas, sueldos y cobros esperados",
+    icon: CalendarClock,
+    tone: "warning",
+    dividerBefore: true,
   },
 ];

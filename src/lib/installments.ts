@@ -446,6 +446,52 @@ export function formatDueStatusLabel(daysUntilDue: number): string {
   return `Vence en ${daysUntilDue} días`;
 }
 
+const SHORT_MONTHS_ES = [
+  "ene",
+  "feb",
+  "mar",
+  "abr",
+  "may",
+  "jun",
+  "jul",
+  "ago",
+  "sep",
+  "oct",
+  "nov",
+  "dic",
+] as const;
+
+const FULL_MONTHS_ES = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+] as const;
+
+export function formatShortDateEs(isoDate: string): string {
+  const parts = parseIsoDateParts(isoDate);
+  if (!parts) return isoDate;
+  const monthLabel = SHORT_MONTHS_ES[parts.month - 1] ?? "";
+  return `${parts.day} ${monthLabel}`;
+}
+
+export function formatMonthYearEs(monthKey: string): string {
+  const match = /^(\d{4})-(\d{2})/.exec(monthKey);
+  if (!match) return monthKey;
+  const year = match[1];
+  const monthIdx = Number(match[2]) - 1;
+  const monthLabel = FULL_MONTHS_ES[monthIdx] ?? "";
+  return monthLabel ? `${monthLabel} ${year}` : monthKey;
+}
+
 export function mapInstallmentRow(row: Record<string, unknown>): Installment {
   return {
     id: String(row.id),

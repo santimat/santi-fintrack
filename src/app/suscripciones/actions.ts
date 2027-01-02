@@ -2,6 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { getTodayArgentinaIsoDate } from "@/lib/format";
+import {
+  CUSTOM_SERVICE_KEY,
+  isMissingSubscriptionColumnError,
+  POPULAR_SERVICE_BY_KEY,
+  VALID_SUBSCRIPTION_ICON_KEYS,
+} from "@/lib/subscriptions";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { mapReserveRow, mapTransactionRow, mapWalletRow } from "@/lib/transactions";
@@ -55,6 +61,7 @@ function parseReminderDays(raw: FormDataEntryValue | null): {
 
 function revalidateSubscriptionPaths() {
   revalidatePath("/suscripciones");
+  revalidatePath("/suscripciones", "layout");
   revalidatePath("/");
   revalidatePath("/billeteras", "layout");
   revalidatePath("/reservas", "layout");
@@ -69,6 +76,18 @@ function validateSubscriptionForm(formData: FormData) {
   const active = String(formData.get("active") ?? "true") !== "false";
   const isTrial = String(formData.get("is_trial") ?? "false") === "true";
   const note = String(formData.get("note") ?? "").trim() || null;
+
+  const rawServiceKey = String(formData.get("service_key") ?? "").trim();
+  const serviceKey =
+    rawServiceKey === CUSTOM_SERVICE_KEY || POPULAR_SERVICE_BY_KEY.has(rawServiceKey)
+      ? rawServiceKey
+      : null;
+
+  const rawIcon = String(formData.get("icon") ?? "").trim();
+  const icon =
+    serviceKey === CUSTOM_SERVICE_KEY && VALID_SUBSCRIPTION_ICON_KEYS.has(rawIcon)
+      ? rawIcon
+      : null;
 
   if (!name) {
     return { error: "Escribí el nombre de la suscripción." } as const;
@@ -143,6 +162,10 @@ function validateSubscriptionForm(formData: FormData) {
       trial_reminder_days_before: trialReminderDaysBefore,
       note,
     },
+    meta: {
+      service_key: serviceKey,
+      icon,
+    },
   } as const;
 }
 
@@ -168,10 +191,19 @@ export async function createSubscription(
     return { status: "error", message: "Tu sesión venció. Volvé a iniciar sesión." };
   }
 
-  const { error } = await supabase.from("subscriptions").insert({
+  let { error } = await supabase.from("subscriptions").insert({
     user_id: user.id,
     ...validation.data,
+    ...validation.meta,
   });
+
+  if (isMissingSubscriptionColumnError(error)) {
+    const retry = await supabase.from("subscriptions").insert({
+      user_id: user.id,
+      ...validation.data,
+    });
+    error = retry.error;
+  }
 
   if (error) {
     return { status: "error", message: "No se pudo guardar la suscripción." };
@@ -208,11 +240,23 @@ export async function updateSubscription(
     return { status: "error", message: "Tu sesión venció. Volvé a iniciar sesión." };
   }
 
-  const { error } = await supabase
+  let { error } = await supabase
     .from("subscriptions")
-    .update(validation.data)
+    .update({
+      ...validation.data,
+      ...validation.meta,
+    })
     .eq("id", id)
     .eq("user_id", user.id);
+
+  if (isMissingSubscriptionColumnError(error)) {
+    const retry = await supabase
+      .from("subscriptions")
+      .update(validation.data)
+      .eq("id", id)
+      .eq("user_id", user.id);
+    error = retry.error;
+  }
 
   if (error) {
     return { status: "error", message: "No se pudo actualizar la suscripción." };
